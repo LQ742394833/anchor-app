@@ -1,0 +1,739 @@
+import { useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  FileText,
+  Lightbulb,
+} from 'lucide-react';
+import {
+  computeReview,
+  generateReviewMarkdown,
+  resolveReviewPeriod,
+  type ReviewGranularity,
+  type ReviewPeriod,
+} from '@/domain/review';
+import { formatDate, shiftDate, todayStr } from '@/domain/date';
+import { getProjectColorMeta } from '@/domain/projectColor';
+import { markdownToPlainText } from '@/domain/markdown';
+import { getTaskDisplayTitle } from '@/domain/taskContent';
+import { useActiveProjects, useActiveTasks, useWorkbench } from '@/store/workbench';
+
+/** 颗粒度分段：日 / 周 / 月 / 年 / 自定义 */
+const GRANULARITIES: ReadonlyArray<{ key: ReviewGranularity; label: string }> = [
+  { key: 'day', label: '日' },
+  { key: 'week', label: '周' },
+  { key: 'month', label: '月' },
+  { key: 'year', label: '年' },
+  { key: 'custom', label: '自定义' },
+];
+
+/** 热力格：日期 + 当日完成数 + 水深等级 0..4 */
+interface HeatCell {
+  ymd: string;
+  count: number;
+  level: number;
+}
+
+/**
+ * 生成热力日历区间：
+ * - 日 / 短周期（跨度 < 14 天）→ 截止日往前补足 28 天；
+ * - 长周期（> 42 天）→ 取截止日往前 35 天；
+ * - 其余按真实周期起止；
+ * - 最长 42 格，避免月/年视图格子过密。
+ */
+function buildHeatmapRange(period: ReviewPeriod): { start: string; end: string } {
+  const span = period.daySpan;
+  if (period.granularity === 'day' || span < 14) {
+    return { start: shiftDate(period.endDate, -27), end: period.endDate };
+  }
+  if (span > 42) {
+    return { start: shiftDate(period.endDate, -34), end: period.endDate };
+  }
+  return { start: period.startDate, end: period.endDate };
+}
+
+/** 按完成热力等级映射底色（与原型 5 级水深一致） */
+function heatFill(level: number): string {
+  if (level <= 0) return 'var(--bg-subtle)';
+  if (level === 1) return 'color-mix(in srgb, var(--accent) 22%, transparent)';
+  if (level === 2) return 'color-mix(in srgb, var(--accent) 44%, transparent)';
+  if (level === 3) return 'color-mix(in srgb, var(--accent) 70%, transparent)';
+  return 'var(--accent)';
+}
+
+/** 复制文本到剪贴板：优先 Clipboard API，不可用时回退 textarea + execCommand */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // 继续尝试回退方案
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 复盘页（对齐 PC MobileReviewTab）：
+ * 5 段颗粒度 + 周期左右翻页 / 自定义区间 + 复制 Markdown 汇报 + 四列仪表条 +
+ * 完成热力日历 + 项目精力分布 + 已完成 + 知识库更新 + 周期灵感 + 待确认与逾期红卡。
+ * 统计逻辑完全复用 PC `domain/review.ts`。
+ */
+export function ReviewTab() {
+  const workspace = useWorkbench((s) => s.workspace);
+  const docsTree = useWorkbench((s) => s.docsTree);
+  const prefs = useWorkbench((s) => s.prefs);
+  const docsLastSyncAt = useWorkbench((s) => s.syncState.lastSyncAt);
+  const showToast = useWorkbench((s) => s.showToast);
+  const activeProjects = useActiveProjects();
+  const activeTasks = useActiveTasks();
+
+  const today = todayStr();
+  const [granularity, setGranularity] = useState<ReviewGranularity>('week');
+  const [offset, setOffset] = useState(0);
+  const [customStart, setCustomStart] = useState(shiftDate(today, -6));
+  const [customEnd, setCustomEnd] = useState(today);
+
+  /**
+   * 远端目录索引只带文件树、unknown updatedAt=0，因此复盘「知识库更新」按
+   * 最近一次同步时间作为目录基线，避免所有文档都被算进任意周期。
+   */
+  const docEntries = useMemo(
+    () =>
+      docsTree.map((d) => ({
+        ...d,
+        updatedAt: d.updatedAt || docsLastSyncAt || 0,
+      })),
+    [docsTree, docsLastSyncAt],
+  );
+
+  const period = useMemo(
+    () =>
+      resolveReviewPeriod({
+        granularity,
+        today,
+        offset,
+        customStart,
+        customEnd,
+        lang: prefs.lang,
+      }),
+    [granularity, today, offset, customStart, customEnd, prefs.lang],
+  );
+
+  // 使用归一化后的 workspace 做统计（soft deleted 已在 computeReview 内部过滤）
+  const review = useMemo(
+    () => computeReview(workspace, period, today, docEntries),
+    [workspace, period, today, docEntries],
+  );
+
+  const heatCells = useMemo<HeatCell[]>(() => {
+    const counts = new Map<string, number>();
+    for (const t of activeTasks) {
+      const done = t.done || t.status === 'done';
+      if (!done || !t.doneAt) continue;
+      const d = formatDate(new Date(t.doneAt));
+      counts.set(d, (counts.get(d) || 0) + 1);
+    }
+    const { start, end } = buildHeatmapRange(period);
+    const raw: Array<{ ymd: string; count: number }> = [];
+    let cur = start;
+    let max = 0;
+    for (let i = 0; i < 42 && cur <= end; i += 1) {
+      const count = counts.get(cur) || 0;
+      if (count > max) max = count;
+      raw.push({ ymd: cur, count });
+      cur = shiftDate(cur, 1);
+    }
+    return raw.map((it) => {
+      let level = 0;
+      if (it.count > 0 && max > 0) {
+        const ratio = it.count / max;
+        level = ratio >= 0.75 ? 4 : ratio >= 0.5 ? 3 : ratio >= 0.25 ? 2 : 1;
+      }
+      return { ...it, level };
+    });
+  }, [activeTasks, period]);
+
+  const projOf = (id: string) => activeProjects.find((p) => p.id === id) || null;
+
+  /** 复制当前周期的 Markdown 复盘报告（PRD 核心提效入口） */
+  async function handleCopyMarkdown() {
+    const md = generateReviewMarkdown(review, workspace, today, prefs.lang);
+    const ok = await copyText(md);
+    showToast(ok ? '已复制复盘 Markdown 报告' : '复制失败，请检查浏览器剪贴板权限', ok ? 'ok' : 'err');
+  }
+
+  /** 切换到上一 / 下一周期；自定义模式下不提供翻页 */
+  function shiftPeriod(delta: number) {
+    setOffset((v) => v + delta);
+  }
+
+  // 仪表读数：完成数 / 文档 / 灵感 / 阻滞
+  const gauges = [
+    {
+      label: '完成',
+      value: review.personal.doneCount,
+      pct: Math.min(100, Math.max(8, review.personal.completionRate)),
+      color: 'var(--accent)',
+    },
+    {
+      label: '文档',
+      value: review.personal.docsCount,
+      pct: Math.min(100, review.personal.docsCount > 0 ? 60 : 8),
+      color: 'var(--status-green)',
+    },
+    {
+      label: '灵感',
+      value: review.personal.notesCount,
+      pct: Math.min(100, review.personal.notesCount > 0 ? 55 : 8),
+      color: 'var(--status-orange)',
+    },
+    {
+      label: '阻滞',
+      value: review.blockers.totalCount,
+      pct: Math.min(100, review.blockers.totalCount > 0 ? 75 : 8),
+      color: review.blockers.totalCount > 0 ? 'var(--status-red)' : 'var(--text-3)',
+    },
+  ];
+
+  // 热力日历 SVG 布局：7 列固定 26px 格 + 4px 间距（紧凑尺寸，整体约 206px 宽）
+  const COLS = 7;
+  const SIZE = 26;
+  const GAP = 4;
+  const rowCount = Math.max(1, Math.ceil(heatCells.length / COLS));
+  const svgW = COLS * SIZE + (COLS - 1) * GAP;
+  const svgH = rowCount * SIZE + (rowCount - 1) * GAP;
+
+  return (
+    <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+      {/* 头部：5 段颗粒度 + 周期导航 + 复制报告 */}
+      <div
+        className="m-glass-bar"
+        style={{
+          padding: '10px 16px 12px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 10,
+          flexShrink: 0,
+          borderBottom: '1px solid var(--hairline-soft)',
+        }}
+      >
+        <div
+          className="ap-lg ap-lg-field"
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(5, 1fr)',
+            padding: 3,
+            borderRadius: 11,
+          }}
+        >
+          {GRANULARITIES.map((g) => {
+            const active = granularity === g.key;
+            return (
+              <button
+                key={g.key}
+                type="button"
+                onClick={() => {
+                  setGranularity(g.key);
+                  setOffset(0);
+                }}
+                className={active ? 'ap-lg ap-lg-lens' : undefined}
+                style={{
+                  border: 0,
+                  background: 'transparent',
+                  padding: '6px 0',
+                  borderRadius: 8,
+                  fontSize: 'calc(12.5px * var(--fs))',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  color: active ? 'var(--text-1)' : 'var(--text-3)',
+                  transition: 'color 160ms var(--ease)',
+                }}
+              >
+                {g.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {granularity === 'custom' ? (
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+            <input
+              type="date"
+              className="ap-input ap-din"
+              value={customStart}
+              max={customEnd}
+              onChange={(e) => {
+                setCustomStart(e.target.value);
+                setOffset(0);
+              }}
+              aria-label="自定义开始日期"
+              style={{ fontSize: 'calc(12.5px * var(--fs))'}}
+            />
+            <input
+              type="date"
+              className="ap-input ap-din"
+              value={customEnd}
+              min={customStart}
+              onChange={(e) => {
+                setCustomEnd(e.target.value);
+                setOffset(0);
+              }}
+              aria-label="自定义结束日期"
+              style={{ fontSize: 'calc(12.5px * var(--fs))'}}
+            />
+          </div>
+        ) : (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <button
+              type="button"
+              aria-label="上一周期"
+              onClick={() => shiftPeriod(-1)}
+              style={{
+                border: 0,
+                background: 'var(--bg-subtle)',
+                padding: 6,
+                borderRadius: 8,
+                color: 'var(--text-2)',
+                display: 'grid',
+                placeItems: 'center',
+                cursor: 'pointer',
+              }}
+            >
+              <ChevronLeft size={16} strokeWidth={2} />
+            </button>
+            <div style={{ textAlign: 'center', minWidth: 0, flex: 1 }}>
+              <div
+                style={{
+                  fontSize: 'calc(14px * var(--fs))',
+                  fontWeight: 600,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                  color: 'var(--text-1)',
+                }}
+              >
+                {period.label}
+              </div>
+              <div className="ap-din" style={{ fontSize: 'calc(11px * var(--fs))', color: 'var(--text-3)' }}>
+                {period.startDate} ~ {period.endDate}
+              </div>
+            </div>
+            <button
+              type="button"
+              aria-label="下一周期"
+              onClick={() => shiftPeriod(1)}
+              style={{
+                border: 0,
+                background: 'var(--bg-subtle)',
+                padding: 6,
+                borderRadius: 8,
+                color: 'var(--text-2)',
+                display: 'grid',
+                placeItems: 'center',
+                cursor: 'pointer',
+              }}
+            >
+              <ChevronRight size={16} strokeWidth={2} />
+            </button>
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={() => void handleCopyMarkdown()}
+          style={{
+            border: 0,
+            padding: '8px 12px',
+            borderRadius: 10,
+            fontSize: 'calc(12.5px * var(--fs))',
+            fontWeight: 600,
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 6,
+            cursor: 'pointer',
+            background: 'var(--accent-soft)',
+            color: 'var(--accent)',
+          }}
+        >
+          <Copy size={14} strokeWidth={2} />
+          复制 Markdown 汇报
+        </button>
+      </div>
+
+      {/* 主体 */}
+      <div
+        className="m-scroll"
+        style={{
+          flex: 1,
+          overflowY: 'auto',
+          padding: '12px 16px 112px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 12,
+        }}
+      >
+        {/* 四列仪表读数条 */}
+        <div
+          style={{
+            flexShrink: 0,
+            borderRadius: 14,
+            display: 'grid',
+            gridTemplateColumns: 'repeat(4, 1fr)',
+            overflow: 'hidden',
+            background: 'var(--surface)',
+            border: '0.5px solid var(--line)',
+          }}
+        >
+          {gauges.map((g, i) => (
+            <div
+              key={g.label}
+              style={{
+                padding: '12px 10px',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                ...(i > 0 ? { borderLeft: '0.5px solid var(--hairline-soft)' } : {}),
+              }}
+            >
+              <div
+                className="ap-din"
+                style={{ fontSize: 'calc(24px * var(--fs))', fontWeight: 700, lineHeight: 1, color: g.color }}
+              >
+                {g.value}
+              </div>
+              <div style={{ marginTop: 6, fontSize: 'calc(11px * var(--fs))', fontWeight: 500, color: 'var(--text-3)' }}>
+                {g.label}
+              </div>
+              <div
+                style={{
+                  marginTop: 8,
+                  height: 3,
+                  width: '100%',
+                  borderRadius: 999,
+                  overflow: 'hidden',
+                  background: 'var(--bg-subtle)',
+                }}
+              >
+                <div
+                  style={{
+                    height: '100%',
+                    borderRadius: 999,
+                    width: `${g.pct}%`,
+                    background: g.color,
+                    transition: 'width 260ms var(--ease)',
+                  }}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* 完成热力日历 */}
+        <div
+          className="ap-card"
+          style={{ flexShrink: 0, padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <span style={{ fontSize: 'calc(13px * var(--fs))', fontWeight: 600, color: 'var(--text-1)' }}>完成热力日历</span>
+            <span className="ap-din" style={{ fontSize: 'calc(11.5px * var(--fs))', color: 'var(--text-3)' }}>
+              完成率 {review.personal.completionRate}% · 新建 {review.personal.createdCount}
+            </span>
+          </div>
+          <svg
+            viewBox={`0 0 ${svgW} ${svgH}`}
+            style={{
+              // 固定按设计尺寸渲染，不再随容器等比放大；窄屏下最多收窄到容器宽度
+              width: svgW,
+              maxWidth: '100%',
+              height: 'auto',
+              display: 'block',
+              margin: '0 auto',
+            }}
+            role="img"
+            aria-label="周期完成热力日历"
+          >
+            {heatCells.map((c, idx) => {
+              const x = (idx % COLS) * (SIZE + GAP);
+              const y = Math.floor(idx / COLS) * (SIZE + GAP);
+              return (
+                <g key={c.ymd}>
+                  <title>{`${c.ymd}：完成 ${c.count} 项`}</title>
+                  <rect
+                    x={x}
+                    y={y}
+                    width={SIZE}
+                    height={SIZE}
+                    rx={6}
+                    fill={heatFill(c.level)}
+                  />
+                  <text
+                    x={x + SIZE / 2}
+                    y={y + SIZE / 2 + 3.2}
+                    textAnchor="middle"
+                    className="ap-din"
+                    fontSize={9.5}
+                    fontWeight={c.count > 0 ? 700 : 500}
+                    fill={c.level >= 3 ? 'var(--accent-ink)' : 'var(--text-3)'}
+                  >
+                    {c.ymd.slice(8)}
+                  </text>
+                </g>
+              );
+            })}
+          </svg>
+        </div>
+
+        {/* 项目精力分布 */}
+        {review.personal.effortByProject.length > 0 && (
+          <div
+            className="ap-card"
+            style={{ flexShrink: 0, padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}
+          >
+            <span style={{ fontSize: 'calc(13px * var(--fs))', fontWeight: 600, color: 'var(--text-1)' }}>
+              项目精力分布
+            </span>
+            {review.personal.effortByProject.map((it) => {
+              const p = it.projectId === '__none' ? null : projOf(it.projectId);
+              const m = getProjectColorMeta(p);
+              return (
+                <div key={it.projectId} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      fontSize: 'calc(12px * var(--fs))',
+                    }}
+                  >
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 5,
+                        color: 'var(--text-2)',
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: 6,
+                          height: 6,
+                          borderRadius: '50%',
+                          background: p ? m.dot : 'var(--text-3)',
+                        }}
+                      />
+                      {it.name || '未归类'}
+                    </span>
+                    <span className="ap-din" style={{ color: 'var(--text-3)' }}>
+                      {it.count} ({it.share}%)
+                    </span>
+                  </div>
+                  <div
+                    style={{
+                      height: 4,
+                      borderRadius: 999,
+                      overflow: 'hidden',
+                      background: 'var(--bg-subtle)',
+                    }}
+                  >
+                    <div
+                      style={{
+                        height: '100%',
+                        borderRadius: 999,
+                        width: `${it.share}%`,
+                        background: p ? m.dot : 'var(--text-3)',
+                      }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* 已完成待办 */}
+        <div
+          className="ap-card"
+          style={{ flexShrink: 0, padding: 14, display: 'flex', flexDirection: 'column', gap: 8 }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              fontSize: 'calc(13px * var(--fs))',
+              fontWeight: 600,
+              color: 'var(--text-1)',
+            }}
+          >
+            <span style={{ color: 'var(--status-green)', display: 'flex' }}>
+              <CheckCircle2 size={16} strokeWidth={2} />
+            </span>
+            已完成待办（{review.personal.doneCount}）
+          </div>
+          {review.personal.doneTasks.length === 0 ? (
+            <div style={{ fontSize: 'calc(12.5px * var(--fs))', color: 'var(--text-3)' }}>该周期暂无已完成待办</div>
+          ) : (
+            review.personal.doneTasks.map((t) => (
+              <div
+                key={t.id}
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: 6,
+                  fontSize: 'calc(13px * var(--fs))',
+                  color: 'var(--text-2)',
+                }}
+              >
+                <span
+                  className="ap-din"
+                  style={{ fontWeight: 600, color: 'var(--text-3)', flexShrink: 0 }}
+                >
+                  P{t.prio}
+                </span>
+                <span style={{ flex: 1, wordBreak: 'break-word', color: 'var(--text-2)' }}>
+                  {getTaskDisplayTitle(t, prefs.lang)}
+                </span>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* 知识库更新（Phase 1 只按目录索引展示，不打开正文） */}
+        {review.personal.docs.length > 0 && (
+          <div
+            className="ap-card"
+            style={{ flexShrink: 0, padding: 14, display: 'flex', flexDirection: 'column', gap: 8 }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                fontSize: 'calc(13px * var(--fs))',
+                fontWeight: 600,
+                color: 'var(--text-1)',
+              }}
+            >
+              <span style={{ color: 'var(--accent)', display: 'flex' }}>
+                <FileText size={16} strokeWidth={2} />
+              </span>
+              知识库更新（{review.personal.docsCount}）
+            </div>
+            {review.personal.docs.map((d) => (
+              <div
+                key={d.relPath}
+                style={{
+                  fontSize: 'calc(13px * var(--fs))',
+                  color: 'var(--text-2)',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {d.relPath}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* 周期灵感 */}
+        {review.personal.notes.length > 0 && (
+          <div
+            className="ap-card"
+            style={{ flexShrink: 0, padding: 14, display: 'flex', flexDirection: 'column', gap: 8 }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                fontSize: 'calc(13px * var(--fs))',
+                fontWeight: 600,
+                color: 'var(--text-1)',
+              }}
+            >
+              <span style={{ color: 'var(--status-orange)', display: 'flex' }}>
+                <Lightbulb size={16} strokeWidth={2} />
+              </span>
+              周期灵感（{review.personal.notesCount}）
+            </div>
+            {review.personal.notes.map((n) => (
+              <div
+                key={n.id}
+                style={{
+                  fontSize: 'calc(13px * var(--fs))',
+                  color: 'var(--text-2)',
+                  display: '-webkit-box',
+                  WebkitLineClamp: 2,
+                  WebkitBoxOrient: 'vertical',
+                  overflow: 'hidden',
+                }}
+              >
+                • {markdownToPlainText(n.text).split('\n')[0]}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* 待确认与逾期红卡 */}
+        {review.blockers.items.length > 0 && (
+          <div
+            style={{
+              flexShrink: 0,
+              borderRadius: 14,
+              padding: 14,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+              background: 'var(--status-red-soft)',
+              border: '1px solid var(--status-red-line)',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                fontSize: 'calc(13px * var(--fs))',
+                fontWeight: 600,
+                color: 'var(--status-red)',
+              }}
+            >
+              <AlertCircle size={16} strokeWidth={2} />
+              当前待确认与逾期（{review.blockers.totalCount}）
+            </div>
+            {review.blockers.items.map((b) => {
+              const tags: string[] = [];
+              if (b.isConfirm) tags.push('待确认');
+              if (b.overdueDays > 0) tags.push(`逾期 ${b.task.due}`);
+              return (
+                <div key={b.task.id} style={{ fontSize: 'calc(12.5px * var(--fs))', color: 'var(--text-1)' }}>
+                  [{tags.join(' · ')}] {getTaskDisplayTitle(b.task, prefs.lang)}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,107 @@
+/* 移动端应用级补充样式（非 @layer 作用域，避免被 Tailwind utilities 覆盖） */
+
+/* 隐藏移动端滚动条，保持 iOS 手感（与原型一致） */
+.m-scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+.m-scroll {
+  scrollbar-width: none;
+}
+
+/* 顶栏同步状态点脉冲 */
+@keyframes apPulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+.ap-pulse {
+  animation: apPulse 1.1s ease-in-out infinite;
+}
+
+/* 底部抽屉上滑入场 */
+@keyframes apSheetUp {
+  from {
+    transform: translateY(16px);
+    opacity: 0.55;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+.ap-sheet-in {
+  animation: apSheetUp 220ms var(--ease) both;
+}
+
+/* 遮罩淡入 */
+@keyframes apFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.ap-fade-in {
+  animation: apFadeIn 160ms var(--ease) both;
+}
+
+/* 禁止整页橡皮筋回弹，仅允许内部 .m-scroll 滚动（PRD 6.3） */
+html,
+body {
+  overscroll-behavior-y: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 日期输入在 iOS 上默认高度偏矮，统一最小可点高度 */
+input[type='date'],
+input[type='time'] {
+  min-height: 36px;
+  min-width: 0;
+}
+
+/* 触控按钮去除系统高亮与默认外观 */
+.ap-tap {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 同步中 / 测试连接时的旋转图标 */
+@keyframes apSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.ap-spin {
+  animation: apSpin 0.9s linear infinite;
+}
+
+/*
+ * 字号档位：四档缩放因子写入根节点 CSS 变量 --fs。
+ * 所有内联字号写成 calc(Npx * var(--fs))，切换 data-font 即可整体缩放；
+ * 默认 md 与改造前的 1:1 像素完全一致，不改变现有视觉。
+ */
+html {
+  --fs: 1;
+}
+html[data-font="sm"] {
+  --fs: 0.875;
+}
+html[data-font="md"] {
+  --fs: 1;
+}
+html[data-font="lg"] {
+  --fs: 1.125;
+}
+html[data-font="xl"] {
+  --fs: 1.25;
+}

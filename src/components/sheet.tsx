@@ -1,0 +1,94 @@
+import type { ReactNode } from 'react';
+
+/**
+ * 通用底部抽屉容器：负责遮罩、点击遮罩关闭、iOS 安全区与液态玻璃面板。
+ * 任务抽屉 / 随手记抽屉 / 同步设置 / 全局搜索 共用。
+ */
+export function BottomSheet(props: {
+  open: boolean;
+  onClose: () => void;
+  /** 面板最大高度，如 '92%' */
+  maxHeight?: string;
+  /** 是否使用满屏搜索样式（内边距更小、圆角 20） */
+  compact?: boolean;
+  /** 无障碍标题 */
+  label: string;
+  children: ReactNode;
+}) {
+  const { open, onClose, maxHeight = '92%', compact = false, label, children } = props;
+  if (!open) return null;
+  return (
+    <div
+      className="ap-fade-in"
+      onClick={onClose}
+      style={{
+        position: 'absolute',
+        inset: 0,
+        zIndex: 50,
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'flex-end',
+        background: 'var(--backdrop-mask)',
+        padding: compact ? '12px 12px 16px' : undefined,
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label={label}
+        className="ap-lg ap-lg-thick ap-sheet-in"
+        style={{
+          maxHeight,
+          borderRadius: compact ? 20 : '20px 20px 0 0',
+          display: 'flex',
+          flexDirection: 'column',
+          overflow: 'hidden',
+          borderBottom: compact ? undefined : 0,
+          borderLeft: compact ? undefined : 0,
+          borderRight: compact ? undefined : 0,
+          ...(compact ? { flex: 1, maxHeight: '100%' } : {}),
+        }}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** 抽屉头部：左侧取消/关闭，中间标题，右侧主要动作 */
+export function SheetHeader(props: {
+  title: string;
+  onCancel?: () => void;
+  cancelText?: string;
+  left?: ReactNode;
+  right?: ReactNode;
+}) {
+  const { title, onCancel, cancelText = '取消', left, right } = props;
+  return (
+    <div
+      style={{
+        padding: '12px 16px',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 8,
+        flexShrink: 0,
+        borderBottom: '1px solid var(--hairline-soft)',
+      }}
+    >
+      {left ?? (
+        <button
+          type="button"
+          onClick={onCancel}
+          className="ap-tap"
+          style={{ padding: '4px 8px', fontSize: 'calc(14px * var(--fs))', color: 'var(--text-2)' }}
+        >
+          {cancelText}
+        </button>
+      )}
+      <span style={{ fontSize: 'calc(15px * var(--fs))', fontWeight: 600, color: 'var(--text-1)' }}>{title}</span>
+      {right ?? <span style={{ minWidth: 44 }} />}
+    </div>
+  );
+}

@@ -1,0 +1,1746 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-skin="nautical" data-theme="light" data-accent="brass">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Anchor 锚点移动端 — 交互原型图 (v1.1 · PC 视觉对齐版)</title>
+  <style>
+    /* ============================================================
+       Anchor 锚点视觉体系 — 严格对齐 PC 端 tokens.css + base-shared.css + mobile.css
+       1) 令牌取自 anchor/src/styles/tokens.css（海月潮生浅/深 + 部分诗境）
+       2) 液态玻璃三件套 .ap-lg / .ap-lg-field / .ap-lg-lens / .ap-lg-thick 源自 base-shared.css
+       3) 移动端专用 .m-floating-tabbar / .m-md-prose / .m-fab-bottom 源自 mobile.css
+       ============================================================ */
+    :root {
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC",
+        "Segoe UI Variable", "Microsoft YaHei UI", sans-serif;
+      --font-din: "DIN Alternate", "Bahnschrift", "D-DIN", "Roboto Condensed", -apple-system, sans-serif;
+      --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      --spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+      --contour-mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='900'%20height='900'%20fill='none'%20stroke='%23000'%20stroke-width='1'%3E%3Cpath%20d='M212,220l7,8-5,7-10,2-9,0-5,1-3,3-5,2-4-2-4-2-6,1-9,3-10,0-5-7,6-10,10-6,8-3-1-3-5-7-2-9,4-5,7-2,6,0,6-1,7,0,4,5,0,9-3,8,1,3,8,1ZM243,220l1,14-10,10-13,6-10,5-7,6-9,5-10,2-10-2-10-1-12,1-14,0-12-7-3-14,7-15,8-10,3-8-3-10-2-13,5-12,10-6,11-3,11-3,12-2,12,3,7,10,3,13,3,9,8,5,13,6ZM272,220l-5,18-13,15-14,10-11,11-12,10-14,7-15,2-16-1-15,0-19,1-19-5-12-15-2-20,6-18,5-15-2-14-3-17,3-17,10-14,15-9,16-6,16-5,18-1,16,7,11,14,7,14,10,10,15,8,16,12ZM297,220l-9,23-15,19-13,16-13,16-17,13-19,8-21,2-20,2-23,2-24-2-22-11-12-22-1-25,2-22-1-19-5-20-1-23,9-21,15-17,19-12,21-10,22-6,22,1,20,11,16,16,13,14,17,11,21,12,16,20ZM320,220l-11,27-14,24-14,22-16,21-22,16-24,9-26,4-26,5-29,3-30-7-23-19-12-27-4-29-3-25-6-24-6-27,3-28,14-24,20-20,22-16,25-14,28-6,28,4,24,14,20,16,21,13,25,13,23,18,14,27ZM341,220l-11,32-12,29-15,28-21,25-26,17-30,11-30,9-33,8-35,0-33-12-24-26-14-32-8-31-10-28-10-30-4-33,8-33,18-28,23-24,26-21,30-15,33-5,33,7,29,15,26,14,29,12,30,17,24,25,11,34ZM363,220l-9,37-12,35-17,33-26,28-31,20-34,15-35,13-39,8-41-3-35-19-26-31-17-35-15-32-16-33-11-36-2-39,12-37,21-33,26-29,30-25,36-16,39-2,37,8,34,13,34,12,35,13,34,22,24,33,7,40ZM385,220l-7,42-11,41-21,37-30,31-35,24-38,20-41,16-45,8-45-8-39-26-28-35-23-35-21-35-21-38-11-42,3-44,15-42,22-38,29-34,35-28,42-15,44-1,41,8,40,9,41,10,42,16,36,29,22,41,6,45ZM409,220l-4,48-14,46-25,41-34,34-38,29-41,25-48,19-51,5-49-15-41-30-33-36-30-36-28-38-22-43-10-49,6-50,17-46,24-44,31-39,41-28,48-15,49-1,46,4,46,6,49,9,46,22,36,37,21,47,8,49ZM728,640l1,8-9,5-12,0-9-3-2,3,0,7-4,7-6,2-6-2-5-2-7-1-6-4-1-7,6-8,8-5,3-2-6-6-7-10-1-10,6-4,9,3,7,5,5,2,5,0,5,2,2,5,1,4,4,3,10,2ZM757,640l-5,13-14,8-14,4-8,4-4,9-6,11-10,6-12,0-11-3-11-3-12-5-8-9,0-14,6-12,5-9-3-8-7-13-3-15,7-12,13-4,14,2,11,1,10,0,10,2,9,6,6,8,6,7,11,5,12,8ZM782,640l-10,17-16,12-13,10-8,11-8,14-12,12-17,5-16-1-17-3-17-4-16-9-9-16,0-18,3-16,0-14-7-15-5-19,3-19,14-13,18-5,17-1,16-2,16-1,15,4,13,9,11,10,13,9,16,9,13,15ZM804,640l-13,21-15,17-12,16-9,18-13,18-19,12-22,4-22,0-23-3-22-6-18-15-10-21-2-23-1-19-7-19-8-22-2-24,10-22,20-14,22-8,21-6,20-5,22,0,20,7,17,11,17,11,19,11,20,15,12,21ZM824,640l-14,26-13,22-10,23-12,23-19,20-25,12-27,5-28,2-28-3-27-10-20-21-11-26-6-26-8-23-12-24-8-28,4-30,17-24,24-17,25-12,25-10,26-6,26,1,25,9,23,11,24,12,25,14,21,22,9,28ZM844,640l-12,30-10,29-11,29-16,28-26,22-30,13-32,7-34,2-34-4-30-15-22-26-14-30-12-28-15-26-14-31-5-35,10-33,22-27,27-21,27-17,30-13,31-7,32,3,30,9,29,11,30,13,30,19,21,29,5,35ZM864,640l-8,35-8,35-12,36-23,31-31,23-35,15-38,10-39,3-39-7-33-21-25-30-19-31-19-30-20-32-15-37,0-40,16-38,25-30,29-26,30-21,34-16,37-6,37,3,36,9,36,9,37,15,32,26,19,36,3,41ZM887,640l-4,41-8,42-16,40-28,34-36,25-40,18-43,13-45,2-43-12-37-25-28-32-26-32-26-32-24-38-12-44,5-46,19-41,27-35,31-30,34-26,40-17,42-6,42,3,42,6,42,9,42,19,33,33,17,43,3,46ZM912,640l-1,47-8,48-22,44-33,37-40,28-44,23-49,14-50,0-48-17-40-29-34-32-33-32-33-36-25-44-8-51,9-50,22-46,28-40,32-36,39-29,45-17,47-7,48,0,48,4,49,11,45,25,33,41,16,48,5,49ZM940,640l0,53-11,53-27,48-37,41-44,33-49,26-54,13-56-4-51-20-45-29-41-31-40-34-37-41-24-51-4-57,12-55,22-50,28-46,35-41,44-31,51-18,52-9,53-4,55,3,54,15,47,32,32,48,18,52,10,52ZM969,640l0,59-16,58-30,52-40,45-48,38-54,28-60,12-61-7-55-22-51-28-48-30-48-37-38-48-21-58-2-62,13-60,21-55,29-52,40-44,49-32,55-21,57-13,59-7,61,3,59,21,48,40,33,52,21,56,16,55ZM796,120l-3,7-11,3-10-1-5-1,2,7,0,12-5,9-8,0-6-6-3-7-4-5-4-3-1-5,3-6,3-4-2-4-7-7-5-11,3-8,10,0,10,7,5,7,4,1,4-4,7-3,5,2,4,4,4,5,6,4ZM821,120l-7,11-13,7-11,4-4,7-1,13-7,14-11,7-13-3-11-8-9-8-8-6-7-8-3-11,2-10-1-9-5-10-6-14,0-15,11-9,16,0,13,5,10,2,9-3,10-3,11,1,9,7,8,8,8,8,8,10ZM845,120l-12,16-13,11-9,10-4,15-6,18-14,14-18,4-18-6-15-8-15-7-13-9-9-14-4-15-1-15-5-14-8-17-4-20,8-17,18-10,20-1,16,1,14-4,15-5,16-1,15,6,14,10,12,11,13,12,8,17ZM866,120l-13,20-12,16-6,18-6,22-13,21-20,12-24,2-23-6-21-7-20-8-17-14-11-18-6-20-7-18-9-20-8-23,1-25,15-20,23-10,23-5,19-5,19-8,21-6,21,2,20,10,18,12,18,14,16,18,7,22ZM886,120l-12,24-8,23-6,26-10,27-20,22-27,11-29,0-28-4-26-6-25-11-20-18-14-22-10-23-13-23-12-26-6-30,8-29,22-21,26-13,24-10,23-12,24-10,27-4,26,5,25,11,24,14,22,18,17,24,5,29ZM906,120l-8,29-5,30-7,33-16,31-27,21-33,10-34,2-32-2-32-6-29-14-24-22-17-26-17-26-17-28-14-32-1-36,15-32,26-24,28-17,25-17,27-16,30-12,32-2,32,7,31,13,29,16,26,23,16,30,3,34ZM148,760l-3,5-7,3-6,1-1,3,2,10-2,12-7,7-8-5-4-11-1-9-2-4-6,0-5-2-2-5,0-5-2-6-4-7,0-9,6-4,11,3,8,8,4,4,3-5,6-8,9-5,7,3,2,7-1,8,1,5ZM173,760l-6,10-8,7-6,7-2,11-2,15-9,13-13,2-13-8-9-12-6-8-9-4-10-4-6-8-3-11-2-10-3-12-2-13,5-12,13-6,15,3,11,4,8-2,9-9,13-7,13,1,9,9,5,12,4,10,3,11ZM197,760l-8,15-8,12-5,14-3,18-8,18-16,11-20-1-17-10-14-11-13-6-14-6-13-9-8-14-5-15-4-16-4-18,1-18,12-15,18-6,19-1,13-2,13-8,15-11,19-3,16,7,12,13,9,15,8,15,6,15ZM219,760l-7,19-7,19-4,21-7,24-15,20-23,8-25-4-21-9-19-8-20-6-19-9-15-15-10-18-8-20-8-22-3-24,7-23,18-17,22-8,20-6,17-9,17-13,22-9,24,1,20,12,16,17,14,17,12,19,5,21ZM242,760l-6,25-5,25-4,28-12,28-23,19-29,6-30-4-26-6-25-5-25-7-23-14-18-20-13-23-12-25-9-27-1-29,13-27,23-19,24-13,21-12,20-16,24-16,28-6,29,6,24,16,21,18,18,21,14,23,5,27ZM265,760l-3,30-2,32-7,35-19,30-30,18-35,5-33-1-31-3-31-3-31-10-26-18-22-24-17-28-16-29-9-34,4-35,18-30,26-22,24-18,23-20,24-21,31-16,34-2,33,10,29,17,26,20,23,24,15,29,4,33ZM290,760l1,36-1,40-12,39-27,31-37,17-39,7-37,2-36,1-37-3-35-14-31-22-25-28-23-31-18-35-7-40,9-39,22-33,26-27,25-26,24-27,31-24,37-14,40,1,37,12,35,18,31,22,25,29,16,35,5,37Z'/%3E%3C/svg%3E");
+    }
+
+    /* 浅色模式：海图白（tokens.css :root / data-theme=light） */
+    :root, :root[data-theme="light"] {
+      --canvas: #E9F0F1;
+      --surface: #FFFFFF;
+      --paper: #FFFFFF;
+      --line: #D3DEE0;
+      --hover: rgba(15, 35, 43, 0.05);
+      --sel: rgba(15, 35, 43, 0.08);
+      --contour-color: rgba(43, 95, 115, 0.07);
+
+      --glass: rgba(233, 242, 244, 0.62);
+      --field: rgba(255, 255, 255, 0.45);
+      --lens: rgba(255, 255, 255, 0.75);
+      --thick: rgba(255, 255, 255, 0.86);
+      --paper-glass: rgba(255, 255, 255, 0.76);
+      --lg-blur: blur(22px) saturate(190%) brightness(1.04);
+      --lg-hi: 0.9;
+      --lg-spec: 0.5;
+      --lg-top: rgba(255, 255, 255, 0.9);
+      --lg-edge: linear-gradient(140deg,
+        rgba(255, 255, 255, 0.65), rgba(255, 255, 255, 0.06) 38%,
+        rgba(255, 255, 255, 0.04) 62%, rgba(255, 255, 255, 0.4));
+      --lg-shadow: inset 0 1px 0 rgba(255, 255, 255, var(--lg-hi)),
+        inset 0 -8px 18px -12px rgba(255, 255, 255, 0.22),
+        0 10px 30px rgba(0, 0, 0, 0.14);
+      --field-shadow: var(--lg-shadow);
+
+      --bg-canvas: var(--canvas);
+      --bg-card: var(--surface);
+      --bg-card-hover: #F7FAFB;
+      --bg-subtle: var(--hover);
+      --bg-subtle-hover: var(--sel);
+      --hairline: var(--line);
+      --hairline-soft: rgba(15, 35, 43, 0.07);
+
+      --text-1: #0F232B;
+      --text-2: #4A616A;
+      --text-3: #81969E;
+      --text-4: #9EB0B7;
+      --toast-bg: #0F232B;
+      --toast-fg: #FFFFFF;
+
+      --status-red: #D43F3C;
+      --status-red-soft: rgba(212, 63, 60, 0.12);
+      --status-red-line: rgba(212, 63, 60, 0.28);
+      --status-orange: #B7791F;
+      --status-orange-soft: rgba(183, 121, 31, 0.13);
+      --status-green: #1F9D63;
+      --status-green-soft: rgba(31, 157, 99, 0.13);
+      --status-sky: #2B7FA8;
+      --status-sky-soft: rgba(43, 127, 168, 0.13);
+      --status-gray: #81969E;
+
+      --shadow-card: none;
+      --shadow-float: 0 10px 30px rgba(15, 35, 43, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+      --shadow-modal: 0 24px 64px rgba(15, 35, 43, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+      --shadow-md: 0 8px 22px rgba(15, 35, 43, 0.22);
+      --seg-active-bg: var(--lens);
+      --seg-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 2px 8px rgba(15, 35, 43, 0.08);
+      --backdrop-mask: rgba(8, 12, 15, 0.32);
+
+      --code-card-bg: #F3F7F8;
+      --code-card-border: var(--line);
+      --code-fg: #132B35;
+
+      --accent: #9A7330;
+      --accent-hover: #856226;
+      --accent-ink: #FFFFFF;
+      --accent-soft: rgba(154, 115, 48, 0.13);
+    }
+
+    /* 深色模式：午夜海图（tokens.css data-theme=dark） */
+    :root[data-theme="dark"] {
+      --canvas: #151E26;
+      --surface: #1F2A35;
+      --paper: #1F2A35;
+      --line: #314252;
+      --hover: rgba(182, 218, 240, 0.07);
+      --sel: rgba(182, 218, 240, 0.125);
+      --contour-color: rgba(148, 196, 224, 0.085);
+
+      --glass: rgba(27, 38, 49, 0.78);
+      --field: rgba(8, 13, 19, 0.48);
+      --lens: rgba(176, 214, 238, 0.13);
+      --thick: rgba(35, 48, 60, 0.90);
+      --paper-glass: rgba(31, 42, 53, 0.88);
+      --lg-blur: blur(22px) saturate(145%) brightness(1.02);
+      --lg-hi: 0.18;
+      --lg-spec: 0.075;
+      --lg-top: rgba(212, 236, 250, 0.18);
+      --lg-edge: linear-gradient(140deg,
+        rgba(206, 232, 248, 0.26), rgba(206, 232, 248, 0.04) 38%,
+        rgba(206, 232, 248, 0.03) 62%, rgba(206, 232, 248, 0.15));
+      --lg-shadow: inset 0 1px 0 rgba(212, 236, 250, var(--lg-hi)),
+        0 0 0 0.5px rgba(176, 214, 238, 0.10), 0 12px 32px rgba(3, 7, 12, 0.44);
+      --field-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.24), 0 0 0 0.5px rgba(176, 212, 235, 0.08);
+
+      --bg-canvas: var(--canvas);
+      --bg-card: var(--surface);
+      --bg-card-hover: #263442;
+      --bg-subtle: var(--hover);
+      --bg-subtle-hover: var(--sel);
+      --hairline: var(--line);
+      --hairline-soft: rgba(176, 212, 235, 0.11);
+
+      --text-1: #EDF3F7;
+      --text-2: #ABBBC8;
+      --text-3: #8094A4;
+      --text-4: #5E7282;
+      --toast-bg: #EDF3F7;
+      --toast-fg: #151E26;
+
+      --status-red: #EC7872;
+      --status-red-soft: rgba(236, 120, 114, 0.16);
+      --status-red-line: rgba(236, 120, 114, 0.34);
+      --status-orange: #E0AE60;
+      --status-orange-soft: rgba(224, 174, 96, 0.16);
+      --status-green: #50CC91;
+      --status-green-soft: rgba(80, 204, 145, 0.16);
+      --status-sky: #6EB8DA;
+      --status-sky-soft: rgba(110, 184, 218, 0.16);
+      --status-gray: #8094A4;
+
+      --shadow-card: inset 0 1px 0 rgba(210, 234, 248, 0.06);
+      --shadow-float: inset 0 1px 0 rgba(214, 238, 252, 0.18), 0 0 0 0.5px rgba(182, 218, 240, 0.14),
+        0 18px 44px rgba(3, 7, 12, 0.52);
+      --shadow-modal: inset 0 1px 0 rgba(218, 240, 252, 0.20), 0 0 0 0.5px rgba(186, 220, 242, 0.16),
+        0 28px 72px rgba(2, 5, 10, 0.64);
+      --shadow-md: 0 10px 26px rgba(3, 7, 12, 0.52);
+      --seg-active-bg: var(--lens);
+      --seg-active-shadow: inset 0 1px 0 rgba(220, 240, 252, 0.24), 0 2px 8px rgba(3, 7, 12, 0.32);
+      --backdrop-mask: rgba(6, 10, 15, 0.58);
+
+      --code-card-bg: #10171E;
+      --code-card-border: #2B3A48;
+      --code-fg: #E9F0F5;
+
+      --accent: #D2AA6B;
+      --accent-hover: #DEB97F;
+      --accent-ink: #1B1406;
+      --accent-soft: rgba(210, 170, 107, 0.20);
+    }
+
+    /* 其他诗境外壳令牌（tokens.css 对应段，浅色为主） */
+    :root[data-skin="lapis"] {
+      --canvas: #E6EEF7; --surface: #FFFFFF; --paper: #FFFFFF; --line: #CFDCEB;
+      --hover: rgba(31, 49, 68, 0.055); --sel: rgba(72, 112, 172, 0.10);
+      --contour-color: rgba(58, 98, 152, 0.075);
+      --glass: rgba(227, 237, 248, 0.78); --field: rgba(255, 255, 255, 0.58);
+      --lens: rgba(255, 255, 255, 0.82); --thick: rgba(248, 251, 255, 0.92);
+      --text-1: #1F3144; --text-2: #4E6278; --text-3: #7E91A6; --text-4: #9EB0C2;
+      --bg-canvas: var(--canvas); --bg-card: var(--surface); --bg-subtle: var(--hover);
+      --bg-subtle-hover: var(--sel); --hairline: var(--line); --hairline-soft: rgba(31, 49, 68, 0.075);
+      --accent: #4870AC; --accent-hover: #3B5F96; --accent-ink: #FFFFFF; --accent-soft: rgba(72, 112, 172, 0.14);
+      --toast-bg: #1F3144; --toast-fg: #FFFFFF;
+    }
+    :root[data-skin="bamboo"] {
+      --canvas: #E6F0EB; --surface: #FFFFFF; --paper: #FFFFFF; --line: #CDE0D6;
+      --hover: rgba(29, 50, 43, 0.055); --sel: rgba(46, 148, 102, 0.10);
+      --contour-color: rgba(42, 118, 82, 0.075);
+      --glass: rgba(226, 239, 233, 0.78); --field: rgba(255, 255, 255, 0.58);
+      --lens: rgba(255, 255, 255, 0.82); --thick: rgba(249, 253, 251, 0.92);
+      --text-1: #1D322B; --text-2: #49635A; --text-3: #79948A; --text-4: #99B0A7;
+      --bg-canvas: var(--canvas); --bg-card: var(--surface); --bg-subtle: var(--hover);
+      --bg-subtle-hover: var(--sel); --hairline: var(--line); --hairline-soft: rgba(29, 50, 43, 0.075);
+      --accent: #2E9466; --accent-hover: #257D55; --accent-ink: #FFFFFF; --accent-soft: rgba(46, 148, 102, 0.14);
+      --toast-bg: #1D322B; --toast-fg: #FFFFFF;
+    }
+    :root[data-skin="xuan"] {
+      --canvas: #E4D9C5; --surface: #F5ECDC; --paper: #F5ECDC; --line: #D4C3A8;
+      --hover: rgba(44, 37, 33, 0.055); --sel: rgba(184, 59, 46, 0.11);
+      --contour-color: rgba(128, 96, 62, 0.09);
+      --glass: rgba(231, 220, 200, 0.85); --field: rgba(245, 236, 220, 0.68);
+      --lens: rgba(245, 236, 220, 0.90); --thick: rgba(245, 236, 220, 0.94);
+      --text-1: #2C2521; --text-2: #5C5048; --text-3: #8A7B70; --text-4: #A89A8E;
+      --bg-canvas: var(--canvas); --bg-card: var(--surface); --bg-subtle: var(--hover);
+      --bg-subtle-hover: var(--sel); --hairline: var(--line); --hairline-soft: rgba(44, 37, 33, 0.085);
+      --accent: #B83B2E; --accent-hover: #992F24; --accent-ink: #F5ECDC; --accent-soft: rgba(184, 59, 46, 0.14);
+      --toast-bg: #2C2521; --toast-fg: #F5ECDC;
+    }
+    :root[data-skin="frost-night"] {
+      --canvas: #212630; --surface: #2E3440; --paper: #2E3440; --line: #3D4556;
+      --hover: rgba(136, 192, 208, 0.08); --sel: rgba(136, 192, 208, 0.14);
+      --contour-color: rgba(136, 192, 208, 0.085);
+      --glass: rgba(38, 44, 56, 0.84); --field: rgba(26, 30, 39, 0.54);
+      --lens: rgba(136, 192, 208, 0.15); --thick: rgba(43, 49, 61, 0.93);
+      --text-1: #ECEFF4; --text-2: #C8D0DF; --text-3: #8E9BB0; --text-4: #68758A;
+      --bg-canvas: var(--canvas); --bg-card: var(--surface); --bg-subtle: var(--hover);
+      --bg-subtle-hover: var(--sel); --hairline: var(--line); --hairline-soft: rgba(216, 222, 233, 0.10);
+      --accent: #88C0D0; --accent-hover: #9ECEE0; --accent-ink: #1C212B; --accent-soft: rgba(136, 192, 208, 0.18);
+      --toast-bg: #ECEFF4; --toast-fg: #212630;
+      --status-red: #EC7872; --status-orange: #E0AE60; --status-green: #50CC91; --status-sky: #6EB8DA;
+      --status-red-line: rgba(236, 120, 114, 0.34);
+    }
+    :root[data-skin="pure-print"] {
+      --canvas: #F4F4F4; --surface: #FFFFFF; --paper: #FFFFFF; --line: #C6C6C6;
+      --hover: rgba(0, 0, 0, 0.045); --sel: rgba(0, 0, 0, 0.085); --contour-color: transparent;
+      --glass: #FAFAFA; --field: #FFFFFF; --lens: #FFFFFF; --thick: #FFFFFF;
+      --lg-blur: none; --lg-shadow: none; --field-shadow: none;
+      --shadow-float: 0 4px 14px rgba(0, 0, 0, 0.08);
+      --text-1: #000000; --text-2: #333333; --text-3: #666666; --text-4: #8A8A8A;
+      --bg-canvas: var(--canvas); --bg-card: var(--surface); --bg-subtle: var(--hover);
+      --bg-subtle-hover: var(--sel); --hairline: var(--line); --hairline-soft: rgba(0, 0, 0, 0.09);
+      --accent: #141414; --accent-hover: #2C2C2C; --accent-ink: #FFFFFF; --accent-soft: rgba(0, 0, 0, 0.09);
+      --toast-bg: #141414; --toast-fg: #FFFFFF;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; height: 100%;
+      font-family: var(--font-sans);
+      font-size: 14px; line-height: 1.5;
+      font-variant-numeric: tabular-nums;
+      -webkit-font-smoothing: antialiased;
+      background: #0E151B; color: #E2ECEF;
+    }
+    button, input, select, textarea { font-family: inherit; color: inherit; }
+    button { cursor: pointer; }
+
+    /* ---------- PC 共享控件（base-shared.css 逐条对齐） ---------- */
+    .ap-ease { transition: background-color 160ms var(--ease), border-color 160ms var(--ease),
+      color 160ms var(--ease), opacity 160ms var(--ease), box-shadow 160ms var(--ease); }
+    .ap-din { font-family: var(--font-din); font-variant-numeric: tabular-nums; letter-spacing: 0.01em; }
+
+    .ap-contour-bg { position: relative; isolation: isolate; background-color: var(--canvas); }
+    .ap-contour-bg::before {
+      content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 0;
+      background-color: var(--contour-color);
+      -webkit-mask-image: var(--contour-mask); mask-image: var(--contour-mask);
+      -webkit-mask-size: 900px 900px; mask-size: 900px 900px;
+      -webkit-mask-repeat: repeat; mask-repeat: repeat;
+    }
+    .ap-contour-bg > * { position: relative; z-index: 1; }
+
+    .ap-lg { position: relative; isolation: isolate; background: var(--lg-bg, var(--glass));
+      -webkit-backdrop-filter: var(--lg-blur); backdrop-filter: var(--lg-blur); box-shadow: var(--lg-shadow); }
+    .ap-lg::before {
+      content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: -1;
+      background: radial-gradient(160px 120px at var(--mx, 20%) var(--my, -10%),
+        rgba(255, 255, 255, var(--lg-spec)), transparent 70%);
+    }
+    .ap-lg::after {
+      content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; padding: 1px;
+      background: var(--lg-edge);
+      -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+      -webkit-mask-composite: xor;
+      mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+    }
+    .ap-lg-field { --lg-bg: var(--field); box-shadow: var(--field-shadow); }
+    .ap-lg-lens { --lg-bg: var(--lens); box-shadow: var(--seg-active-shadow); }
+    .ap-lg-thick { --lg-bg: var(--thick); box-shadow: var(--shadow-float); }
+    html[data-skin="pure-print"] .ap-lg { box-shadow: none; border: 1px solid var(--line); }
+    html[data-skin="pure-print"] .ap-lg::before,
+    html[data-skin="pure-print"] .ap-lg::after { display: none; }
+
+    .ap-card { background: var(--bg-card); border: 1px solid var(--hairline); border-radius: 14px;
+      box-shadow: var(--shadow-card); }
+    .ap-input {
+      background-color: var(--bg-subtle); color: var(--text-1); border: 1px solid transparent;
+      border-radius: 9px; padding: 8px 11px; font-size: 13.5px; outline: none;
+      width: 100%; transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+    }
+    .ap-input::placeholder { color: var(--text-4); }
+    .ap-input:focus { background-color: var(--bg-card); border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft); }
+
+    .ap-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 7.5px 13px; border-radius: 9px; font-size: 13px; font-weight: 500;
+      background: var(--bg-subtle); color: var(--text-1); border: 1px solid var(--hairline-soft);
+      white-space: nowrap; transition: background-color 160ms var(--ease), border-color 160ms var(--ease), transform 160ms var(--ease); }
+    .ap-btn:active { transform: scale(0.98); }
+    .ap-btn-primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 550; }
+    .ap-btn-primary:hover { background: var(--accent-hover); }
+    .ap-btn-danger { background: var(--status-red-soft); color: var(--status-red); border-color: transparent; font-weight: 550; }
+
+    /* 声呐环：完成待办时 3 圈扩散（base-shared.css apSonar） */
+    @keyframes apSonar { 0% { opacity: 0.9; transform: scale(1); } 100% { opacity: 0; transform: scale(4.1); } }
+    .ap-sonar-ring { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px;
+      border-radius: 50%; border: 1.5px solid var(--accent); pointer-events: none;
+      animation: apSonar 900ms var(--ease) forwards; }
+    .ap-sonar-ring-2 { animation-delay: 140ms; opacity: 0; }
+    .ap-sonar-ring-3 { animation-delay: 280ms; opacity: 0; }
+
+    /* ---------- 移动端专用（mobile.css） ---------- */
+    .m-glass-bar {
+      background: var(--glass); -webkit-backdrop-filter: var(--lg-blur); backdrop-filter: var(--lg-blur);
+      box-shadow: inset 0 1px 0 var(--lg-top);
+    }
+    .m-floating-tabbar {
+      position: absolute; left: 12px; right: 12px; bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+      border-radius: 24px; padding: 5px; z-index: 30;
+    }
+    .m-scroll { -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain; }
+    .m-scroll::-webkit-scrollbar { display: none; }
+    .m-fab-bottom { bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
+    .m-safe-header-top { padding-top: 14px; }
+
+    .m-md-prose { font-size: 15px; line-height: 1.75; color: var(--text-1); word-break: break-word; }
+    .m-md-prose h2 { font-size: 1.22em; font-weight: 650; margin: 0.9em 0 0.4em; line-height: 1.35; }
+    .m-md-prose h3 { font-size: 1.08em; font-weight: 600; margin: 0.75em 0 0.35em; }
+    .m-md-prose p { margin: 0.55em 0; }
+    .m-md-prose ul { margin: 0.5em 0; padding-left: 1.35em; }
+    .m-md-prose li { margin: 0.28em 0; }
+    .m-md-prose blockquote { margin: 0.8em 0; padding: 0.45em 0.9em; border-left: 3px solid var(--accent);
+      background: color-mix(in srgb, var(--accent) 7%, transparent); border-radius: 0 9px 9px 0; color: var(--text-2); }
+    .m-md-prose code { font-family: var(--font-mono); font-size: 0.86em; padding: 0.12em 0.38em;
+      border-radius: 5px; background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent); }
+    .m-md-prose pre { margin: 0.85em 0; padding: 13px 14px; border-radius: 12px; background: var(--code-card-bg);
+      color: var(--code-fg); border: 1px solid var(--code-card-border); overflow-x: auto; }
+    .m-md-prose pre code { padding: 0; background: transparent; color: inherit; font-size: 12.5px; line-height: 1.65; }
+    .m-md-prose table { width: 100%; border-collapse: collapse; display: block; overflow-x: auto; margin: 0.75em 0; font-size: 13px; }
+    .m-md-prose th, .m-md-prose td { border: 0.5px solid var(--line); padding: 7px 10px; text-align: left; }
+    .m-md-prose th { background: var(--bg-subtle); color: var(--text-2); font-weight: 600; }
+
+    /* ---------- 原型外壳（桌面评审用，非 App 内容） ---------- */
+    body { display: flex; justify-content: center; align-items: center; gap: 28px; padding: 18px; min-height: 100vh; }
+    .phone-frame {
+      width: 390px; height: 844px; max-height: calc(100vh - 36px); border-radius: 44px;
+      background: #12181E; padding: 10px; flex-shrink: 0; position: relative;
+      box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6), inset 0 0 0 1px rgba(255, 255, 255, 0.13);
+    }
+    .phone-screen {
+      width: 100%; height: 100%; border-radius: 35px; overflow: hidden; position: relative;
+      background: var(--canvas); color: var(--text-1);
+      display: flex; flex-direction: column;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+
+    /* 原型说明面板：改为 PC 深色液态玻璃语言，避免与 App 主题混淆 */
+    .proto-guide {
+      width: 336px; max-height: calc(100vh - 36px); overflow-y: auto;
+      background: #1A2430; border: 1px solid rgba(176, 214, 238, 0.14); border-radius: 18px;
+      padding: 18px 18px 20px; font-size: 12.5px; line-height: 1.7; color: #ABBBC8;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    }
+    .proto-guide h1 { margin: 0 0 8px; font-size: 16px; color: #EDF3F7; display: flex; align-items: center; gap: 8px; }
+    .proto-guide .badge { font-size: 10.5px; padding: 2px 8px; border-radius: 99px;
+      background: rgba(210, 170, 107, 0.18); color: #D2AA6B; font-weight: 600; }
+    .proto-guide h2 { font-size: 11.5px; color: #D2AA6B; margin: 16px 0 6px; letter-spacing: 0.05em; text-transform: uppercase; }
+    .proto-guide p { margin: 6px 0; }
+    .proto-guide ul { margin: 0; padding-left: 16px; }
+    .proto-guide li { margin: 3px 0; }
+    .proto-guide code { font-family: var(--font-mono); font-size: 11px; background: rgba(182, 218, 240, 0.09);
+      padding: 1px 5px; border-radius: 4px; color: #C8D0DF; }
+    .guide-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .guide-pill { border: 1px solid rgba(182, 218, 240, 0.18); background: rgba(182, 218, 240, 0.06);
+      color: #C8D0DF; padding: 4px 10px; border-radius: 99px; font-size: 11.5px; }
+    .guide-pill.active { background: #9A7330; border-color: rgba(210, 170, 107, 0.6); color: #FFF; font-weight: 600; }
+    .diff-list li { color: #93A6B6; }
+    .diff-list b { color: #C8D0DF; font-weight: 600; }
+
+    /* Toast：高对比反色条，不叠玻璃（与 PC MobileApp 一致） */
+    .toast {
+      position: absolute; top: 68px; left: 50%; transform: translateX(-50%); z-index: 90;
+      max-width: 86%; padding: 8px 14px; border-radius: 12px; font-size: 13px; font-weight: 500;
+      background: var(--toast-bg); color: var(--toast-fg); box-shadow: var(--shadow-md);
+      opacity: 0; pointer-events: none; transition: opacity 0.18s ease; white-space: nowrap;
+      overflow: hidden; text-overflow: ellipsis;
+    }
+    .toast.show { opacity: 1; }
+    .toast.err { background: var(--status-red); color: #fff; }
+
+    @media (max-width: 860px) {
+      body { padding: 0; background: var(--canvas); display: block; }
+      .proto-guide { display: none; }
+      .phone-frame { width: 100vw; height: 100vh; max-height: none; border-radius: 0; padding: 0;
+        box-shadow: none; background: var(--canvas); }
+      .phone-screen { border-radius: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="phone-frame">
+    <div class="phone-screen ap-contour-bg" id="screen"></div>
+  </div>
+
+  <aside class="proto-guide">
+    <h1>锚点移动端 · 原型 <span class="badge">v1.1 对齐 PC</span></h1>
+    <p>本版按 PC 端 <code>tokens.css</code> + <code>base-shared.css</code> + <code>mobile.css</code> 的真实视觉体系重绘，交互与 PC 移动端页签一致；数据层按 PRD 走各页底部 Gitee 同步，不再依赖 PC 桌面配对。</p>
+
+    <h2>视觉对齐要点</h2>
+    <ul class="diff-list">
+      <li><b>液态玻璃三档</b>：<code>--field</code> / <code>--lens</code> / <code>--thick</code> + <code>.ap-lg</code> 折射描边与顶部高光</li>
+      <li><b>零阴影平面卡片</b>：浅色下 <code>--shadow-card: none</code>，1px 实线描边分层</li>
+      <li><b>等深线底纹</b> <code>.ap-contour-bg</code> + 航海 <b>DIN</b> 仪表数字</li>
+      <li><b>今日罗盘表盘</b>（24 刻度环）+ 三段玻璃分段控件</li>
+      <li><b>待办行</b>：优先级色环形勾选（完成触发 3 圈声呐）+ 标签 pill + 航线状态条</li>
+      <li><b>底部 5 等分滑块指示器</b>（420ms 弹簧）+ 5 页签图标与文案</li>
+      <li><b>head 栏</b>：图标 + 当前页名 + 连接点 + 图标操作区</li>
+    </ul>
+
+    <h2>试玩路径</h2>
+    <ul>
+      <li>底部 Tab 切换 <b>待办 / 日程 / 知识库 / 随手记 / 复盘</b></li>
+      <li>待办页：切 <b>列表 / 状态看板 / 项目</b>，勾选任务看声呐扩散与顶栏同步点变色</li>
+      <li>点右下角 <b>+</b> 打开任务抽屉，拖 <b>航线状态条</b> 改状态后保存</li>
+      <li>点顶栏 <b>云图标</b> 打开 Gitee 同步设置，点刷新模拟双向合并</li>
+      <li>复盘页点 <b>复制 Markdown</b> 体验汇报场景</li>
+    </ul>
+
+    <h2>切换诗境（PC 同源令牌）</h2>
+    <div class="guide-pills" id="skinPills"></div>
+    <div class="guide-pills" style="margin-top:6px">
+      <button class="guide-pill" onclick="toggleTheme()">切换浅 / 深色</button>
+      <button class="guide-pill" onclick="resetDemo()">重置演示数据</button>
+    </div>
+  </aside>
+
+  <script>
+    /* ============================================================
+       1. 图标：lucide-react 同款路径（stroke-width 1.75/2.25）
+       ============================================================ */
+    const ICONS = {
+      CheckCircle2: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+      CalendarDays: '<rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01"/>',
+      BookOpen: '<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>',
+      Lightbulb: '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>',
+      BarChart3: '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9M13 17V5M8 17v-3"/>',
+      Search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+      RefreshCw: '<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>',
+      Sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
+      Moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+      Cloud: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>',
+      Plus: '<path d="M5 12h14M12 5v14"/>',
+      X: '<path d="M18 6 6 18M6 6l12 12"/>',
+      ChevronLeft: '<path d="m15 18-6-6 6-6"/>',
+      ChevronRight: '<path d="m9 18 6-6-6-6"/>',
+      ChevronUp: '<path d="m18 15-6-6-6 6"/>',
+      ChevronDown: '<path d="m6 9 6 6 6-6"/>',
+      Check: '<path d="M20 6 9 17l-5-5"/>',
+      Calendar: '<rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+      Clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+      ImageIcon: '<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/>',
+      Paperclip: '<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
+      ArrowRight: '<path d="M5 12h14M12 5l7 7-7 7"/>',
+      ArrowLeft: '<path d="m12 19-7-7 7-7M19 12H5"/>',
+      FolderPlus: '<path d="M12 10v6M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+      Edit3: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+      Trash2: '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+      MoreHorizontal: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+      Copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+      FileText: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M10 9H8M16 13H8M16 17H8"/>',
+      Folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+      Loader2: '<path d="M21 12a9 9 0 1 1-6.22-8.56"/>',
+      CheckSquare: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="m9 12 2 2 4-4"/>',
+      BookMarked: '<path d="M10 2v8l3-1 3 1V2"/><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5A2.5 2.5 0 0 1 4 19.5Z"/>',
+      FilePlus2: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M9 15h6M12 12v6"/>'
+    };
+    function ic(name, size = 18, sw = 2) {
+      return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + sw + '" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0">' + (ICONS[name] || '') + '</svg>';
+    }
+    const ANCHOR_MARK = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5.5" r="2.2"/><path d="M12 7.7v11.8M8.5 11h7"/><path d="M5.5 14.5C5.5 18 8.4 20 12 20s6.5-2 6.5-5.5"/></svg>';
+
+    /* ============================================================
+       2. 领域常量（对齐 PC：projectColor.ts / MobileTasksTab.tsx）
+       ============================================================ */
+    const PROJECT_COLORS = {
+      blue:   { dot: '#007AFF', soft: 'rgba(0, 122, 255, 0.12)' },
+      indigo: { dot: '#5856D6', soft: 'rgba(88, 86, 214, 0.12)' },
+      purple: { dot: '#AF52DE', soft: 'rgba(175, 82, 222, 0.12)' },
+      pink:   { dot: '#FF2D55', soft: 'rgba(255, 45, 85, 0.12)' },
+      orange: { dot: '#FF9500', soft: 'rgba(255, 149, 0, 0.13)' },
+      green:  { dot: '#34C759', soft: 'rgba(52, 199, 89, 0.13)' },
+      teal:   { dot: '#0D9488', soft: 'rgba(13, 148, 136, 0.12)' },
+      slate:  { dot: '#64748B', soft: 'rgba(100, 116, 139, 0.14)' }
+    };
+    const PRIO_COLORS = { 1: 'var(--status-red)', 2: 'var(--status-orange)', 3: 'var(--accent)', 4: 'var(--status-gray)' };
+    const STATUS_META = {
+      todo:    { zh: '待办',   next: 'doing',   nextZh: '开始进行' },
+      doing:   { zh: '进行中', next: 'confirm', nextZh: '待确认' },
+      confirm: { zh: '待确认', next: 'done',    nextZh: '标为完成' },
+      done:    { zh: '已完成', next: 'todo',    nextZh: '重开' }
+    };
+    const STATUS_ORDER = ['todo', 'doing', 'confirm', 'done'];
+    const TAB_META = [
+      { key: 'tasks', label: '待办', icon: 'CheckCircle2' },
+      { key: 'schedule', label: '日程', icon: 'CalendarDays' },
+      { key: 'knowledge', label: '知识库', icon: 'BookOpen' },
+      { key: 'notes', label: '随手记', icon: 'Lightbulb' },
+      { key: 'review', label: '复盘', icon: 'BarChart3' }
+    ];
+    const TODAY = '2026-12-23';
+
+    /* ============================================================
+       3. 状态与演示数据
+       ============================================================ */
+    function seed() {
+      return {
+        tab: 'tasks',
+        taskSubView: 'list',      // list | board | projects
+        listFilter: 'today',      // today | overdue | open | all
+        projectFilter: '',
+        boardStatus: 'todo',
+        taskQuery: '',
+        selectedYmd: TODAY,
+        compactWeek: false,
+        viewMonthLabel: '2026年12月',
+        openDocPath: null,
+        docQuery: '',
+        noteQuery: '',
+        noteTag: '',
+        reviewGran: 'week',       // day | week | month | year | custom
+        reviewOffset: 0,          // 周期偏移（上一周期 -1 / 下一周期 +1）
+        customStart: '2026-12-17',
+        customEnd: TODAY,
+        // 原型演示用：给热力日历补充历史完成量（真实实现从 tasks.doneAt 统计）
+        demoHeat: {
+          '2026-11-26': 1, '2026-11-27': 0, '2026-11-28': 2, '2026-11-29': 0, '2026-11-30': 1, '2026-12-01': 0, '2026-12-02': 3,
+          '2026-12-03': 1, '2026-12-04': 0, '2026-12-05': 0, '2026-12-06': 2, '2026-12-07': 1, '2026-12-08': 4, '2026-12-09': 2,
+          '2026-12-10': 0, '2026-12-11': 1, '2026-12-12': 3, '2026-12-13': 2, '2026-12-14': 0, '2026-12-15': 1, '2026-12-16': 2,
+          '2026-12-17': 3, '2026-12-18': 1, '2026-12-19': 0, '2026-12-20': 0, '2026-12-21': 2, '2026-12-22': 1, '2026-12-23': 0
+        },
+        pendingSync: 0,
+        syncState: 'idle',        // idle | syncing
+        syncSheetOpen: false,
+        taskEditor: null,         // { taskId|null, draft:{...} }
+        noteEditor: null,
+        searchOpen: false,
+        searchQuery: '',
+        toast: null,
+        projects: [
+          { id: 'p1', name: '季度汇报', color: 'slate' },
+          { id: 'p2', name: 'Anchor 移动端', color: 'blue' },
+          { id: 'p3', name: '客户交付', color: 'teal' },
+          { id: 'p4', name: '运维保障', color: 'orange' }
+        ],
+        tasks: [
+          { id: 't1', title: '完成 Q4 核心项目进度汇报 PPT', note: '重点补充移动端同步方案结论，以及两头端的验收数据。', prio: 1, status: 'doing', done: false, due: TODAY, startDate: '', startTime: '14:00', endTime: '16:00', projectId: 'p1', rolls: 2, attachments: [{ kind: 'image' }, { kind: 'image' }, { kind: 'link' }], createdAt: new Date(2026, 11, 21, 9, 30).getTime(), updatedAt: new Date(2026, 11, 23, 11, 20).getTime() },
+          { id: 't2', title: '确认 Gitee 私有仓库同步权限与分支', note: '', prio: 2, status: 'confirm', done: false, due: TODAY, startDate: '', startTime: '', endTime: '', projectId: 'p2', rolls: 0, attachments: [], createdAt: new Date(2026, 11, 20, 15, 10).getTime(), updatedAt: new Date(2026, 11, 23, 10, 5).getTime() },
+          { id: 't3', title: '客户现场需求纪要整理入知识库', note: '含交付范围、里程碑与验收口径三项待确认。', prio: 2, status: 'todo', done: false, due: '2026-12-24', startDate: '2026-12-24', startTime: '', endTime: '', projectId: 'p3', rolls: 0, attachments: [], createdAt: new Date(2026, 11, 23, 8, 15).getTime(), updatedAt: new Date(2026, 11, 23, 9, 15).getTime() },
+          { id: 't4', title: '核对本周线上告警复盘结论', note: '', prio: 3, status: 'done', done: true, due: TODAY, startDate: '', startTime: '', endTime: '', projectId: 'p4', rolls: 0, attachments: [], createdAt: new Date(2026, 11, 22, 10, 0).getTime(), doneAt: new Date(2026, 11, 23, 11, 20).getTime(), updatedAt: new Date(2026, 11, 23, 11, 20).getTime() },
+          { id: 't5', title: '补充移动端离线冲突合并的用例说明', note: '', prio: 3, status: 'todo', done: false, due: '2026-12-19', startDate: '2026-12-19', startTime: '', endTime: '', projectId: 'p2', rolls: 1, attachments: [], createdAt: new Date(2026, 11, 18, 14, 0).getTime(), updatedAt: new Date(2026, 11, 20, 16, 0).getTime() },
+          { id: 't6', title: '整理周报与下周排期', note: '', prio: 3, status: 'done', done: true, due: '2026-12-22', startDate: '', startTime: '', endTime: '', projectId: 'p2', rolls: 0, attachments: [], createdAt: new Date(2026, 11, 21, 10, 0).getTime(), doneAt: new Date(2026, 11, 22, 17, 40).getTime(), updatedAt: new Date(2026, 11, 22, 17, 40).getTime() }
+        ],
+        notes: [
+          { id: 'n1', text: '汇报要点：1）PC 端零改动；2）Android 用 Capacitor 打 APK 直连 Gitee；3）iOS 用 EdgeOne Pages 免费边缘代理跑 PWA。', tags: ['汇报', '架构'], createdAt: new Date(2026, 11, 23, 10, 42).getTime() },
+          { id: 'n2', text: '提醒：Gitee API v5 存在 CORS 限制，必须在同源边缘函数做无状态转发，并严格白名单校验目标域名。', tags: ['技术备忘'], createdAt: new Date(2026, 11, 22, 18, 15).getTime() },
+          { id: 'n3', text: '会议现场客户补充：**验收以周为颗粒度**，每周五提交一次复盘 Markdown。\n\n- [ ] 确认周报模板\n- [x] 同步移动端入口', tags: ['客户'], createdAt: new Date(2026, 11, 21, 16, 5).getTime() }
+        ],
+        docs: [
+          { relPath: '工作汇报/2026-W52 周报.md', name: '2026-W52 周报', isDir: false, updatedAt: new Date(2026, 11, 22, 18, 30).getTime(), content: '## 本周核心产出\n已完成 Anchor 移动端可行性评估与原型设计。\n\n> 同步策略采用 Gitee API v5 按需拉取 + LWW 语义合并，确保双端零冲突。\n\n## 下周计划\n1. 推进 MVP v1.0 开发\n2. 完成腾讯云 EdgeOne Pages 部署验收\n\n| 事项 | 负责人 | 状态 |\n| --- | --- | --- |\n| 原型评审 | 产品 | 已完成 |\n| 同步引擎 | 后端 | 进行中 |\n' },
+          { relPath: '架构文档/移动端同步契约.md', name: '移动端同步契约', isDir: false, updatedAt: new Date(2026, 11, 21, 11, 0).getTime(), content: '## 核心原则\n仅读写 `tasks.json`、`projects.json`、`notes.json`、`meta.json` 与 `docs/`、`attachments/`。\n\n> 绝不篡改 `stickies.json`、`daily/` 等 PC 端专属文件。\n\n## 合并规则\n- 按 `id` 归并，比较 `updatedAt`（Last-Write-Wins）\n- 保留未过期的 `deletedAt` 墓碑\n- 文档两端同时修改 → 生成冲突副本\n' },
+          { relPath: '会议纪要/产品评审记录.md', name: '产品评审记录', isDir: false, updatedAt: new Date(2026, 11, 23, 10, 0).getTime(), content: '## 评审结论\n- 移动端首屏必须离线秒开\n- 底栏保持 5 个页签，与 PC 移动端一致\n' }
+        ]
+      };
+    }
+    let state = seed();
+    let theme = 'light';
+    let skin = 'nautical';
+
+    /* ============================================================
+       4. 工具函数
+       ============================================================ */
+    const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const activeProjects = () => state.projects;
+    const activeTasks = () => state.tasks;
+    const activeNotes = () => state.notes;
+    const projOf = (id) => state.projects.find((p) => p.id === id) || null;
+    const projMeta = (p) => (p && PROJECT_COLORS[p.color]) || PROJECT_COLORS.slate;
+    const isDone = (t) => !!(t.done || t.status === 'done');
+    const clock = (ts) => { const d = new Date(ts); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+    function dayLabel(ymd) {
+      if (ymd === TODAY) return '今天';
+      if (ymd === '2026-12-22') return '昨天';
+      return ymd.slice(5);
+    }
+    function toast(text, tone) {
+      state.toast = { text, tone: tone || 'ok' };
+      render();
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => { state.toast = null; render(); }, 1900);
+    }
+    function overdueDays(t) {
+      if (isDone(t) || !t.due) return 0;
+      const diff = Math.round((new Date(TODAY) - new Date(t.due)) / 86400000);
+      return diff > 0 ? diff : 0;
+    }
+
+    /* ---------- 日期工具（与 PC domain/date.ts 同逻辑，仅原型演示用） ---------- */
+    function parseYmd(ymd) { const a = String(ymd).split('-').map(Number); return new Date(a[0], a[1] - 1, a[2], 0, 0, 0, 0); }
+    function fmtYmd(d) { const p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); }
+    function shiftYmd(ymd, days) { const d = parseYmd(ymd); d.setDate(d.getDate() + days); return fmtYmd(d); }
+    function weekStartYmd(ymd, off) { const d = parseYmd(ymd); const diff = (d.getDay() + 6) % 7; d.setDate(d.getDate() - diff + (off || 0) * 7); return fmtYmd(d); }
+    function shiftMonthYmd(ymd, off) {
+      const d = parseYmd(ymd);
+      const first = new Date(d.getFullYear(), d.getMonth() + (off || 0), 1);
+      const last = new Date(first.getFullYear(), first.getMonth() + 1, 0);
+      return { start: fmtYmd(first), end: fmtYmd(last) };
+    }
+    function isoWeekKey(ymd) {
+      const d = parseYmd(ymd);
+      const utc = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+      const dayNum = utc.getUTCDay() || 7;
+      utc.setUTCDate(utc.getUTCDate() + 4 - dayNum);
+      const yearStart = new Date(Date.UTC(utc.getUTCFullYear(), 0, 1));
+      const weekNo = Math.ceil(((utc.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+      return utc.getUTCFullYear() + '-W' + String(weekNo).padStart(2, '0');
+    }
+    const WEEKDAY_ZH = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+
+    /* 复盘周期解析：对齐 PC resolveReviewPeriod（ISO 自然周 周一~周日） */
+    function resolveReviewPeriod() {
+      const g = state.reviewGran, off = state.reviewOffset || 0;
+      if (g === 'day') {
+        const d = shiftYmd(TODAY, off);
+        return { granularity: g, startDate: d, endDate: d, periodKey: d, label: d.replace(/-/g, '/') + ' · ' + WEEKDAY_ZH[parseYmd(d).getDay()], daySpan: 1 };
+      }
+      if (g === 'month') {
+        const r = shiftMonthYmd(TODAY, off);
+        const p = parseYmd(r.start);
+        return { granularity: g, startDate: r.start, endDate: r.end, periodKey: p.getFullYear() + '-' + String(p.getMonth() + 1).padStart(2, '0'), label: p.getFullYear() + '年' + (p.getMonth() + 1) + '月', daySpan: Math.round((parseYmd(r.end) - parseYmd(r.start)) / 86400000) + 1 };
+      }
+      if (g === 'year') {
+        const y = parseYmd(TODAY).getFullYear() + off;
+        return { granularity: g, startDate: y + '-01-01', endDate: y + '-12-31', periodKey: String(y), label: y + '年', daySpan: 365 };
+      }
+      if (g === 'custom') {
+        let s = state.customStart, e = state.customEnd;
+        if (s > e) { const t = s; s = e; e = t; }
+        return { granularity: g, startDate: s, endDate: e, periodKey: s === e ? s : s + '_to_' + e, label: '自定义范围', daySpan: Math.round((parseYmd(e) - parseYmd(s)) / 86400000) + 1 };
+      }
+      const ws = weekStartYmd(TODAY, off);
+      const we = shiftYmd(ws, 6);
+      const wk = isoWeekKey(ws);
+      const yz = wk.slice(0, 4);
+      const wno = parseInt(wk.slice(6), 10);
+      return { granularity: 'week', startDate: ws, endDate: we, periodKey: wk, label: yz + ' 第 ' + wno + ' 周', daySpan: 7 };
+    }
+
+    /* 复盘热力格：对齐 PC buildMobileHeatmapDays（日/短周期取近 28 天，长周期取近 35 天，上限 42 格） */
+    function buildHeatmapDays(period) {
+      const counts = {};
+      Object.keys(state.demoHeat).forEach((k) => { counts[k] = state.demoHeat[k]; });
+      /* 当前演示数据里的已完成任务按 updatedAt 记入当日 */
+      state.tasks.filter((t) => isDone(t) && (t.doneAt || t.updatedAt)).forEach((t) => {
+        const d = fmtYmd(new Date(t.doneAt || t.updatedAt));
+        counts[d] = (counts[d] || 0) + 1;
+      });
+      let rs = period.startDate, re = period.endDate;
+      const span = Math.round((parseYmd(period.endDate) - parseYmd(period.startDate)) / 86400000) + 1;
+      if (period.granularity === 'day' || span < 14) { rs = shiftYmd(period.endDate, -27); re = period.endDate; }
+      else if (span > 42) { rs = shiftYmd(period.endDate, -34); re = period.endDate; }
+      const raw = [];
+      let cur = rs, max = 0;
+      while (cur <= re && raw.length < 42) {
+        const c = counts[cur] || 0;
+        if (c > max) max = c;
+        raw.push({ ymd: cur, count: c });
+        cur = shiftYmd(cur, 1);
+      }
+      return raw.map((it) => {
+        let lv = 0;
+        if (it.count > 0 && max > 0) {
+          const r = it.count / max;
+          lv = r >= 0.75 ? 4 : r >= 0.5 ? 3 : r >= 0.25 ? 2 : 1;
+        }
+        return { ymd: it.ymd, count: it.count, level: lv };
+      });
+    }
+
+    /* 复盘统计：对齐 PC computeReview（个人指标 + 阻滞项） */
+    function computeReviewSnapshot(period) {
+      const inRange = (ts) => { if (!ts) return false; const d = fmtYmd(new Date(ts)); return d >= period.startDate && d <= period.endDate; };
+      const tasks = activeTasks();
+      const doneTasks = tasks.filter((t) => isDone(t) && inRange(t.doneAt)).sort((a, b) => (b.doneAt || b.updatedAt) - (a.doneAt || a.updatedAt));
+      const createdTasks = tasks.filter((t) => inRange(t.createdAt));
+      const notes = activeNotes().filter((n) => inRange(n.createdAt)).sort((a, b) => b.createdAt - a.createdAt);
+      const docs = state.docs.filter((d) => inRange(d.updatedAt || Date.now()));
+      const completionRate = doneTasks.length === 0 ? 0 : createdTasks.length === 0 ? 100 : Math.round((doneTasks.length / Math.max(createdTasks.length, doneTasks.length)) * 100);
+      const projCounts = {};
+      doneTasks.forEach((t) => { const k = t.projectId || '__none'; projCounts[k] = (projCounts[k] || 0) + 1; });
+      const effortByProject = Object.keys(projCounts).sort((a, b) => projCounts[b] - projCounts[a]).map((k) => {
+        const p = k === '__none' ? null : projOf(k);
+        return { projectId: k, name: p ? p.name : '未归类', count: projCounts[k], share: doneTasks.length ? Math.round((projCounts[k] / doneTasks.length) * 100) : 0 };
+      });
+      /* 阻塞项：待确认 + 逾期，按任务 id 去重（与 PC 一致） */
+      const map = {};
+      tasks.filter((t) => !isDone(t) && t.status === 'confirm').sort((a, b) => a.prio - b.prio).forEach((t) => { map[t.id] = { task: t, isConfirm: true, overdue: overdueDays(t) }; });
+      tasks.filter((t) => !isDone(t) && t.due && t.due < TODAY).forEach((t) => { if (!map[t.id]) map[t.id] = { task: t, isConfirm: false, overdue: overdueDays(t) }; });
+      const blockers = Object.keys(map).map((k) => map[k]);
+      return { doneTasks, createdTasks, notes, docs, completionRate, effortByProject, blockers };
+    }
+    /* 极简 Markdown -> HTML（仅原型示意，实现时复用 PC 的 markdown.ts） */
+    function miniMd(src) {
+      const lines = String(src || '').split('\n');
+      let html = '', inList = false, inPre = false, inTable = false;
+      const inline = (s) => esc(s)
+        .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+        .replace(/`(.+?)`/g, '<code>$1</code>');
+      for (let line of lines) {
+        if (line.startsWith('```')) { inPre = !inPre; html += inPre ? '<pre><code>' : '</code></pre>'; continue; }
+        if (inPre) { html += esc(line) + '\n'; continue; }
+        if (line.startsWith('|')) {
+          const cells = line.split('|').slice(1, -1).map((c) => c.trim());
+          if (cells.every((c) => /^-+$/.test(c))) continue;
+          if (!inTable) { inTable = true; html += '<table>'; }
+          html += '<tr>' + cells.map((c) => '<td>' + inline(c) + '</td>').join('') + '</tr>';
+          continue;
+        }
+        if (inTable) { html += '</table>'; inTable = false; }
+        if (/^- \[[ x]\] /.test(line)) {
+          if (!inList) { inList = true; html += '<ul style="list-style:none;padding-left:2px">'; }
+          html += '<li>' + (line[3] === 'x' ? '✓ ' : '○ ') + inline(line.slice(6)) + '</li>';
+          continue;
+        }
+        if (/^\s*[-*] /.test(line) || /^\s*\d+\. /.test(line)) {
+          if (!inList) { inList = true; html += '<ul>'; }
+          html += '<li>' + inline(line.replace(/^\s*([-*]|\d+\.) /, '')) + '</li>';
+          continue;
+        }
+        if (inList) { html += '</ul>'; inList = false; }
+        if (line.startsWith('### ')) html += '<h3>' + inline(line.slice(4)) + '</h3>';
+        else if (line.startsWith('## ')) html += '<h2>' + inline(line.slice(3)) + '</h2>';
+        else if (line.startsWith('> ')) html += '<blockquote>' + inline(line.slice(2)) + '</blockquote>';
+        else if (line.trim() === '') html += '';
+        else html += '<p>' + inline(line) + '</p>';
+      }
+      if (inList) html += '</ul>';
+      if (inTable) html += '</table>';
+      return html;
+    }
+
+    /* ============================================================
+       5. 渲染：外壳（顶栏 + 主体 + 底栏）
+       ============================================================ */
+    function render() {
+      const screen = document.getElementById('screen');
+      const meta = TAB_META.find((t) => t.key === state.tab);
+      const dotColor = state.syncState === 'syncing' ? 'var(--status-sky)'
+        : state.pendingSync > 0 ? 'var(--status-orange)' : 'var(--status-green)';
+
+      screen.innerHTML =
+        /* 顶栏：对齐 PC MobileApp header（图标 + 当前页名 + 连接点 / 右侧图标操作区） */
+        '<header class="m-glass-bar m-safe-header-top" style="padding:14px 16px 10px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-shrink:0;border-bottom:1px solid var(--hairline-soft);z-index:20">' +
+          '<div style="display:flex;align-items:center;gap:8px;min-width:0">' +
+            '<span style="width:26px;height:26px;border-radius:8px;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;flex-shrink:0">' + ANCHOR_MARK + '</span>' +
+            '<span style="font-size:16px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text-1)">' + meta.label + '</span>' +
+            '<span title="' + (state.syncState === 'syncing' ? '同步中…' : state.pendingSync > 0 ? '待推送 ' + state.pendingSync + ' 项' : '已同步') + '" style="width:8px;height:8px;border-radius:50%;background:' + dotColor + ';flex-shrink:0' + (state.syncState === 'syncing' ? ';animation:pulse 1s infinite' : '') + '"></span>' +
+          '</div>' +
+          '<div style="display:flex;align-items:center;gap:2px;flex-shrink:0">' +
+            '<button onclick="openSearch()" style="width:40px;height:40px;border:0;background:transparent;border-radius:10px;display:grid;place-items:center;color:var(--text-2)">' + ic('Search', 18, 1.9) + '</button>' +
+            '<button onclick="manualSync()" style="width:40px;height:40px;border:0;background:transparent;border-radius:10px;display:grid;place-items:center;color:var(--text-2)">' + ic('RefreshCw', 17, 1.9) + '</button>' +
+            '<button onclick="toggleTheme()" style="width:40px;height:40px;border:0;background:transparent;border-radius:10px;display:grid;place-items:center;color:var(--text-2)">' + ic(theme === 'dark' ? 'Sun' : 'Moon', 17, 1.9) + '</button>' +
+            '<button onclick="openSyncSheet()" style="width:40px;height:40px;border:0;background:transparent;border-radius:10px;display:grid;place-items:center;color:var(--text-2)">' + ic('Cloud', 17, 1.9) + '</button>' +
+          '</div>' +
+        '</header>' +
+
+        /* 主体 */
+        '<main class="m-scroll" style="flex:1;min-height:0;overflow-y:auto">' + renderTab() + '</main>' +
+
+        /* 底栏：5 等分滑块指示器（PC m-floating-tabbar ap-lg ap-lg-thick） */
+        renderTabbar() +
+
+        /* 浮层 */
+        renderOverlays() +
+
+        /* Toast */
+        '<div class="toast' + (state.toast ? ' show' : '') + (state.toast && state.toast.tone === 'err' ? ' err' : '') + '">' + (state.toast ? esc(state.toast.text) : '') + '</div>';
+
+      /* 同步中和声呐用的动态样式补丁 */
+      const style = document.getElementById('dyn-style');
+      if (!style) {
+        const el = document.createElement('style');
+        el.id = 'dyn-style';
+        el.textContent = '@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}' +
+          '@keyframes spin{to{transform:rotate(360deg)}}' +
+          '.spin{animation:spin .9s linear infinite}';
+        document.head.appendChild(el);
+      }
+    }
+
+    function renderTabbar() {
+      const idx = Math.max(0, TAB_META.findIndex((t) => t.key === state.tab));
+      return '<nav aria-label="主导航" class="m-floating-tabbar ap-lg ap-lg-thick">' +
+        '<div style="position:relative;display:grid;grid-template-columns:repeat(5,1fr)">' +
+          '<div aria-hidden="true" class="ap-lg ap-lg-lens" style="position:absolute;top:0;bottom:0;left:0;width:20%;border-radius:19px;transform:translate3d(' + (idx * 100) + '%,0,0);transition:transform 420ms var(--spring)"></div>' +
+          TAB_META.map((item) => {
+            const active = state.tab === item.key;
+            return '<button onclick="switchTab(\'' + item.key + '\')" style="position:relative;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:48px;border:0;background:transparent;border-radius:19px;color:' + (active ? 'var(--accent)' : 'var(--text-3)') + ';transition:color .2s">' +
+              ic(item.icon, 19, active ? 2.25 : 1.75) +
+              '<span style="font-size:10.5px;line-height:1;font-weight:' + (active ? 600 : 500) + '">' + item.label + '</span>' +
+            '</button>';
+          }).join('') +
+        '</div></nav>';
+    }
+
+    function renderTab() {
+      if (state.tab === 'tasks') return renderTasks();
+      if (state.tab === 'schedule') return renderSchedule();
+      if (state.tab === 'knowledge') return renderKnowledge();
+      if (state.tab === 'notes') return renderNotes();
+      return renderReview();
+    }
+
+    /* ============================================================
+       6. 待办页（对齐 MobileTasksTab：罗盘表盘 + 三段分段 + 搜索 + 筛选药丸 + 任务行）
+       ============================================================ */
+    function TodayGaugeCompact(done, total) {
+      const lit = total <= 0 ? 0 : Math.min(24, Math.round((done / total) * 24));
+      let ticks = '';
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * Math.PI * 2 - Math.PI / 2;
+        const major = i % 6 === 0;
+        const r1 = 22, r2 = major ? 27 : 25.5;
+        const x1 = (30 + r1 * Math.cos(a)).toFixed(2), y1 = (30 + r1 * Math.sin(a)).toFixed(2);
+        const x2 = (30 + r2 * Math.cos(a)).toFixed(2), y2 = (30 + r2 * Math.sin(a)).toFixed(2);
+        ticks += '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="' + (i < lit ? 'var(--accent)' : 'var(--line)') + '" stroke-width="' + (major ? 2 : 1.4) + '" stroke-linecap="round"/>';
+      }
+      return '<svg viewBox="0 0 60 60" width="38" height="38" style="flex-shrink:0">' + ticks +
+        '<text x="30" y="33.5" text-anchor="middle" class="ap-din" font-size="11" font-weight="700" fill="var(--text-1)">' + done +
+        '<tspan fill="var(--text-3)" font-size="8">/' + total + '</tspan></text></svg>';
+    }
+
+    function renderTasks() {
+      const tasks = activeTasks();
+      const projects = activeProjects();
+      const todayTasks = tasks.filter((t) => t.due === TODAY && !isDone(t));
+      const doneToday = tasks.filter((t) => t.due === TODAY && isDone(t));
+      const overdueList = tasks.filter((t) => overdueDays(t) > 0);
+      const totalToday = todayTasks.length + doneToday.length;
+
+      /* 头部：罗盘 + 读数 + 三段玻璃分段 + 搜索 + 药丸 */
+      let head = '<div style="padding:10px 16px 10px;display:flex;flex-direction:column;gap:10px;flex-shrink:0">';
+      head += '<div style="display:flex;align-items:center;gap:10px;min-width:0">' +
+        '<div style="margin-bottom:-12px;margin-top:-4px">' + TodayGaugeCompact(doneToday.length, totalToday) + '</div>' +
+        '<div style="display:flex;align-items:baseline;gap:10px;font-size:12px;flex-wrap:wrap;min-width:0">' +
+          '<span style="color:var(--text-2)"><span class="ap-din" style="font-size:15px;font-weight:700;color:var(--text-1);margin-right:2px">' + todayTasks.length + '</span>今日</span>' +
+          (overdueList.length ? '<span style="color:var(--status-red)"><span class="ap-din" style="font-size:15px;font-weight:700;margin-right:2px">' + overdueList.length + '</span>逾期</span>' : '') +
+          '<span style="color:var(--text-3)"><span class="ap-din" style="font-size:15px;font-weight:700;color:var(--text-2);margin-right:2px">' + doneToday.length + '</span>完成</span>' +
+        '</div></div>';
+
+      /* 三段分段控件（ap-lg-field 轨道 + ap-lg-lens 滑块） */
+      const subs = [{ key: 'list', label: '列表' }, { key: 'board', label: '状态看板' }, { key: 'projects', label: '项目' }];
+      head += '<div class="ap-lg ap-lg-field" style="display:grid;grid-template-columns:repeat(3,1fr);padding:3px;border-radius:11px">' +
+        subs.map((s) => {
+          const active = state.taskSubView === s.key;
+          return '<button onclick="setTaskSubView(\'' + s.key + '\')" class="' + (active ? 'ap-lg ap-lg-lens ' : '') + '" style="border:0;background:transparent;padding:6px 0;border-radius:8px;font-size:13px;font-weight:600;color:' + (active ? 'var(--text-1)' : 'var(--text-3)') + ';transition:color .16s">' + s.label + '</button>';
+        }).join('') + '</div>';
+
+      if (state.taskSubView !== 'projects') {
+        head += '<div style="position:relative">' +
+          '<span style="position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--text-3);display:flex">' + ic('Search', 16, 2) + '</span>' +
+          '<input class="ap-input" style="padding-left:36px;padding-right:32px;padding-top:8px;padding-bottom:8px" placeholder="筛选待办…" value="' + esc(state.taskQuery) + '" oninput="state.taskQuery=this.value;render()">' +
+          (state.taskQuery ? '<button onclick="state.taskQuery=\'\';render()" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);border:0;background:transparent;color:var(--text-3);display:flex">' + ic('X', 15, 2) + '</button>' : '') +
+        '</div>';
+
+        if (state.taskSubView === 'list') {
+          const filters = [
+            { key: 'today', label: '今日', badge: 0 },
+            { key: 'overdue', label: '逾期', badge: overdueList.length },
+            { key: 'open', label: '未完成', badge: 0 },
+            { key: 'all', label: '全部', badge: 0 }
+          ];
+          head += '<div style="display:flex;align-items:center;gap:6px;overflow-x:auto;padding-bottom:2px" class="m-scroll">' +
+            filters.map((f) => {
+              const active = state.listFilter === f.key;
+              let bg = 'var(--bg-subtle)', fg = 'var(--text-2)';
+              if (active) { bg = f.key === 'overdue' ? 'var(--status-red)' : 'var(--accent)'; fg = '#fff'; }
+              else if (f.key === 'overdue' && f.badge > 0) { bg = 'var(--status-red-soft)'; fg = 'var(--status-red)'; }
+              return '<button onclick="state.listFilter=\'' + f.key + '\';render()" style="border:0;padding:5px 12px;border-radius:999px;font-size:12.5px;font-weight:500;white-space:nowrap;background:' + bg + ';color:' + fg + ';display:inline-flex;align-items:center;gap:4px;flex-shrink:0">' +
+                '<span>' + f.label + '</span>' + (f.badge > 0 ? '<span class="ap-din" style="font-size:11px;font-weight:600;opacity:.9">' + f.badge + '</span>' : '') + '</button>';
+            }).join('') +
+            '<span style="width:1px;height:16px;background:var(--hairline);margin:0 2px;flex-shrink:0"></span>' +
+            '<button onclick="state.projectFilter=\'\';render()" style="border:0;padding:5px 10px;border-radius:999px;font-size:12px;white-space:nowrap;background:' + (state.projectFilter === '' ? 'var(--accent-soft)' : 'var(--bg-subtle)') + ';color:' + (state.projectFilter === '' ? 'var(--accent)' : 'var(--text-2)') + ';flex-shrink:0">全部项目</button>' +
+            projects.map((p) => {
+              const m = projMeta(p); const active = state.projectFilter === p.id;
+              return '<button onclick="state.projectFilter=(state.projectFilter===\'' + p.id + '\'?\'\':\'' + p.id + '\');render()" style="border:0;padding:5px 10px;border-radius:999px;font-size:12px;font-weight:500;white-space:nowrap;display:inline-flex;align-items:center;gap:4px;flex-shrink:0;background:' + (active ? m.dot : m.soft) + ';color:' + (active ? '#fff' : m.dot) + '">' +
+                '<span style="width:6px;height:6px;border-radius:50%;background:' + (active ? '#fff' : m.dot) + '"></span>' + p.name + '</button>';
+            }).join('') +
+          '</div>';
+        }
+
+        if (state.taskSubView === 'board') {
+          head += '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px">' +
+            STATUS_ORDER.map((st) => {
+              const active = state.boardStatus === st;
+              const count = tasks.filter((t) => (t.status || 'todo') === st).length;
+              return '<button onclick="state.boardStatus=\'' + st + '\';render()" style="border:0;padding:6px 4px;border-radius:10px;font-size:12px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:4px;background:' + (active ? 'var(--accent)' : 'var(--bg-subtle)') + ';color:' + (active ? 'var(--accent-ink)' : 'var(--text-2)') + '">' +
+                '<span>' + STATUS_META[st].zh + '</span><span class="ap-din" style="font-size:11px;opacity:.8">' + count + '</span></button>';
+            }).join('') + '</div>';
+        }
+      }
+      head += '</div>';
+
+      /* 内容区 */
+      let body = '<div style="padding:0 16px 112px;display:flex;flex-direction:column;gap:10px">';
+      const q = state.taskQuery.trim().toLowerCase();
+      const matchQuery = (t) => !q || (t.title + t.note).toLowerCase().includes(q);
+
+      if (state.taskSubView === 'list') {
+        let list = tasks.filter(matchQuery);
+        if (state.projectFilter) list = list.filter((t) => t.projectId === state.projectFilter);
+        if (state.listFilter === 'today') list = list.filter((t) => t.due === TODAY && !isDone(t));
+        else if (state.listFilter === 'overdue') list = list.filter((t) => overdueDays(t) > 0);
+        else if (state.listFilter === 'open') list = list.filter((t) => !isDone(t));
+        list.sort((a, b) => a.prio - b.prio || (b.updatedAt || 0) - (a.updatedAt || 0));
+
+        body += list.length === 0
+          ? '<div style="padding:64px 0;text-align:center;font-size:13.5px;color:var(--text-3)">当前筛选下暂无待办，点右下角 + 新建一条吧</div>'
+          : list.map((t) => taskRow(t, false)).join('');
+      } else if (state.taskSubView === 'board') {
+        const list = tasks.filter((t) => (t.status || 'todo') === state.boardStatus && matchQuery(t));
+        body += list.length === 0
+          ? '<div style="padding:64px 0;text-align:center;font-size:13.5px;color:var(--text-3)">该状态下暂无任务</div>'
+          : list.map((t) => taskRow(t, true)).join('');
+      } else {
+        body += '<div style="padding-top:4px;display:flex;flex-direction:column;gap:12px">' +
+          '<button class="ap-btn ap-ease" onclick="toast(\'原型：打开新建项目弹窗\')" style="width:100%;padding:10px 14px;border-radius:12px;font-size:13.5px;font-weight:600;background:var(--accent-soft);color:var(--accent);border:0;display:flex;align-items:center;justify-content:center;gap:8px">' + ic('FolderPlus', 16, 2) + '新建项目分类</button>' +
+          projects.map((p) => {
+            const m = projMeta(p);
+            const pt = tasks.filter((t) => t.projectId === p.id);
+            const open = pt.filter((t) => !isDone(t)).length;
+            return '<div class="ap-card" style="padding:14px;display:flex;flex-direction:column;gap:10px">' +
+              '<div style="display:flex;align-items:center;gap:10px">' +
+                '<span style="width:12px;height:12px;border-radius:50%;background:' + m.dot + ';flex-shrink:0"></span>' +
+                '<span style="font-size:15px;font-weight:600;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-1)">' + esc(p.name) + '</span>' +
+                '<span class="ap-din" style="font-size:12px;color:var(--text-3)">' + open + '/' + pt.length + '</span>' +
+                '<button onclick="newTask({projectId:\'' + p.id + '\'})" style="border:0;padding:6px;border-radius:8px;background:' + m.soft + ';color:' + m.dot + ';display:grid;place-items:center">' + ic('Plus', 14, 2.2) + '</button>' +
+                '<button onclick="toast(\'原型：打开编辑项目弹窗\')" style="border:0;padding:6px;border-radius:8px;background:var(--bg-subtle);color:var(--text-2);display:grid;place-items:center">' + ic('Edit3', 14, 2) + '</button>' +
+                '<button onclick="deleteProject(\'' + p.id + '\')" style="border:0;padding:6px;border-radius:8px;background:var(--status-red-soft);color:var(--status-red);display:grid;place-items:center">' + ic('Trash2', 14, 2) + '</button>' +
+              '</div>' +
+              (pt.length ? '<div style="display:flex;flex-direction:column;gap:6px;padding-top:4px">' + pt.slice(0, 6).map((t) => {
+                const done = isDone(t);
+                return '<div onclick="openTaskEditor(\'' + t.id + '\')" style="display:flex;align-items:center;gap:8px;padding:4px 8px;border-radius:8px;background:var(--bg-subtle)">' +
+                  '<button onclick="event.stopPropagation();toggleDone(\'' + t.id + '\')" style="width:32px;height:32px;margin-left:-6px;border:0;background:transparent;display:grid;place-items:center;flex-shrink:0">' +
+                    '<span style="width:16px;height:16px;border-radius:50%;display:grid;place-items:center;background:' + (done ? m.dot : 'transparent') + ';border:1.5px solid ' + m.dot + ';color:#fff">' + (done ? ic('Check', 10, 3) : '') + '</span></button>' +
+                  '<span style="font-size:13px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;' + (done ? 'text-decoration:line-through;opacity:.55;' : '') + 'color:var(--text-1)">' + esc(t.title) + '</span>' +
+                '</div>';
+              }).join('') + '</div>' : '') +
+            '</div>';
+          }).join('') + '</div>';
+      }
+      body += '</div>';
+
+      /* FAB：PC 样式 ap-btn-primary 圆形 52px 固定右下 */
+      const fab = state.taskSubView !== 'projects'
+        ? '<button onclick="newTask({due: state.taskSubView===\'list\' && state.listFilter===\'today\' ? TODAY : \'\', projectId: state.projectFilter, status: state.taskSubView===\'board\' ? state.boardStatus : \'todo\'})" ' +
+          'style="position:absolute;right:20px;bottom:calc(88px + env(safe-area-inset-bottom,0px));width:52px;height:52px;border-radius:50%;border:0;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;box-shadow:var(--shadow-md);z-index:30">' + ic('Plus', 24, 2.2) + '</button>'
+        : '';
+
+      return '<div style="height:100%;display:flex;flex-direction:column;position:relative">' + head + '<div class="m-scroll" style="flex:1;overflow-y:auto">' + body + '</div>' + fab + '</div>';
+    }
+
+    /* 单条任务行（严格对齐 MobileTasksTab.renderTaskRow） */
+    function taskRow(task, showFlowBtn) {
+      const done = isDone(task);
+      const st = task.status || (done ? 'done' : 'todo');
+      const overdue = overdueDays(task) > 0;
+      const od = overdueDays(task);
+      const proj = projOf(task.projectId);
+      const pm = proj ? projMeta(proj) : null;
+      const imgCount = (task.attachments || []).filter((a) => a.kind === 'image').length;
+      const otherCount = (task.attachments || []).filter((a) => a.kind !== 'image').length;
+      const flow = STATUS_META[st];
+      const checkBg = done ? 'var(--status-green)' : 'color-mix(in srgb, ' + PRIO_COLORS[task.prio] + ' 10%, transparent)';
+      const checkBorder = '1.6px solid ' + (done ? 'var(--status-green)' : PRIO_COLORS[task.prio]);
+      const dateText = (task.startDate && task.startDate !== task.due ? task.startDate.slice(5) + '→' + task.due.slice(5) : (task.due ? task.due.slice(5) : '')) + (task.startTime ? ' ' + task.startTime : '');
+
+      return '<div style="position:relative;border-radius:12px;padding:10px 12px;display:flex;align-items:flex-start;gap:8px;overflow:hidden;background:var(--surface);border:0.5px solid var(--line)">' +
+        (overdue ? '<span aria-hidden="true" style="position:absolute;left:0;top:8px;bottom:8px;width:2px;border-radius:0 999px 999px 0;background:var(--status-red)"></span>' : '') +
+        '<button onclick="event.stopPropagation();toggleDone(\'' + task.id + '\')" style="width:40px;height:40px;margin-left:-8px;margin-top:-4px;border:0;background:transparent;display:grid;place-items:center;flex-shrink:0">' +
+          '<span style="position:relative;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;background:' + checkBg + ';border:' + checkBorder + ';color:#fff">' +
+            (task._sonar ? '<span class="ap-sonar-ring"></span><span class="ap-sonar-ring ap-sonar-ring-2"></span><span class="ap-sonar-ring ap-sonar-ring-3"></span>' : '') +
+            (done ? ic('Check', 12, 3) : '') +
+          '</span></button>' +
+        '<div style="min-width:0;flex:1" onclick="openTaskEditor(\'' + task.id + '\')">' +
+          '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px">' +
+            '<div style="font-size:14.5px;font-weight:500;line-height:1.4;word-break:break-word;flex:1;min-width:0;color:var(--text-1);' + (done ? 'text-decoration:line-through;opacity:.55' : '') + '">' + esc(task.title) + '</div>' +
+            (overdue || task.rolls > 0
+              ? '<div class="ap-din" style="display:flex;align-items:center;gap:6px;flex-shrink:0;padding-top:2px;font-size:12px;font-weight:700">' +
+                (task.rolls > 0 ? '<span style="color:var(--status-orange)">↻' + task.rolls + '</span>' : '') +
+                (overdue ? '<span style="color:var(--status-red)">' + od + 'd</span>' : '') + '</div>'
+              : '') +
+          '</div>' +
+          (task.note ? '<div style="margin-top:1px;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-3)">' + esc(task.note.split('\n')[0]) + '</div>' : '') +
+          '<div style="margin-top:6px;display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:11px">' +
+            '<span class="ap-din" style="padding:1px 6px;border-radius:6px;font-weight:600;background:var(--bg-subtle);color:' + PRIO_COLORS[task.prio] + '">P' + task.prio + '</span>' +
+            (proj ? '<span style="padding:1px 6px;border-radius:6px;font-weight:500;display:inline-flex;align-items:center;gap:4px;background:' + pm.soft + ';color:' + pm.dot + '"><span style="width:6px;height:6px;border-radius:50%;background:' + pm.dot + '"></span>' + esc(proj.name) + '</span>' : '') +
+            (task.due ? '<span style="padding:1px 6px;border-radius:6px;display:inline-flex;align-items:center;gap:4px;font-weight:500;background:' + (overdue ? 'var(--status-red-soft)' : 'var(--bg-subtle)') + ';color:' + (overdue ? 'var(--status-red)' : 'var(--text-2)') + '">' + ic('Calendar', 12, 2) + '<span class="ap-din">' + dateText + '</span></span>' : '') +
+            (!showFlowBtn && st !== 'todo' && st !== 'done' ? '<span style="padding:1px 6px;border-radius:6px;font-weight:500;background:var(--accent-soft);color:var(--accent)">' + flow.zh + '</span>' : '') +
+            (imgCount > 0 ? '<span class="ap-din" style="padding:1px 6px;border-radius:6px;display:inline-flex;align-items:center;gap:2px;background:var(--bg-subtle);color:var(--text-3)">' + ic('ImageIcon', 12, 2) + imgCount + '</span>' : '') +
+            (otherCount > 0 ? '<span class="ap-din" style="padding:1px 6px;border-radius:6px;display:inline-flex;align-items:center;gap:2px;background:var(--bg-subtle);color:var(--text-3)">' + ic('Paperclip', 12, 2) + otherCount + '</span>' : '') +
+          '</div>' +
+          (showFlowBtn
+            ? '<div style="margin-top:8px;padding-top:8px;display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:0.5px solid var(--hairline-soft)"><div style="display:flex;align-items:center;gap:4px">' +
+              STATUS_ORDER.filter((s) => s !== st).map((target) => {
+                const isNext = target === flow.next;
+                return '<button onclick="event.stopPropagation();setTaskStatus(\'' + task.id + '\',\'' + target + '\')" style="border:0;padding:4px 8px;border-radius:7px;font-size:11px;font-weight:500;background:' + (isNext ? 'var(--accent-soft)' : 'var(--bg-subtle)') + ';color:' + (isNext ? 'var(--accent)' : 'var(--text-3)') + '">' +
+                  (isNext ? ic('ArrowRight', 12, 2) : '') + STATUS_META[target].zh + '</button>';
+              }).join('') + '</div></div>'
+            : '') +
+        '</div></div>';
+    }
+
+    /* ============================================================
+       7. 日程页（对齐 MobileScheduleTab）
+       ============================================================ */
+    function renderSchedule() {
+      const tasks = activeTasks();
+      const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
+      const LUNAR = { 23: '十四', 24: '十五' };
+      const days = [];
+      for (let d = 1; d <= 31; d++) {
+        const ymd = '2026-12-' + String(d).padStart(2, '0');
+        days.push({ ymd, dayNum: d, inMonth: true, lunar: LUNAR[d] || '冬月' });
+      }
+      /* 2026-12-01 为周二 → 前置 2 格 */
+      const cells = [];
+      for (let i = 0; i < 2; i++) cells.push({ ymd: '', dayNum: '', inMonth: false, lunar: '' });
+      days.forEach((d) => cells.push(d));
+
+      const rows = [];
+      if (state.compactWeek) {
+        const idx = cells.findIndex((c) => c.ymd === state.selectedYmd);
+        const startRow = Math.floor(Math.max(0, idx) / 7) * 7;
+        rows.push(cells.slice(startRow, startRow + 7));
+      } else {
+        for (let i = 0; i < cells.length; i += 7) rows.push(cells.slice(i, i + 7));
+      }
+
+      const dayTasks = tasks.filter((t) => t.due === state.selectedYmd || t.startDate === state.selectedYmd || (t.startDate && t.due && t.startDate <= state.selectedYmd && t.due >= state.selectedYmd));
+      const unscheduled = tasks.filter((t) => !isDone(t) && !t.due && !t.startDate);
+
+      let head = '<div class="m-glass-bar" style="padding:10px 16px;flex-shrink:0;border-bottom:1px solid var(--hairline-soft)">' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">' +
+          '<div style="display:flex;align-items:center;gap:4px">' +
+            '<button onclick="toast(\'原型：切换到上一月\')" style="border:0;background:transparent;padding:6px;border-radius:8px;color:var(--text-2);display:grid;place-items:center">' + ic('ChevronLeft', 16, 2) + '</button>' +
+            '<span class="ap-din" style="font-size:14.5px;font-weight:600;padding:0 4px;color:var(--text-1)">' + state.viewMonthLabel + '</span>' +
+            '<button onclick="toast(\'原型：切换到下一月\')" style="border:0;background:transparent;padding:6px;border-radius:8px;color:var(--text-2);display:grid;place-items:center">' + ic('ChevronRight', 16, 2) + '</button>' +
+          '</div>' +
+          '<div style="display:flex;align-items:center;gap:6px">' +
+            (state.selectedYmd !== TODAY ? '<button onclick="state.selectedYmd=TODAY;render()" style="border:0;padding:4px 10px;border-radius:8px;font-size:12px;font-weight:600;background:var(--accent-soft);color:var(--accent)">今天</button>' : '') +
+            '<button onclick="state.compactWeek=!state.compactWeek;render()" style="border:0;padding:4px 8px;border-radius:8px;font-size:12px;display:inline-flex;align-items:center;gap:2px;background:var(--bg-subtle);color:var(--text-2)">' + (state.compactWeek ? '展开月历' : '收起周历') + ic(state.compactWeek ? 'ChevronDown' : 'ChevronUp', 14, 2) + '</button>' +
+          '</div>' +
+        '</div>' +
+        '<div style="display:grid;grid-template-columns:repeat(7,1fr);text-align:center;margin-bottom:4px">' + WEEKDAYS.map((w) => '<div style="font-size:11px;font-weight:500;color:var(--text-3)">' + w + '</div>').join('') + '</div>' +
+        '<div style="display:flex;flex-direction:column;gap:4px">' +
+          rows.map((week) => '<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:2px">' + week.map((c) => {
+            if (!c.ymd) return '<div></div>';
+            const isSel = c.ymd === state.selectedYmd;
+            const isToday = c.ymd === TODAY;
+            const count = tasks.filter((t) => t.due === c.ymd || t.startDate === c.ymd).length;
+            return '<button onclick="state.selectedYmd=\'' + c.ymd + '\';render()" style="padding:4px 0;border-radius:10px;border:' + (isSel ? '1px solid var(--accent)' : '1px solid transparent') + ';background:' + (isSel ? 'var(--sel)' : 'transparent') + ';display:flex;flex-direction:column;align-items:center;justify-content:center">' +
+              '<span class="ap-din" style="width:24px;height:24px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;line-height:1;background:' + (isToday ? 'var(--accent)' : 'transparent') + ';color:' + (isToday ? 'var(--accent-ink)' : isSel ? 'var(--accent)' : 'var(--text-1)') + '">' + c.dayNum + '</span>' +
+              '<span style="font-size:9.5px;line-height:1.2;margin-top:2px;color:' + (isToday || isSel ? 'var(--accent)' : 'var(--text-3)') + ';opacity:.8">' + c.lunar + '</span>' +
+              '<span style="width:6px;height:6px;border-radius:50%;margin-top:2px;background:' + (count > 0 ? 'var(--accent)' : 'transparent') + '"></span>' +
+            '</button>';
+          }).join('') + '</div>').join('') +
+        '</div></div>';
+
+      let body = '<div style="padding:12px 16px 112px;display:flex;flex-direction:column;gap:12px">' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px">' +
+          '<div>' +
+            '<div class="ap-din" style="font-size:14.5px;font-weight:600;color:var(--text-1)">' + state.selectedYmd + ' · 星期' + WEEKDAYS[new Date(state.selectedYmd + 'T00:00:00').getDay()] + '</div>' +
+            (state.selectedYmd === TODAY ? '<div style="font-size:11.5px;color:var(--text-3)">农历丙午年 · 冬月十四</div>' : '') +
+          '</div>' +
+          '<button onclick="newTask({due:\'' + state.selectedYmd + '\'})" class="ap-btn-primary ap-ease" style="border:0;padding:6px 12px;border-radius:10px;font-size:12.5px;font-weight:600;display:inline-flex;align-items:center;gap:4px">' + ic('Plus', 14, 2.2) + '排入新任务</button>' +
+        '</div>';
+
+      if (dayTasks.length === 0) {
+        body += '<div style="padding:40px 0;border-radius:14px;text-align:center;font-size:13px;background:var(--bg-card);border:1px dashed var(--hairline);color:var(--text-3)">这一天暂无排期任务</div>';
+      } else {
+        body += dayTasks.map((t) => {
+          const done = isDone(t);
+          const proj = projOf(t.projectId);
+          const pm = proj ? projMeta(proj) : null;
+          const stripe = pm ? pm.dot : 'var(--accent)';
+          const cardBg = pm ? 'color-mix(in srgb, ' + pm.dot + ' 8%, var(--surface))' : 'var(--surface)';
+          const span = t.startDate && t.due && t.startDate !== t.due;
+          return '<div onclick="openTaskEditor(\'' + t.id + '\')" style="position:relative;border-radius:12px;padding:10px 12px 10px 14px;display:flex;align-items:flex-start;gap:10px;overflow:hidden;background:' + cardBg + ';border:0.5px solid var(--line)">' +
+            '<span style="position:absolute;left:0;top:0;bottom:0;width:3px;background:' + stripe + '"></span>' +
+            '<button onclick="event.stopPropagation();toggleDone(\'' + t.id + '\')" style="width:40px;height:40px;margin:-4px 0 0 -8px;border:0;background:transparent;display:grid;place-items:center;flex-shrink:0">' +
+              '<span style="position:relative;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;background:' + (done ? 'var(--status-green)' : 'transparent') + ';border:1.6px solid ' + (done ? 'var(--status-green)' : 'var(--text-3)') + ';color:#fff">' +
+                (t._sonar ? '<span class="ap-sonar-ring"></span><span class="ap-sonar-ring ap-sonar-ring-2"></span><span class="ap-sonar-ring ap-sonar-ring-3"></span>' : '') +
+                (done ? ic('Check', 12, 2.8) : '') +
+              '</span></button>' +
+            '<div style="min-width:0;flex:1">' +
+              '<div style="font-size:14px;font-weight:500;color:var(--text-1);' + (done ? 'text-decoration:line-through;opacity:.55' : '') + '">' + esc(t.title) + '</div>' +
+              '<div style="margin-top:4px;display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:11px">' +
+                (t.startTime
+                  ? '<span class="ap-din" style="padding:1px 6px;border-radius:6px;display:inline-flex;align-items:center;gap:4px;font-weight:500;background:var(--accent-soft);color:var(--accent)">' + ic('Clock', 12, 2) + t.startTime + (t.endTime ? '–' + t.endTime : '') + '</span>'
+                  : '<span style="padding:1px 6px;border-radius:6px;background:var(--bg-subtle);color:var(--text-3)">全天</span>') +
+                (span ? '<span class="ap-din" style="padding:1px 6px;border-radius:6px;background:var(--bg-subtle);color:var(--text-2)">' + t.startDate.slice(5) + ' → ' + t.due.slice(5) + '</span>' : '') +
+                (proj ? '<span style="padding:1px 6px;border-radius:6px;font-weight:500;background:' + pm.soft + ';color:' + pm.dot + '">' + esc(proj.name) + '</span>' : '') +
+              '</div>' +
+            '</div></div>';
+        }).join('');
+      }
+
+      if (unscheduled.length) {
+        body += '<div class="ap-card" style="overflow:hidden">' +
+          '<button onclick="toast(\'原型：展开未排期待办\')" style="width:100%;border:0;background:transparent;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:600;color:var(--text-2)"><span>未排期待办（' + unscheduled.length + '）</span>' + ic('ChevronDown', 16, 2) + '</button></div>';
+      }
+      body += '</div>';
+      return '<div style="height:100%;display:flex;flex-direction:column">' + head + '<div class="m-scroll" style="flex:1;overflow-y:auto">' + body + '</div></div>';
+    }
+
+    /* ============================================================
+       8. 知识库页（对齐 MobileKnowledgeTab：搜索 + 面包屑 + 卡片 + 阅读视图）
+       ============================================================ */
+    function renderKnowledge() {
+      const activeDoc = state.docs.find((d) => d.relPath === state.openDocPath);
+      if (activeDoc) {
+        const title = activeDoc.name.replace(/\.md$/, '');
+        return '<div style="height:100%;display:flex;flex-direction:column">' +
+          '<div class="m-glass-bar" style="padding:8px 12px;display:flex;align-items:center;gap:8px;flex-shrink:0;border-bottom:1px solid var(--hairline-soft)">' +
+            '<button onclick="state.openDocPath=null;render()" style="border:0;background:transparent;padding:6px;border-radius:8px;color:var(--text-2);display:grid;place-items:center;flex-shrink:0">' + ic('ArrowLeft', 20, 2) + '</button>' +
+            '<div style="min-width:0;flex:1">' +
+              '<div style="font-size:14.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-1)">' + esc(title) + '</div>' +
+              '<div style="font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-3)">' + esc(activeDoc.relPath) + '</div>' +
+            '</div>' +
+            '<button onclick="toast(\'已进入编辑模式（原型示意）\')" class="ap-btn-primary ap-ease" style="border:0;padding:6px 12px;border-radius:9px;font-size:13px;font-weight:600;display:inline-flex;align-items:center;gap:4px;flex-shrink:0">' + ic('Edit3', 14, 2) + '编辑</button>' +
+            '<button onclick="toast(\'原型：更多操作菜单\')" style="border:0;background:transparent;padding:8px;border-radius:9px;color:var(--text-2);display:grid;place-items:center">' + ic('MoreHorizontal', 16, 2) + '</button>' +
+          '</div>' +
+          '<div class="m-scroll" style="flex:1;overflow-y:auto;padding:12px 12px 112px">' +
+            '<div class="m-md-prose" style="border-radius:14px;padding:16px;background:var(--surface);border:0.5px solid var(--line)">' + miniMd(activeDoc.content) + '</div>' +
+          '</div></div>';
+      }
+
+      const q = state.docQuery.trim().toLowerCase();
+      const visible = state.docs.filter((d) => !q || d.name.toLowerCase().includes(q) || d.relPath.toLowerCase().includes(q));
+
+      let head = '<div style="padding:10px 16px 8px;display:flex;flex-direction:column;gap:10px;flex-shrink:0">' +
+        '<div style="display:flex;align-items:center;gap:8px">' +
+          '<div style="position:relative;flex:1">' +
+            '<span style="position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--text-3);display:flex">' + ic('Search', 16, 2) + '</span>' +
+            '<input class="ap-input" style="padding-left:36px;padding-right:32px;padding-top:8px;padding-bottom:8px" placeholder="全文搜索知识库文档…" value="' + esc(state.docQuery) + '" oninput="state.docQuery=this.value;render()">' +
+          '</div>' +
+          '<button onclick="toast(\'原型：新建文件夹\')" style="border:1px solid var(--hairline-soft);background:var(--bg-card);padding:10px;border-radius:10px;color:var(--text-2);display:grid;place-items:center;flex-shrink:0">' + ic('FolderPlus', 16, 2) + '</button>' +
+          '<button onclick="toast(\'原型：新建文档\')" class="ap-btn-primary" style="border:0;padding:10px;border-radius:10px;display:grid;place-items:center;flex-shrink:0">' + ic('FilePlus2', 16, 2) + '</button>' +
+        '</div>' +
+        '<div style="display:flex;align-items:center;gap:4px;overflow-x:auto;font-size:12.5px" class="m-scroll">' +
+          '<button style="border:0;padding:2px 8px;border-radius:6px;font-weight:500;background:var(--accent-soft);color:var(--accent);white-space:nowrap">根目录</button>' +
+          '<span style="color:var(--text-4);display:flex">' + ic('ChevronRight', 14, 2) + '</span>' +
+          '<span style="color:var(--text-3);white-space:nowrap">按需拉取</span>' +
+        '</div>' +
+      '</div>';
+
+      let body = '<div style="padding:0 16px 112px;display:flex;flex-direction:column;gap:8px">' +
+        (visible.length === 0
+          ? '<div style="padding:64px 0;text-align:center;font-size:13.5px;color:var(--text-3)">未找到匹配文档</div>'
+          : visible.map((d) => {
+              const isMd = d.name.endsWith('.md');
+              return '<div class="ap-card" onclick="state.openDocPath=\'' + esc(d.relPath).replace(/'/g, "\\'") + '\';render()" style="padding:12px 14px;display:flex;align-items:center;gap:10px;cursor:pointer">' +
+                '<span style="width:36px;height:36px;border-radius:10px;display:grid;place-items:center;flex-shrink:0;background:' + (isMd ? 'var(--accent-soft)' : 'var(--status-green-soft)') + ';color:' + (isMd ? 'var(--accent)' : 'var(--status-green)') + '">' + ic('FileText', 18, 1.8) + '</span>' +
+                '<div style="min-width:0;flex:1">' +
+                  '<div style="font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-1)">' + esc(d.name.replace(/\.md$/, '')) + '</div>' +
+                  '<div class="ap-din" style="font-size:11.5px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-3)">' + esc(d.relPath) + ' · 按需拉取</div>' +
+                '</div>' +
+                '<button onclick="event.stopPropagation();toast(\'原型：文档操作菜单\')" style="border:0;background:transparent;padding:6px;border-radius:8px;color:var(--text-3);display:grid;place-items:center">' + ic('MoreHorizontal', 16, 2) + '</button>' +
+              '</div>';
+            }).join('')) +
+      '</div>';
+      return '<div style="height:100%;display:flex;flex-direction:column">' + head + '<div class="m-scroll" style="flex:1;overflow-y:auto">' + body + '</div></div>';
+    }
+
+    /* ============================================================
+       9. 随手记页（对齐 MobileNotesTab：搜索 + 标签 + 日期分组 + 卡片 + FAB）
+       ============================================================ */
+    function renderNotes() {
+      const notes = activeNotes();
+      const allTags = Array.from(new Set(notes.flatMap((n) => n.tags || [])));
+      const q = state.noteQuery.trim().toLowerCase();
+      const list = notes
+        .filter((n) => (!q || n.text.toLowerCase().includes(q) || (n.tags || []).some((tg) => tg.toLowerCase().includes(q))))
+        .filter((n) => !state.noteTag || (n.tags || []).includes(state.noteTag))
+        .sort((a, b) => b.createdAt - a.createdAt);
+
+      const groups = [];
+      list.forEach((n) => {
+        const d = new Date(n.createdAt);
+        const key = '2026-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+        let g = groups.find((x) => x.key === key);
+        if (!g) { g = { key, items: [] }; groups.push(g); }
+        g.items.push(n);
+      });
+
+      const head = '<div style="padding:10px 16px 8px;display:flex;flex-direction:column;gap:8px;flex-shrink:0">' +
+        '<div style="position:relative">' +
+          '<span style="position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--text-3);display:flex">' + ic('Search', 16, 2) + '</span>' +
+          '<input class="ap-input" style="padding-left:36px;padding-right:32px;padding-top:8px;padding-bottom:8px" placeholder="搜索灵感与标签…" value="' + esc(state.noteQuery) + '" oninput="state.noteQuery=this.value;render()">' +
+        '</div>' +
+        (allTags.length ? '<div style="display:flex;align-items:center;gap:6px;overflow-x:auto;padding-bottom:2px" class="m-scroll">' +
+          '<button onclick="state.noteTag=\'\';render()" style="border:0;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:500;white-space:nowrap;flex-shrink:0;background:' + (state.noteTag === '' ? 'var(--accent)' : 'var(--bg-subtle)') + ';color:' + (state.noteTag === '' ? 'var(--accent-ink)' : 'var(--text-2)') + '">全部</button>' +
+          allTags.map((tg) => {
+            const active = state.noteTag === tg;
+            return '<button onclick="state.noteTag=(state.noteTag===\'' + tg + '\'?\'\':\'' + tg + '\');render()" style="border:0;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:500;white-space:nowrap;flex-shrink:0;background:' + (active ? 'var(--accent)' : 'var(--bg-subtle)') + ';color:' + (active ? 'var(--accent-ink)' : 'var(--text-2)') + '">#' + esc(tg) + '</button>';
+          }).join('') +
+        '</div>' : '') +
+      '</div>';
+
+      let body = '<div style="padding:0 16px 112px;display:flex;flex-direction:column;gap:16px">' +
+        (groups.length === 0
+          ? '<div style="padding:64px 0;text-align:center;font-size:13.5px;color:var(--text-3)">暂无灵感记录。点右下角 + 记一条</div>'
+          : groups.map((g) => '<section style="display:flex;flex-direction:column;gap:10px">' +
+              '<div style="display:flex;align-items:center;gap:8px;padding-top:2px">' +
+                '<span class="ap-din" style="font-size:12px;font-weight:600;color:var(--text-3);flex-shrink:0">' + dayLabel(g.key) + '</span>' +
+                '<span style="flex:1;height:1px;background:var(--hairline-soft)"></span>' +
+                '<span class="ap-din" style="font-size:11px;color:var(--text-4);flex-shrink:0">' + g.items.length + '</span>' +
+              '</div>' +
+              g.items.map((n) => '<div class="ap-card" onclick="openNoteEditor(\'' + n.id + '\')" style="padding:14px;display:flex;flex-direction:column;gap:10px;cursor:pointer">' +
+                '<div class="m-md-prose" style="font-size:14.5px">' + miniMd(n.text) + '</div>' +
+                '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:6px;border-top:0.5px solid var(--hairline-soft)">' +
+                  '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0">' +
+                    '<span class="ap-din" style="font-size:11.5px;color:var(--text-3)">' + clock(n.createdAt) + '</span>' +
+                    (n.tags || []).map((tg) => '<span style="padding:1px 6px;border-radius:6px;font-size:11px;font-weight:500;background:var(--accent-soft);color:var(--accent)">#' + esc(tg) + '</span>').join('') +
+                  '</div>' +
+                  '<div style="display:flex;align-items:center;gap:10px;flex-shrink:0">' +
+                    '<button onclick="event.stopPropagation();toast(\'已转为今日待办\')" style="border:0;background:transparent;padding:4px 0;font-size:11.5px;font-weight:500;color:var(--accent);display:inline-flex;align-items:center;gap:4px">' + ic('CheckSquare', 14, 2) + '转为待办</button>' +
+                    '<button onclick="event.stopPropagation();toast(\'已存为文档（原型示意）\')" style="border:0;background:transparent;padding:4px 0;font-size:11.5px;font-weight:500;color:var(--text-2);display:inline-flex;align-items:center;gap:4px">' + ic('BookMarked', 14, 2) + '存为文档</button>' +
+                  '</div>' +
+                '</div>' +
+              '</div>').join('') +
+            '</section>').join('')) +
+      '</div>';
+
+      const fab = '<button onclick="openNoteEditor(null)" style="position:absolute;right:20px;bottom:calc(88px + env(safe-area-inset-bottom,0px));width:52px;height:52px;border-radius:50%;border:0;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;box-shadow:var(--shadow-md);z-index:30">' + ic('Plus', 24, 2.2) + '</button>';
+
+      return '<div style="height:100%;display:flex;flex-direction:column;position:relative">' + head + '<div class="m-scroll" style="flex:1;overflow-y:auto">' + body + '</div>' + fab + '</div>';
+    }
+
+    /* ============================================================
+       10. 复盘页（对齐 MobileReviewTab：5 段颗粒度 + 周期 + 仪表条 + 热力日历）
+       ============================================================ */
+    function renderReview() {
+      const period = resolveReviewPeriod();
+      const rv = computeReviewSnapshot(period);
+      const grans = [{ key: 'day', zh: '日' }, { key: 'week', zh: '周' }, { key: 'month', zh: '月' }, { key: 'year', zh: '年' }, { key: 'custom', zh: '自定义' }];
+
+      /* 头部：5 段颗粒度 + 周期切换（自定义时段改为起止日期输入，与 PC 一致） */
+      let periodRow;
+      if (state.reviewGran === 'custom') {
+        periodRow = '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">' +
+          '<input type="date" class="ap-input" style="font-size:12.5px" value="' + esc(state.customStart) + '" onchange="state.customStart=this.value;state.reviewOffset=0;render()">' +
+          '<input type="date" class="ap-input" style="font-size:12.5px" value="' + esc(state.customEnd) + '" onchange="state.customEnd=this.value;state.reviewOffset=0;render()">' +
+        '</div>';
+      } else {
+        periodRow = '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px">' +
+          '<button aria-label="上一周期" onclick="state.reviewOffset=(state.reviewOffset||0)-1;render()" style="border:0;background:var(--bg-subtle);padding:6px;border-radius:8px;color:var(--text-2);display:grid;place-items:center">' + ic('ChevronLeft', 16, 2) + '</button>' +
+          '<div style="text-align:center;min-width:0;flex:1">' +
+            '<div style="font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-1)">' + esc(period.label) + '</div>' +
+            '<div class="ap-din" style="font-size:11px;color:var(--text-3)">' + period.startDate + ' ~ ' + period.endDate + '</div>' +
+          '</div>' +
+          '<button aria-label="下一周期" onclick="state.reviewOffset=(state.reviewOffset||0)+1;render()" style="border:0;background:var(--bg-subtle);padding:6px;border-radius:8px;color:var(--text-2);display:grid;place-items:center">' + ic('ChevronRight', 16, 2) + '</button>' +
+        '</div>';
+      }
+
+      const head = '<div class="m-glass-bar" style="padding:10px 16px 12px;display:flex;flex-direction:column;gap:10px;flex-shrink:0;border-bottom:1px solid var(--hairline-soft)">' +
+        '<div class="ap-lg ap-lg-field" style="display:grid;grid-template-columns:repeat(5,1fr);padding:3px;border-radius:11px">' +
+          grans.map((g) => {
+            const active = state.reviewGran === g.key;
+            return '<button onclick="state.reviewGran=\'' + g.key + '\';state.reviewOffset=0;render()" class="' + (active ? 'ap-lg ap-lg-lens ' : '') + '" style="border:0;background:transparent;padding:6px 0;border-radius:8px;font-size:12.5px;font-weight:600;color:' + (active ? 'var(--text-1)' : 'var(--text-3)') + '">' + g.zh + '</button>';
+          }).join('') +
+        '</div>' +
+        periodRow +
+        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">' +
+          '<button onclick="toast(\'已复制复盘 Markdown 报告\')" style="border:0;padding:8px 12px;border-radius:10px;font-size:12.5px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--accent-soft);color:var(--accent)">' + ic('Copy', 14, 2) + '复制 Markdown</button>' +
+          '<button onclick="toast(\'已存为文档：复盘/' + esc(period.periodKey) + ' 复盘.md\')" class="ap-btn-primary" style="border:0;padding:8px 12px;border-radius:10px;font-size:12.5px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px">' + ic('BookOpen', 14, 2) + '存为文档</button>' +
+        '</div>' +
+      '</div>';
+
+      /* 四列仪表读数条：完成 / 文档 / 灵感 / 阻滞（有阻塞项用红，否则弱化） */
+      const gauges = [
+        { label: '完成', val: rv.doneTasks.length, pct: Math.min(100, Math.max(8, rv.completionRate)), color: 'var(--accent)' },
+        { label: '文档', val: rv.docs.length, pct: Math.min(100, rv.docs.length > 0 ? 60 : 8), color: 'var(--status-green)' },
+        { label: '灵感', val: rv.notes.length, pct: Math.min(100, rv.notes.length > 0 ? 55 : 8), color: 'var(--status-orange)' },
+        { label: '阻滞', val: rv.blockers.length, pct: Math.min(100, rv.blockers.length > 0 ? 75 : 8), color: rv.blockers.length > 0 ? 'var(--status-red)' : 'var(--text-3)' }
+      ];
+      const gaugeHtml = '<div style="flex-shrink:0;border-radius:14px;display:grid;grid-template-columns:repeat(4,1fr);overflow:hidden;background:var(--surface);border:0.5px solid var(--line)">' +
+        gauges.map((g, i) => '<div style="padding:12px 10px;display:flex;flex-direction:column;justify-content:space-between;' + (i > 0 ? 'border-left:0.5px solid var(--hairline-soft)' : '') + '">' +
+          '<div class="ap-din" style="font-size:24px;font-weight:700;line-height:1;color:' + g.color + '">' + g.val + '</div>' +
+          '<div style="margin-top:6px;font-size:11px;font-weight:500;color:var(--text-3)">' + g.label + '</div>' +
+          '<div style="margin-top:8px;height:3px;width:100%;border-radius:999px;overflow:hidden;background:var(--bg-subtle)"><div style="height:100%;border-radius:999px;width:' + g.pct + '%;background:' + g.color + '"></div></div>' +
+        '</div>').join('') +
+      '</div>';
+
+      /* 热力日历：7 列 36px 圆角格，5 级水深，格子按周期真实起止计算 */
+      const cells = buildHeatmapDays(period);
+      const fill = (lv) => lv === 0 ? 'var(--bg-subtle)'
+        : lv === 1 ? 'color-mix(in srgb, var(--accent) 22%, transparent)'
+        : lv === 2 ? 'color-mix(in srgb, var(--accent) 44%, transparent)'
+        : lv === 3 ? 'color-mix(in srgb, var(--accent) 70%, transparent)' : 'var(--accent)';
+      const COLS = 7, SIZE = 26, GAP = 4;
+      const rowCount = Math.max(1, Math.ceil(cells.length / COLS));
+      const w = COLS * SIZE + (COLS - 1) * GAP;
+      const h = rowCount * SIZE + (rowCount - 1) * GAP;
+      const heat = '<svg viewBox="0 0 ' + w + ' ' + h + '" style="width:' + w + 'px;max-width:100%;height:auto;display:block;margin:0 auto" role="img" aria-label="周期完成热力日历">' +
+        cells.map((c, idx) => {
+          const x = (idx % COLS) * (SIZE + GAP);
+          const y = Math.floor(idx / COLS) * (SIZE + GAP);
+          return '<g><title>' + c.ymd + '：完成 ' + c.count + ' 项</title>' +
+            '<rect x="' + x + '" y="' + y + '" width="' + SIZE + '" height="' + SIZE + '" rx="6" fill="' + fill(c.level) + '"/>' +
+            '<text x="' + (x + SIZE / 2) + '" y="' + (y + SIZE / 2 + 3.2) + '" text-anchor="middle" class="ap-din" font-size="9.5" font-weight="' + (c.count > 0 ? '700' : '500') + '" fill="' + (c.level >= 3 ? 'var(--accent-ink)' : 'var(--text-3)') + '">' + c.ymd.slice(8) + '</text></g>';
+        }).join('') + '</svg>';
+      const heatCard = '<div class="ap-card" style="flex-shrink:0;padding:14px;display:flex;flex-direction:column;gap:10px">' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px">' +
+          '<span style="font-size:13px;font-weight:600;color:var(--text-1)">完成热力日历</span>' +
+          '<span class="ap-din" style="font-size:11.5px;color:var(--text-3)">完成率 ' + rv.completionRate + '% · 新建 ' + rv.createdTasks.length + '</span>' +
+        '</div>' + heat +
+      '</div>';
+
+      /* 项目精力分布 */
+      const effortCard = rv.effortByProject.length === 0 ? '' :
+        '<div class="ap-card" style="flex-shrink:0;padding:14px;display:flex;flex-direction:column;gap:10px">' +
+          '<span style="font-size:13px;font-weight:600;color:var(--text-1)">项目精力分布</span>' +
+          rv.effortByProject.map((it) => {
+            const p = it.projectId === '__none' ? null : projOf(it.projectId);
+            const m = projMeta(p);
+            return '<div style="display:flex;flex-direction:column;gap:4px">' +
+              '<div style="display:flex;align-items:center;justify-content:space-between;font-size:12px">' +
+                '<span style="display:inline-flex;align-items:center;gap:5px;color:var(--text-2)"><span style="width:6px;height:6px;border-radius:50%;background:' + (p ? m.dot : 'var(--text-3)') + '"></span>' + esc(it.name) + '</span>' +
+                '<span class="ap-din" style="color:var(--text-3)">' + it.count + ' (' + it.share + '%)</span>' +
+              '</div>' +
+              '<div style="height:4px;border-radius:999px;overflow:hidden;background:var(--bg-subtle)"><div style="height:100%;border-radius:999px;width:' + it.share + '%;background:' + (p ? m.dot : 'var(--text-3)') + '"></div></div>' +
+            '</div>';
+          }).join('') +
+        '</div>';
+
+      /* 已完成待办 */
+      const doneCard = '<div class="ap-card" style="flex-shrink:0;padding:14px;display:flex;flex-direction:column;gap:8px">' +
+        '<div style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--text-1)">' +
+          '<span style="color:var(--status-green);display:flex">' + ic('CheckCircle2', 16, 2) + '</span>已完成待办（' + rv.doneTasks.length + '）' +
+        '</div>' +
+        (rv.doneTasks.length === 0
+          ? '<div style="font-size:12.5px;color:var(--text-3)">该周期暂无已完成待办</div>'
+          : rv.doneTasks.map((t) => '<div style="display:flex;align-items:flex-start;gap:6px;font-size:13px;color:var(--text-2)">' +
+              '<span class="ap-din" style="font-weight:600;color:var(--text-3);flex-shrink:0">P' + t.prio + '</span>' +
+              '<span style="flex:1;word-break:break-word;color:var(--text-2)">' + esc(t.title) + '</span>' +
+            '</div>').join('')) +
+      '</div>';
+
+      /* 知识库更新 */
+      const docsCard = rv.docs.length === 0 ? '' :
+        '<div class="ap-card" style="flex-shrink:0;padding:14px;display:flex;flex-direction:column;gap:8px">' +
+          '<div style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--text-1)">' +
+            '<span style="color:var(--accent);display:flex">' + ic('FileText', 16, 2) + '</span>知识库更新（' + rv.docs.length + '）' +
+          '</div>' +
+          rv.docs.map((d) => '<button onclick="state.openDocPath=\'' + d.relPath.replace(/'/g, "\\'") + '\';state.tab=\'knowledge\';render()" style="border:0;background:transparent;padding:0;text-align:left;font-size:13px;color:var(--accent);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(d.name.replace(/\.md$/, '')) + '</button>').join('') +
+        '</div>';
+
+      /* 周期灵感 */
+      const notesCard = rv.notes.length === 0 ? '' :
+        '<div class="ap-card" style="flex-shrink:0;padding:14px;display:flex;flex-direction:column;gap:8px">' +
+          '<div style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--text-1)">' +
+            '<span style="color:var(--status-orange);display:flex">' + ic('Lightbulb', 16, 2) + '</span>周期灵感（' + rv.notes.length + '）' +
+          '</div>' +
+          rv.notes.map((n) => '<div style="font-size:13px;color:var(--text-2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">• ' + esc(n.text.replace(/\*\*/g, '').split('\n')[0]) + '</div>').join('') +
+        '</div>';
+
+      /* 待确认与逾期（红卡，与 PC 的 status-red-soft / status-red-line 一致） */
+      const blockerCard = rv.blockers.length === 0 ? '' :
+        '<div style="flex-shrink:0;border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px;background:var(--status-red-soft);border:1px solid var(--status-red-line)">' +
+          '<div style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--status-red)">' +
+            ic('AlertCircle', 16, 2) + '当前待确认与逾期（' + rv.blockers.length + '）' +
+          '</div>' +
+          rv.blockers.map((b) => {
+            const tags = [];
+            if (b.isConfirm) tags.push('待确认');
+            if (b.overdue > 0) tags.push('逾期 ' + b.task.due);
+            return '<div style="font-size:12.5px;color:var(--text-1)">[' + tags.join(' · ') + '] ' + esc(b.task.title) + '</div>';
+          }).join('') +
+        '</div>';
+
+      const body = '<div class="m-scroll" style="flex:1;overflow-y:auto;padding:12px 16px 112px;display:flex;flex-direction:column;gap:12px">' +
+        gaugeHtml + heatCard + effortCard + doneCard + docsCard + notesCard + blockerCard +
+      '</div>';
+
+      return '<div style="height:100%;display:flex;flex-direction:column">' + head + body + '</div>';
+    }
+
+    /* ============================================================
+       11. 浮层：任务抽屉 / 笔记抽屉 / 同步设置 / 搜索 / 底栏
+       ============================================================ */
+    function renderOverlays() {
+      let html = '';
+      if (state.taskEditor) html += renderTaskEditorSheet();
+      if (state.noteEditor) html += renderNoteEditorSheet();
+      if (state.syncSheetOpen) html += renderSyncSheet();
+      if (state.searchOpen) html += renderSearchSheet();
+      return html;
+    }
+
+    /* 任务抽屉：对齐 MobileTaskEditor（顶部取消/标题/保存 + 内容框 + 航线状态条 + 优先级 + 项目 + 排期） */
+    function renderTaskEditorSheet() {
+      const ed = state.taskEditor;
+      const d = ed.draft;
+      const curIdx = Math.max(0, STATUS_ORDER.indexOf(d.status));
+      const pos = [0, 33.333, 66.666, 100][curIdx];
+
+      const routeNodes = STATUS_ORDER.map((st, idx) => {
+        const isPast = idx < curIdx, isCur = idx === curIdx;
+        const bg = isPast ? 'var(--accent)' : 'var(--surface)';
+        const border = isPast ? 'var(--accent)' : isCur ? 'var(--accent)' : 'var(--line)';
+        const shadow = isCur ? '0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent)' : 'none';
+        return '<button onclick="setDraftStatus(\'' + st + '\')" style="position:absolute;top:14px;width:64px;height:48px;margin-left:-32px;border:0;background:transparent;padding:0;left:' + [0, 33.333, 66.666, 100][idx] + '%">' +
+          '<span style="display:block;position:absolute;left:50%;top:10px;margin-left:-7px;width:14px;height:14px;border-radius:50%;background:' + bg + ';border:2px solid ' + border + ';box-shadow:' + shadow + ';transition:all .2s"></span>' +
+          '<span style="display:block;position:absolute;left:50%;top:29px;transform:translateX(-50%);white-space:nowrap;font-size:12px;color:' + (isCur ? 'var(--text-1)' : 'var(--text-3)') + ';font-weight:' + (isCur ? 600 : 400) + '">' + STATUS_META[st].zh + '</span>' +
+        '</button>';
+      }).join('');
+
+      return '<div onclick="closeTaskEditor()" style="position:absolute;inset:0;z-index:50;display:flex;flex-direction:column;justify-content:flex-end;background:var(--backdrop-mask)">' +
+        '<div onclick="event.stopPropagation()" role="dialog" aria-modal="true" class="ap-lg ap-lg-thick" style="max-height:92%;border-radius:20px 20px 0 0;display:flex;flex-direction:column;overflow:hidden;border-bottom:0;border-left:0;border-right:0">' +
+          '<div style="padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-shrink:0;border-bottom:1px solid var(--hairline-soft)">' +
+            '<button onclick="closeTaskEditor()" style="border:0;background:transparent;padding:4px 8px;font-size:14px;color:var(--text-2)">取消</button>' +
+            '<span style="font-size:15px;font-weight:600;color:var(--text-1)">' + (ed.taskId ? '编辑待办' : '新建待办') + '</span>' +
+            '<button onclick="saveTask()" class="ap-btn-primary" style="border:0;padding:6px 14px;border-radius:10px;font-size:13.5px;font-weight:600">保存</button>' +
+          '</div>' +
+          '<div class="m-scroll" style="flex:1;overflow-y:auto;padding:16px 16px 24px;display:flex;flex-direction:column;gap:16px">' +
+            '<textarea rows="4" oninput="state.taskEditor.draft.title=this.value" placeholder="写下待办内容（首行自动作为摘要，支持 Markdown 与 - [ ] 子清单）…" style="width:100%;font-size:15.5px;line-height:1.6;padding:12px 14px;border-radius:12px;resize:vertical;background:var(--bg-subtle);color:var(--text-1);border:1px solid var(--hairline-soft);outline:none">' + esc(d.title) + '</textarea>' +
+
+            '<div style="display:flex;flex-direction:column;gap:6px">' +
+              '<div style="font-size:12px;font-weight:500;color:var(--text-3)">任务状态</div>' +
+              '<div style="padding:8px 12px 4px;border-radius:12px;background:var(--bg-subtle);border:0.5px solid var(--hairline-soft)">' +
+                '<div style="position:relative;height:62px;user-select:none">' +
+                  '<div style="position:absolute;left:14px;right:14px;top:30px;height:2px;border-radius:999px;background:var(--line)"><i style="position:absolute;left:0;top:0;bottom:0;border-radius:999px;display:block;width:' + pos + '%;background:var(--accent)"></i></div>' +
+                  '<div style="position:absolute;left:14px;right:14px;top:0;height:18px;pointer-events:none">' +
+                    '<svg viewBox="0 0 24 24" width="18" height="18" style="position:absolute;top:0;margin-left:-9px;left:' + pos + '%;color:var(--accent)" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5.5" r="2.2"/><path d="M12 7.7v11.8M8.5 11h7"/><path d="M5.5 14.5C5.5 18 8.4 20 12 20s6.5-2 6.5-5.5"/></svg>' +
+                  '</div>' +
+                  '<div style="position:absolute;left:14px;right:14px;top:0;bottom:0">' + routeNodes + '</div>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+
+            '<div style="display:flex;flex-direction:column;gap:6px">' +
+              '<div style="font-size:12px;font-weight:500;color:var(--text-3)">优先级</div>' +
+              '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px">' +
+                [1, 2, 3, 4].map((p) => {
+                  const active = d.prio === p;
+                  return '<button onclick="state.taskEditor.draft.prio=' + p + ';render()" class="ap-din" style="min-height:40px;padding:8px 0;border-radius:10px;font-size:12.5px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:6px;background:' + (active ? 'var(--accent-soft)' : 'var(--bg-subtle)') + ';color:' + (active ? PRIO_COLORS[p] : 'var(--text-2)') + ';border:' + (active ? '1px solid ' + PRIO_COLORS[p] : '1px solid transparent') + '"><span style="width:8px;height:8px;border-radius:50%;background:' + PRIO_COLORS[p] + '"></span>P' + p + '</button>';
+                }).join('') +
+              '</div>' +
+            '</div>' +
+
+            '<div style="display:flex;flex-direction:column;gap:6px">' +
+              '<div style="font-size:12px;font-weight:500;color:var(--text-3)">所属项目</div>' +
+              '<div style="display:flex;flex-wrap:wrap;gap:6px">' +
+                '<button onclick="state.taskEditor.draft.projectId=\'\';render()" style="border:0;padding:6px 12px;border-radius:999px;font-size:12.5px;font-weight:500;background:' + (!d.projectId ? 'var(--accent)' : 'var(--bg-subtle)') + ';color:' + (!d.projectId ? 'var(--accent-ink)' : 'var(--text-2)') + '">未分类</button>' +
+                activeProjects().map((p) => {
+                  const m = projMeta(p); const active = d.projectId === p.id;
+                  return '<button onclick="state.taskEditor.draft.projectId=\'' + p.id + '\';render()" style="border:0;padding:6px 12px;border-radius:999px;font-size:12.5px;font-weight:500;display:inline-flex;align-items:center;gap:6px;background:' + (active ? m.dot : m.soft) + ';color:' + (active ? '#fff' : m.dot) + '"><span style="width:8px;height:8px;border-radius:50%;background:' + (active ? '#fff' : m.dot) + '"></span>' + esc(p.name) + '</button>';
+                }).join('') +
+              '</div>' +
+            '</div>' +
+
+            '<div style="display:flex;flex-direction:column;gap:8px">' +
+              '<div style="display:flex;align-items:center;justify-content:space-between">' +
+                '<span style="font-size:12px;font-weight:500;color:var(--text-3);display:inline-flex;align-items:center;gap:4px">' + ic('Calendar', 14, 2) + '日程排期</span>' +
+                '<div style="display:flex;align-items:center;gap:6px">' +
+                  '<button onclick="state.taskEditor.draft.due=TODAY;render()" style="border:0;padding:2px 8px;border-radius:8px;font-size:11.5px;font-weight:500;background:' + (d.due === TODAY ? 'var(--accent-soft)' : 'var(--bg-subtle)') + ';color:' + (d.due === TODAY ? 'var(--accent)' : 'var(--text-2)') + '">今天</button>' +
+                  '<button onclick="state.taskEditor.draft.due=\'2026-12-24\';render()" style="border:0;padding:2px 8px;border-radius:8px;font-size:11.5px;font-weight:500;background:' + (d.due === '2026-12-24' ? 'var(--accent-soft)' : 'var(--bg-subtle)') + ';color:' + (d.due === '2026-12-24' ? 'var(--accent)' : 'var(--text-2)') + '">明天</button>' +
+                  '<button onclick="state.taskEditor.draft.due=\'\';render()" style="border:0;padding:2px 8px;border-radius:8px;font-size:11.5px;font-weight:500;background:var(--bg-subtle);color:var(--text-2)">清除</button>' +
+                '</div>' +
+              '</div>' +
+              '<input class="ap-input ap-din" value="' + esc(d.due) + '" oninput="state.taskEditor.draft.due=this.value" placeholder="YYYY-MM-DD">' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    }
+
+    function renderNoteEditorSheet() {
+      const d = state.noteEditor.draft;
+      return '<div onclick="closeNoteEditor()" style="position:absolute;inset:0;z-index:50;display:flex;flex-direction:column;justify-content:flex-end;background:var(--backdrop-mask)">' +
+        '<div onclick="event.stopPropagation()" role="dialog" aria-modal="true" class="ap-lg ap-lg-thick" style="max-height:90%;border-radius:20px 20px 0 0;display:flex;flex-direction:column;overflow:hidden;border-bottom:0;border-left:0;border-right:0">' +
+          '<div style="padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid var(--hairline-soft)">' +
+            '<button onclick="closeNoteEditor()" style="border:0;background:transparent;padding:4px 8px;font-size:14px;color:var(--text-2)">取消</button>' +
+            '<span style="font-size:15px;font-weight:600;color:var(--text-1)">' + (state.noteEditor.id ? '编辑灵感' : '记一条灵感') + '</span>' +
+            '<button onclick="saveNote()" class="ap-btn-primary" style="border:0;padding:6px 14px;border-radius:10px;font-size:13.5px;font-weight:600">保存</button>' +
+          '</div>' +
+          '<div class="m-scroll" style="flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:12px">' +
+            '<textarea rows="5" oninput="state.noteEditor.draft.text=this.value" placeholder="记录此刻的想法…" style="width:100%;font-size:15px;line-height:1.7;padding:12px 14px;border-radius:12px;resize:vertical;background:var(--bg-subtle);color:var(--text-1);border:1px solid var(--hairline-soft);outline:none">' + esc(d.text) + '</textarea>' +
+            '<input class="ap-input" value="' + esc(d.tags) + '" oninput="state.noteEditor.draft.tags=this.value" placeholder="标签，以空格或逗号分隔">' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    }
+
+    function renderSyncSheet() {
+      return '<div onclick="closeSyncSheet()" style="position:absolute;inset:0;z-index:60;display:flex;flex-direction:column;justify-content:flex-end;background:var(--backdrop-mask)">' +
+        '<div onclick="event.stopPropagation()" role="dialog" aria-modal="true" class="ap-lg ap-lg-thick" style="max-height:88%;border-radius:20px 20px 0 0;display:flex;flex-direction:column;overflow:hidden;border-bottom:0;border-left:0;border-right:0">' +
+          '<div style="padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid var(--hairline-soft)">' +
+            '<span style="font-size:15px;font-weight:600;color:var(--text-1)">Gitee 远程同步设置</span>' +
+            '<button onclick="closeSyncSheet()" style="border:0;background:transparent;padding:4px 8px;font-size:14px;color:var(--text-2)">关闭</button>' +
+          '</div>' +
+          '<div class="m-scroll" style="flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:12px">' +
+            '<div class="ap-card" style="padding:12px 14px;font-size:12px;line-height:1.7;color:var(--text-2);background:var(--bg-subtle);box-shadow:none">' +
+              '<div>当前通道：<strong style="color:var(--text-1)">EdgeOne 边缘代理（PWA） / Capacitor 原生直连</strong></div>' +
+              '<div style="margin-top:2px">上次同步：刚刚 · 仅读写核心分片，不修改 PC 专属文件</div>' +
+              '<div style="margin-top:2px">待推送队列：<span class="ap-din" style="color:var(--accent);font-weight:700">' + state.pendingSync + '</span> 项</div>' +
+            '</div>' +
+            '<div style="display:flex;flex-direction:column;gap:5px"><label style="font-size:12px;font-weight:600;color:var(--text-2)">仓库路径 (owner/repo)</label><input class="ap-input" value="your-name/anchor-data"></div>' +
+            '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">' +
+              '<div style="display:flex;flex-direction:column;gap:5px"><label style="font-size:12px;font-weight:600;color:var(--text-2)">同步分支</label><input class="ap-input" value="main"></div>' +
+              '<div style="display:flex;flex-direction:column;gap:5px"><label style="font-size:12px;font-weight:600;color:var(--text-2)">同步模式</label><input class="ap-input" value="自动拉取 · 自动推送"></div>' +
+            '</div>' +
+            '<div style="display:flex;flex-direction:column;gap:5px"><label style="font-size:12px;font-weight:600;color:var(--text-2)">Gitee 私人令牌 (Private Token)</label><input class="ap-input" type="password" value="••••••••••••••••••••"></div>' +
+            '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:2px">' +
+              '<button onclick="toast(\'Gitee 仓库连接测试通过 ✓\')" class="ap-btn" style="border:0;padding:10px;border-radius:10px;font-size:12.5px;font-weight:600;background:var(--bg-subtle);color:var(--text-1)">测试连接</button>' +
+              '<button onclick="closeSyncSheet();manualSync()" class="ap-btn-primary" style="border:0;padding:10px;border-radius:10px;font-size:12.5px;font-weight:600">立即双向同步</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    }
+
+    /* 搜索结果区：输入时只局部替换此节点，避免整屏重绘丢失输入焦点 */
+    function searchResultsHtml() {
+      const q = state.searchQuery.trim().toLowerCase();
+      const hits = [];
+      if (q) {
+        activeTasks().filter((t) => t.title.toLowerCase().includes(q)).slice(0, 5).forEach((t) => hits.push({ kind: 'task', title: t.title, subtitle: STATUS_META[t.status].zh + ' · P' + t.prio, id: t.id }));
+        activeNotes().filter((n) => n.text.toLowerCase().includes(q)).slice(0, 5).forEach((n) => hits.push({ kind: 'note', title: n.text.split('\n')[0].slice(0, 40), subtitle: '灵感 · ' + clock(n.createdAt), id: n.id }));
+        state.docs.filter((d) => d.name.toLowerCase().includes(q)).slice(0, 5).forEach((d) => hits.push({ kind: 'doc', title: d.name.replace(/\.md$/, ''), subtitle: d.relPath, id: d.relPath }));
+      }
+      const iconOf = (k) => k === 'task' ? 'CheckCircle2' : k === 'note' ? 'Lightbulb' : 'FileText';
+      if (!q) return '<div style="padding:56px 0;text-align:center;font-size:13.5px;color:var(--text-3)">输入关键词检索工作台内容</div>';
+      if (hits.length === 0) return '<div style="padding:56px 0;text-align:center;font-size:13.5px;color:var(--text-3)">未找到匹配内容</div>';
+      return hits.map((h) => '<button onclick="closeSearch();' + (h.kind === 'task' ? 'openTaskEditor(\'' + h.id + '\')' : h.kind === 'note' ? 'openNoteEditor(\'' + h.id + '\')' : 'state.openDocPath=\'' + h.id.replace(/'/g, "\\'") + '\';state.tab=\'knowledge\';render()') + '" style="width:100%;text-align:left;border-radius:12px;padding:10px 14px;min-height:44px;display:flex;align-items:flex-start;gap:10px;background:var(--surface);border:0.5px solid var(--line)">' +
+        '<span style="color:var(--accent);margin-top:2px;display:flex">' + ic(iconOf(h.kind), 16, 2) + '</span>' +
+        '<div style="min-width:0;flex:1"><div style="font-size:14px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-1)">' + esc(h.title) + '</div>' +
+        '<div style="font-size:11.5px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-3)">' + esc(h.subtitle) + '</div></div></button>').join('');
+    }
+    /* 搜索输入：只更新结果区，不重绘整屏 */
+    function onSearchInput(v) {
+      state.searchQuery = v;
+      const box = document.getElementById('m-search-results');
+      if (box) box.innerHTML = searchResultsHtml();
+    }
+
+    function renderSearchSheet() {
+      return '<div onclick="closeSearch()" style="position:absolute;inset:0;z-index:60;display:flex;flex-direction:column;padding:12px 12px 16px;background:var(--backdrop-mask)">' +
+        '<div onclick="event.stopPropagation()" role="dialog" aria-modal="true" class="ap-lg ap-lg-thick" style="flex:1;max-height:100%;display:flex;flex-direction:column;overflow:hidden;border-radius:20px">' +
+          '<div style="padding:12px 14px;display:flex;align-items:center;gap:8px;flex-shrink:0;border-bottom:1px solid var(--hairline-soft)">' +
+            '<div class="ap-lg ap-lg-field" style="position:relative;flex:1;border-radius:12px;overflow:hidden">' +
+              '<span style="position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--text-3);display:flex">' + ic('Search', 16, 2) + '</span>' +
+              '<input id="m-search-input" class="ap-input" style="background:transparent;padding:10px 32px 10px 36px;font-size:14.5px;border:0" placeholder="搜索待办、项目、灵感、知识库…" value="' + esc(state.searchQuery) + '" oninput="onSearchInput(this.value)">' +
+            '</div>' +
+            '<button onclick="closeSearch()" style="border:0;background:transparent;padding:8px 10px;font-size:14px;font-weight:500;color:var(--accent);flex-shrink:0">关闭</button>' +
+          '</div>' +
+          '<div id="m-search-results" class="m-scroll" style="flex:1;overflow-y:auto;padding:12px 14px 16px;display:flex;flex-direction:column;gap:8px">' +
+            searchResultsHtml() +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    }
+
+    /* ============================================================
+       12. 行为
+       ============================================================ */
+    function switchTab(key) {
+      if (state.tab === key) return;
+      state.tab = key;
+      render();
+    }
+    function setTaskSubView(v) { state.taskSubView = v; render(); }
+    function toggleTheme() {
+      theme = theme === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', theme);
+      render();
+    }
+    function setSkin(s) {
+      skin = s;
+      document.documentElement.setAttribute('data-skin', s);
+      /* 固定暗色诗境自动跟随 */
+      if (s === 'frost-night') { theme = 'dark'; document.documentElement.setAttribute('data-theme', 'dark'); }
+      const pills = document.getElementById('skinPills');
+      if (pills) Array.from(pills.children).forEach((b) => b.classList.toggle('active', b.dataset.skin === s));
+      render();
+    }
+    function resetDemo() {
+      const keepTheme = theme, keepSkin = skin;
+      state = seed();
+      theme = keepTheme; skin = keepSkin;
+      document.documentElement.setAttribute('data-theme', theme);
+      document.documentElement.setAttribute('data-skin', skin);
+      render();
+      toast('已重置演示数据');
+    }
+    function markPending() {
+      state.pendingSync += 1;
+    }
+    function manualSync() {
+      if (state.syncState === 'syncing') return;
+      state.syncState = 'syncing';
+      render();
+      setTimeout(() => {
+        state.syncState = 'idle';
+        state.pendingSync = 0;
+        render();
+        toast('双向同步完成：已合并 3 个分片，推送 1 个提交');
+      }, 1200);
+    }
+    function openSyncSheet() { state.syncSheetOpen = true; render(); }
+    function closeSyncSheet() { state.syncSheetOpen = false; render(); }
+    function openSearch() {
+      state.searchOpen = true;
+      state.searchQuery = '';
+      render();
+      // 弹层渲染完成后聚焦输入框，避免自动弹出键盘失效
+      requestAnimationFrame(() => { const el = document.getElementById('m-search-input'); if (el) el.focus(); });
+    }
+    function closeSearch() { state.searchOpen = false; state.searchQuery = ''; render(); }
+
+    function toggleDone(id) {
+      const t = state.tasks.find((x) => x.id === id);
+      if (!t) return;
+      const nextDone = !isDone(t);
+      t.done = nextDone;
+      t.status = nextDone ? 'done' : 'todo';
+      t.updatedAt = Date.now();
+      markPending();
+      if (nextDone) {
+        t._sonar = true;
+        // 同一任务重复勾选时清理上一次声呐定时器，避免多次 render
+        const timers = (toggleDone._timers = toggleDone._timers || {});
+        if (timers[id]) clearTimeout(timers[id]);
+        timers[id] = setTimeout(() => { t._sonar = false; timers[id] = null; render(); }, 950);
+      }
+      render();
+      toast(nextDone ? '已完成 · 已加入待同步队列' : '已恢复为待办');
+    }
+    function setTaskStatus(id, st) {
+      const t = state.tasks.find((x) => x.id === id);
+      if (!t) return;
+      t.status = st;
+      t.done = st === 'done';
+      t.updatedAt = Date.now();
+      markPending();
+      render();
+      toast('状态已更新为「' + STATUS_META[st].zh + '」');
+    }
+    function deleteProject(id) {
+      state.projects = state.projects.filter((p) => p.id !== id);
+      state.tasks.forEach((t) => { if (t.projectId === id) t.projectId = ''; });
+      markPending();
+      render();
+      toast('项目已删除（软删除写 deletedAt）');
+    }
+    function newTask(opts) {
+      const o = opts || {};
+      state.taskEditor = {
+        taskId: null,
+        draft: { title: '', note: '', prio: 2, status: o.status || 'todo', projectId: o.projectId || '', due: o.due !== undefined ? o.due : TODAY, startDate: '', startTime: '', endTime: '' }
+      };
+      render();
+    }
+    function openTaskEditor(id) {
+      const t = state.tasks.find((x) => x.id === id);
+      if (!t) return;
+      state.taskEditor = { taskId: id, draft: { title: t.title, note: t.note, prio: t.prio, status: t.status, projectId: t.projectId || '', due: t.due || '', startDate: t.startDate || '', startTime: t.startTime || '', endTime: t.endTime || '' } };
+      render();
+    }
+    function closeTaskEditor() { state.taskEditor = null; render(); }
+    function setDraftStatus(st) { state.taskEditor.draft.status = st; render(); }
+    function saveTask() {
+      const ed = state.taskEditor;
+      if (!ed) return;
+      const d = ed.draft;
+      if (!d.title.trim()) { toast('请填写任务标题', 'err'); return; }
+      if (ed.taskId) {
+        const t = state.tasks.find((x) => x.id === ed.taskId);
+        t.title = d.title.trim(); t.note = d.note; t.prio = d.prio; t.status = d.status;
+        t.done = d.status === 'done'; t.projectId = d.projectId; t.due = d.due;
+        t.startDate = d.startDate; t.startTime = d.startTime; t.endTime = d.endTime; t.updatedAt = Date.now();
+        markPending();
+        state.taskEditor = null; render(); toast('待办已更新并加入同步队列');
+      } else {
+        state.tasks.unshift({
+          id: 't' + Date.now(), title: d.title.trim(), note: d.note, prio: d.prio, status: d.status,
+          done: d.status === 'done', projectId: d.projectId, due: d.due, startDate: d.startDate,
+          startTime: d.startTime, endTime: d.endTime, rolls: 0, attachments: [], updatedAt: Date.now()
+        });
+        markPending();
+        state.taskEditor = null; render(); toast('待办已创建并加入同步队列');
+      }
+    }
+    function openNoteEditor(id) {
+      if (id) {
+        const n = state.notes.find((x) => x.id === id);
+        state.noteEditor = { id, draft: { text: n.text, tags: (n.tags || []).join(' ') } };
+      } else {
+        state.noteEditor = { id: null, draft: { text: '', tags: '' } };
+      }
+      render();
+    }
+    function closeNoteEditor() { state.noteEditor = null; render(); }
+    function saveNote() {
+      const ed = state.noteEditor;
+      if (!ed) return;
+      const text = ed.draft.text.trim();
+      if (!text) { toast('请填写灵感内容', 'err'); return; }
+      const tags = ed.draft.tags.split(/[\s,，]+/).filter(Boolean);
+      if (ed.id) {
+        const n = state.notes.find((x) => x.id === ed.id);
+        n.text = text; n.tags = tags;
+      } else {
+        state.notes.unshift({ id: 'n' + Date.now(), text, tags, createdAt: Date.now() });
+      }
+      markPending();
+      state.noteEditor = null; render(); toast('灵感已保存并加入同步队列');
+    }
+
+    /* ============================================================
+       13. 启动
+       ============================================================ */
+    (function boot() {
+      document.documentElement.setAttribute('data-theme', theme);
+      document.documentElement.setAttribute('data-skin', skin);
+      const pills = document.getElementById('skinPills');
+      const skins = [
+        { key: 'nautical', label: '海月潮生' },
+        { key: 'lapis', label: '雨过天青' },
+        { key: 'bamboo', label: '茂林修竹' },
+        { key: 'xuan', label: '松烟点绛' },
+        { key: 'frost-night', label: '满船星河' },
+        { key: 'pure-print', label: '淡墨留白' }
+      ];
+      pills.innerHTML = skins.map((s) => '<button class="guide-pill' + (s.key === skin ? ' active' : '') + '" data-skin="' + s.key + '" onclick="setSkin(\'' + s.key + '\')">' + s.label + '</button>').join('');
+      render();
+    })();
+  </script>
+</body>
+</html>

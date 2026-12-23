@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN" data-skin="nautical" data-theme="light" data-accent="brass" data-font="md">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="锚点" />
+    <meta name="theme-color" content="#9A7330" />
+    <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
+    <link rel="icon" type="image/png" href="/app-icon.png" />
+    <link rel="apple-touch-icon" href="/app-icon.png" />
+    <title>锚点 Anchor</title>
+    <script>
+      /*
+       * 首帧主题预挂载：在业务 JS 加载前先按本地缓存偏好写入 data-skin / data-theme / data-accent，
+       * 避免冷启动闪白（与 PC 端 index.html 的首帧脚本同思路，但只读取移动端自己的偏好键）。
+       */
+      (function () {
+        var root = document.documentElement;
+        var resolved = 'light';
+        // 记住分享访问码：iOS 主屏幕 PWA 启动地址固定为 /，需靠本地缓存补回 sharecode 才能通过网关鉴权
+        try {
+          var sc = new URLSearchParams(window.location.search).get('sharecode');
+          if (sc) window.localStorage.setItem('anchor_sharecode_v1', sc);
+        } catch (e) {}
+        try {
+          var raw = window.localStorage.getItem('anchor_mobile_prefs_v1');
+          var prefs = raw ? JSON.parse(raw) : null;
+          var skin = prefs && typeof prefs.uiSkin === 'string' ? prefs.uiSkin : 'nautical';
+          var theme = prefs && (prefs.theme === 'light' || prefs.theme === 'dark' || prefs.theme === 'system') ? prefs.theme : 'system';
+          var accent = prefs && typeof prefs.uiAccent === 'string' ? prefs.uiAccent : 'brass';
+          var font = prefs && (prefs.fontScale === 'sm' || prefs.fontScale === 'md' || prefs.fontScale === 'lg' || prefs.fontScale === 'xl') ? prefs.fontScale : 'md';
+          if (skin === 'frost-night') {
+            resolved = 'dark';
+          } else if (skin !== 'nautical') {
+            resolved = 'light';
+          } else if (theme === 'dark') {
+            resolved = 'dark';
+          } else if (theme === 'light') {
+            resolved = 'light';
+          } else {
+            resolved = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+          }
+          root.dataset.skin = skin;
+          root.dataset.theme = resolved;
+          root.dataset.accent = accent;
+          root.dataset.font = font;
+        } catch (e) {
+          root.dataset.skin = 'nautical';
+          root.dataset.theme = 'light';
+          root.dataset.accent = 'brass';
+          root.dataset.font = 'md';
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="mobile-root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

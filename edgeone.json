@@ -1,0 +1,6 @@
+{
+  "rewrites": [
+    { "source": "/api/gitee/*", "destination": "/api/gitee/$1" },
+    { "source": "/((?!api/|assets/|manifest.webmanifest|sw.js).*)", "destination": "/index.html" }
+  ]
+}

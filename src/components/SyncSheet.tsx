@@ -1,0 +1,480 @@
+import { useEffect, useState } from 'react';
+import { CheckCircle2, Loader2, RefreshCw, XCircle } from 'lucide-react';
+import { BottomSheet, SheetHeader } from '@/components/sheet';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { useWorkbench } from '@/store/workbench';
+import { formatClock, todayStr } from '@/domain/date';
+import { normalizeRepoPath } from '@/sync/gitee';
+import type { SyncConfig } from '@/app-types';
+
+/** 测试连接的结果状态 */
+type TestState =
+  | { kind: 'idle' }
+  | { kind: 'testing' }
+  | { kind: 'ok'; message: string }
+  | { kind: 'err'; message: string };
+
+/**
+ * Gitee 同步设置抽屉：
+ * - 仓库路径 / 分支 / 私人令牌 / 自动拉取与自动推送开关；
+ * - 测试连接、立即双向同步、显示上次同步时间与待推送队列；
+ * - 危险操作：清除本地令牌与全部本地缓存（二次确认）。
+ */
+export function SyncSheet(props: { open: boolean; onClose: () => void; onWiped: () => void }) {
+  const { open, onClose, onWiped } = props;
+  const syncConfig = useWorkbench((s) => s.syncConfig);
+  const syncState = useWorkbench((s) => s.syncState);
+  const syncing = useWorkbench((s) => s.syncing);
+  const syncError = useWorkbench((s) => s.syncError);
+  const lastOutcome = useWorkbench((s) => s.lastOutcome);
+  const saveSyncSettings = useWorkbench((s) => s.saveSyncSettings);
+  const testSync = useWorkbench((s) => s.testSync);
+  const syncNow = useWorkbench((s) => s.syncNow);
+  const clearSyncError = useWorkbench((s) => s.clearSyncError);
+  const wipeAllLocalData = useWorkbench((s) => s.wipeAllLocalData);
+  const showToast = useWorkbench((s) => s.showToast);
+
+  const [form, setForm] = useState<SyncConfig>(syncConfig);
+  const [testState, setTestState] = useState<TestState>({ kind: 'idle' });
+  const [confirmWipe, setConfirmWipe] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  // 每次打开用当前已保存配置重置表单
+  useEffect(() => {
+    if (!open) return;
+    setForm(syncConfig);
+    setTestState({ kind: 'idle' });
+    setConfirmWipe(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  function patch(p: Partial<SyncConfig>) {
+    setForm((prev) => ({ ...prev, ...p }));
+    if (testState.kind !== 'idle') setTestState({ kind: 'idle' });
+  }
+
+  /** 保存配置并测试连接（令牌只看前缀校验，不回显） */
+  async function handleSave() {
+    setSaving(true);
+    try {
+      const normalized = { ...form, repo: normalizeRepoPath(form.repo) };
+      await saveSyncSettings(normalized);
+      setForm(normalized);
+      showToast('同步配置已保存到本机');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleTest() {
+    setTestState({ kind: 'testing' });
+    // 与解析同款归一化：允许用户直接粘贴完整 Gitee 地址
+    const normalized = { ...form, repo: normalizeRepoPath(form.repo) };
+    const res = await testSync(normalized);
+    if (res.ok) {
+      setForm((prev) => ({ ...prev, repo: normalized.repo }));
+      setTestState({ kind: 'ok', message: `连接成功：分支 ${res.branch}` });
+    } else {
+      setTestState({ kind: 'err', message: res.message });
+    }
+  }
+
+  async function handleSyncNow() {
+    // 先把当前表单落盘，避免用户改了仓库但未点保存直接同步
+    const normalized = { ...form, repo: normalizeRepoPath(form.repo) };
+    await saveSyncSettings(normalized);
+    setForm(normalized);
+    const ok = await syncNow();
+    if (ok) {
+      showToast('同步完成');
+    } else {
+      showToast('同步失败，请查看下方错误信息', 'err');
+    }
+  }
+
+  async function handleWipe() {
+    await wipeAllLocalData();
+    setConfirmWipe(false);
+    showToast('已清除本地数据');
+    onWiped();
+    onClose();
+  }
+
+  const pendingCount = syncState.dirtyShards?.length ?? 0;
+
+  return (
+    <>
+      <BottomSheet open={open} onClose={onClose} maxHeight="88%" label="同步设置">
+        <SheetHeader
+          title="Gitee 远程同步设置"
+          onCancel={onClose}
+          cancelText="关闭"
+        />
+
+        <div
+          className="m-scroll"
+          style={{
+            flex: 1,
+            overflowY: 'auto',
+            padding: 16,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 12,
+          }}
+        >
+          {/* 当前状态信息卡 */}
+          <div
+            className="ap-card"
+            style={{
+              padding: '12px 14px',
+              fontSize: 'calc(12px * var(--fs))',
+              lineHeight: 1.7,
+              color: 'var(--text-2)',
+              background: 'var(--bg-subtle)',
+              boxShadow: 'none',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 2,
+            }}
+          >
+            <div>
+              当前通道：
+              <strong style={{ color: 'var(--text-1)' }}>
+                浏览器 / PWA 走同源边缘代理，原生端走 Capacitor 直连
+              </strong>
+            </div>
+            <div>
+              上次同步：
+              {syncState.lastSyncAt
+                ? `${formatClock(syncState.lastSyncAt, 'zh', todayStr())}${lastOutcome ? ` · 拉取 ${lastOutcome.pulled.length} / 推送 ${lastOutcome.pushed.length} · ${lastOutcome.durationMs}ms` : ''}`
+                : '尚未同步'}
+            </div>
+            <div>
+              待推送队列：
+              <span className="ap-din" style={{ color: 'var(--accent)', fontWeight: 700 }}>
+                {pendingCount}
+              </span>{' '}
+              个分片（{syncState.dirtyShards.map((f) => f).join('、') || '无'}）
+            </div>
+            {syncState.lastHeadSha && (
+              <div className="ap-din">
+                远端 HEAD：{syncState.lastHeadSha.slice(0, 10)}
+              </div>
+            )}
+          </div>
+
+          {syncError && (
+            <div
+              style={{
+                padding: '10px 12px',
+                borderRadius: 10,
+                fontSize: 'calc(12.5px * var(--fs))',
+                lineHeight: 1.6,
+                background: 'var(--status-red-soft)',
+                border: '1px solid var(--status-red-line)',
+                color: 'var(--status-red)',
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: 8,
+              }}
+            >
+              <XCircle size={15} strokeWidth={2} style={{ flexShrink: 0, marginTop: 2 }} />
+              <div style={{ flex: 1, wordBreak: 'break-word' }}>{syncError}</div>
+              <button
+                type="button"
+                onClick={clearSyncError}
+                style={{
+                  border: 0,
+                  background: 'transparent',
+                  color: 'var(--status-red)',
+                  fontSize: 'calc(12px * var(--fs))',
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                }}
+              >
+                知道了
+              </button>
+            </div>
+          )}
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            <label htmlFor="sync-repo" style={{ fontSize: 'calc(12px * var(--fs))', fontWeight: 600, color: 'var(--text-2)' }}>
+              仓库路径 (owner/repo)
+            </label>
+            <input
+              id="sync-repo"
+              className="ap-input"
+              value={form.repo}
+              onChange={(e) => patch({ repo: e.target.value })}
+              placeholder="xiaoaijun/my-daily-report"
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <div style={{ fontSize: 'calc(11.5px * var(--fs))', color: 'var(--text-3)', lineHeight: 1.6 }}>
+              填写与 PC 端 Anchor 同步数据同一个仓库（owner/repo），可直接粘贴完整 Gitee 地址会自动截取；不要填源码仓库。
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+              <label htmlFor="sync-branch" style={{ fontSize: 'calc(12px * var(--fs))', fontWeight: 600, color: 'var(--text-2)' }}>
+                同步分支
+              </label>
+              <input
+                id="sync-branch"
+                className="ap-input ap-din"
+                value={form.branch}
+                onChange={(e) => patch({ branch: e.target.value })}
+                placeholder="main"
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+              <span style={{ fontSize: 'calc(12px * var(--fs))', fontWeight: 600, color: 'var(--text-2)' }}>同步模式</span>
+              <div
+                style={{
+                  minHeight: 38,
+                  borderRadius: 10,
+                  padding: '0 10px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  fontSize: 'calc(12px * var(--fs))',
+                  color: 'var(--text-3)',
+                  background: 'var(--bg-subtle)',
+                  border: '0.5px solid var(--hairline-soft)',
+                }}
+              >
+                {form.autoPull ? '自动拉取' : '手动拉取'} · {form.autoPush ? '自动推送' : '手动推送'}
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            <label htmlFor="sync-token" style={{ fontSize: 'calc(12px * var(--fs))', fontWeight: 600, color: 'var(--text-2)' }}>
+              Gitee 私人令牌 (Private Token)
+            </label>
+            <input
+              id="sync-token"
+              className="ap-input"
+              type="password"
+              value={form.token}
+              onChange={(e) => patch({ token: e.target.value })}
+              placeholder="令牌仅保存在本机 IndexedDB"
+              autoComplete="new-password"
+              spellCheck={false}
+            />
+            <div style={{ fontSize: 'calc(11.5px * var(--fs))', color: 'var(--text-3)', lineHeight: 1.6 }}>
+              令牌只存在本机 IndexedDB，不随同步写入仓库；只读场景需要 projects 权限，编辑文档需要额外权限。
+            </div>
+          </div>
+
+          {/* 同步开关 */}
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+              padding: '10px 12px',
+              borderRadius: 12,
+              background: 'var(--bg-subtle)',
+              border: '0.5px solid var(--hairline-soft)',
+            }}
+          >
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                fontSize: 'calc(13px * var(--fs))',
+                color: 'var(--text-1)',
+                cursor: 'pointer',
+              }}
+            >
+              <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                <span style={{ fontWeight: 500 }}>回到前台 / 联网时自动拉取</span>
+                <span style={{ fontSize: 'calc(11.5px * var(--fs))', color: 'var(--text-3)' }}>
+                  距上次同步超过 5 分钟才会静默触发
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                checked={form.autoPull}
+                onChange={(e) => patch({ autoPull: e.target.checked })}
+                style={{ width: 18, height: 18, accentColor: 'var(--accent)' }}
+              />
+            </label>
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                fontSize: 'calc(13px * var(--fs))',
+                color: 'var(--text-1)',
+                cursor: 'pointer',
+              }}
+            >
+              <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                <span style={{ fontWeight: 500 }}>本地修改后自动推送</span>
+                <span style={{ fontSize: 'calc(11.5px * var(--fs))', color: 'var(--text-3)' }}>
+                  关闭时仅在手动同步时推送脏分片
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                checked={form.autoPush}
+                onChange={(e) => patch({ autoPush: e.target.checked })}
+                style={{ width: 18, height: 18, accentColor: 'var(--accent)' }}
+              />
+            </label>
+          </div>
+
+          {/* 测试结果 */}
+          {testState.kind !== 'idle' && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                fontSize: 'calc(12.5px * var(--fs))',
+                lineHeight: 1.6,
+                color: testState.kind === 'ok' ? 'var(--status-green)' : testState.kind === 'err' ? 'var(--status-red)' : 'var(--text-3)',
+              }}
+            >
+              {testState.kind === 'testing' && (
+                <>
+                  <Loader2 size={14} strokeWidth={2} className="ap-spin" />
+                  正在测试仓库连接…
+                </>
+              )}
+              {testState.kind === 'ok' && (
+                <>
+                  <CheckCircle2 size={14} strokeWidth={2} />
+                  {testState.message}
+                </>
+              )}
+              {testState.kind === 'err' && (
+                <>
+                  <XCircle size={14} strokeWidth={2} />
+                  {testState.message}
+                </>
+              )}
+            </div>
+          )}
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 2 }}>
+            <button
+              type="button"
+              onClick={() => void handleTest()}
+              disabled={testState.kind === 'testing'}
+              className="ap-btn"
+              style={{
+                border: 0,
+                padding: 10,
+                borderRadius: 10,
+                fontSize: 'calc(12.5px * var(--fs))',
+                fontWeight: 600,
+                background: 'var(--bg-subtle)',
+                color: 'var(--text-1)',
+                cursor: 'pointer',
+              }}
+            >
+              测试连接
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleSave()}
+              disabled={saving}
+              className="ap-btn"
+              style={{
+                border: 0,
+                padding: 10,
+                borderRadius: 10,
+                fontSize: 'calc(12.5px * var(--fs))',
+                fontWeight: 600,
+                background: 'var(--accent-soft)',
+                color: 'var(--accent)',
+                cursor: 'pointer',
+              }}
+            >
+              保存配置
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void handleSyncNow()}
+            disabled={syncing}
+            className="ap-btn-primary ap-ease"
+            style={{
+              border: 0,
+              padding: 12,
+              borderRadius: 12,
+              fontSize: 'calc(13.5px * var(--fs))',
+              fontWeight: 600,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 8,
+              cursor: syncing ? 'default' : 'pointer',
+              opacity: syncing ? 0.7 : 1,
+            }}
+          >
+            {syncing ? (
+              <Loader2 size={16} strokeWidth={2} className="ap-spin" />
+            ) : (
+              <RefreshCw size={16} strokeWidth={2} />
+            )}
+            {syncing ? '正在双向同步…' : '立即双向同步'}
+          </button>
+
+          {/* 危险区：清除本地令牌与全部本地缓存 */}
+          <div
+            style={{
+              marginTop: 8,
+              paddingTop: 12,
+              borderTop: '0.5px solid var(--hairline-soft)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
+            <div style={{ fontSize: 'calc(12px * var(--fs))', fontWeight: 600, color: 'var(--status-red)' }}>危险操作</div>
+            <div style={{ fontSize: 'calc(11.5px * var(--fs))', color: 'var(--text-3)', lineHeight: 1.6 }}>
+              清除后会删除本机 IndexedDB 中的工作区快照、同步令牌、知识库目录与偏好设置，
+              <strong style={{ color: 'var(--text-2)' }}>不影响 Gitee 仓库与 PC 端数据</strong>；清除后需重新配置同步并重新拉取。
+            </div>
+            <button
+              type="button"
+              onClick={() => setConfirmWipe(true)}
+              style={{
+                border: 0,
+                padding: '10px 0',
+                borderRadius: 10,
+                fontSize: 'calc(13px * var(--fs))',
+                fontWeight: 600,
+                background: 'var(--status-red-soft)',
+                color: 'var(--status-red)',
+                cursor: 'pointer',
+              }}
+            >
+              清除本地令牌与全部本地数据
+            </button>
+          </div>
+        </div>
+      </BottomSheet>
+
+      <ConfirmDialog
+        open={confirmWipe}
+        title="清除本地令牌与全部本地数据？"
+        message="将清空本机 IndexedDB 中的工作区快照、同步令牌、知识库目录索引与偏好设置，并重置界面主题为默认。此操作不可撤销，但不会修改 Gitee 仓库与 PC 端数据。"
+        confirmText="确认清除"
+        danger
+        onConfirm={() => void handleWipe()}
+        onCancel={() => setConfirmWipe(false)}
+      />
+    </>
+  );
+}

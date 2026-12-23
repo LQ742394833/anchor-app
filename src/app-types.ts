@@ -1,0 +1,127 @@
+import type { AccentColor, Lang, PoeticSkinId, ThemeMode } from '@/domain/types';
+
+/**
+ * 移动端全局共享类型定义。
+ * 与 PC 端 `src/domain/types.ts` 保持同构，仅补充移动端同步与偏好相关类型。
+ */
+
+/** 仓库中允许移动端读写的四个 JSON 分片键 */
+export type ShardKey = 'meta' | 'tasks' | 'projects' | 'notes';
+
+/** 同步配置（存储在本地 IndexedDB，Token 仅保存在私人设备） */
+export interface SyncConfig {
+  /** Gitee 仓库路径 `owner/repo` */
+  repo: string;
+  /** 同步分支，默认 main */
+  branch: string;
+  /** Gitee 私人令牌（projects 权限） */
+  token: string;
+  /** 回到前台/启动时是否自动拉取 */
+  autoPull: boolean;
+  /** 本地修改后是否自动推送 */
+  autoPush: boolean;
+}
+
+/** 同步状态机状态 */
+export type SyncPhase = 'idle' | 'syncing' | 'ok' | 'error' | 'offline';
+
+/** 一次同步的结果摘要 */
+export interface SyncOutcome {
+  /** 从远端拉取并合并的分片路径 */
+  pulled: string[];
+  /** 推送到远端的文件路径 */
+  pushed: string[];
+  /** 生成冲突副本的文档路径 */
+  conflicts: string[];
+  /** 同步耗时（毫秒） */
+  durationMs: number;
+  /** 本次同步对应的远端提交 sha（分支 HEAD） */
+  headSha: string | null;
+}
+
+/** 同步失败时抛出的结构化错误 */
+export class SyncError extends Error {
+  /** HTTP 状态码，网络错误为 0 */
+  status: number;
+  /** 便于界面区分处理的错误码 */
+  code: 'config' | 'auth' | 'not_found' | 'conflict' | 'network' | 'server' | 'unknown';
+
+  constructor(code: SyncError['code'], status: number, message: string) {
+    super(message);
+    this.name = 'SyncError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+/** 字号档位：小 / 正常 / 大 / 超大（通过根节点 data-font 与 CSS 变量 --fs 生效） */
+export type FontScale = 'sm' | 'md' | 'lg' | 'xl';
+
+/** 字号档位对应的缩放倍率（与 app.css 中 --fs 定义保持一致） */
+export const FONT_SCALE_FACTOR: Record<FontScale, number> = {
+  sm: 0.875,
+  md: 1,
+  lg: 1.125,
+  xl: 1.25,
+};
+
+/** 字号档位中文标签 */
+export const FONT_SCALE_LABEL: Record<FontScale, string> = {
+  sm: '小',
+  md: '正常',
+  lg: '大',
+  xl: '超大',
+};
+
+/** 界面偏好（同步写入 localStorage 供首帧脚本读取，同时存 IndexedDB） */
+export interface UiPrefs {
+  theme: ThemeMode;
+  uiSkin: PoeticSkinId;
+  uiAccent: AccentColor;
+  lang: Lang;
+  /** 字号档位，默认正常 */
+  fontScale: FontScale;
+}
+
+/** 底部导航页签键（Phase 1 先实现其中 3 个 + 2 个占位） */
+export type MobileTab = 'tasks' | 'schedule' | 'knowledge' | 'notes' | 'review';
+
+/** 待办页子视图 */
+export type TaskSubView = 'list' | 'board' | 'projects';
+
+/** 待办列表筛选项 */
+export type TaskListFilter = 'today' | 'overdue' | 'open' | 'all';
+
+/** 任务编辑器草稿（单框 Markdown 正文，保存时按 PC 同款规则拆为 title / note） */
+export interface TaskDraft {
+  /** 统一正文：首行自动作为摘要标题（对齐 PC getTaskEditorContent / buildTaskFieldsFromContent） */
+  content: string;
+  prio: 1 | 2 | 3 | 4;
+  status: 'todo' | 'doing' | 'confirm' | 'done';
+  projectId: string;
+  due: string;
+  startDate: string;
+  startTime: string;
+  endTime: string;
+}
+
+/** 随手记编辑器草稿 */
+export interface NoteDraft {
+  text: string;
+  tags: string;
+}
+
+/** 全局 Toast 消息 */
+export interface ToastMsg {
+  text: string;
+  tone: 'ok' | 'err';
+}
+
+/** 全局确认弹窗选项 */
+export interface ConfirmOptions {
+  title: string;
+  message: string;
+  confirmText?: string;
+  cancelText?: string;
+  danger?: boolean;
+}
