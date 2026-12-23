@@ -190,6 +190,71 @@ export class GiteeClient {
     return base64ToUtf8(data.content);
   }
 
+  /** 读取单个文件 Blob 的原始字节（图片附件按需缓存使用） */
+  async getBlobBytes(sha: string): Promise<Uint8Array> {
+    const data = await this.call<{ content?: string }>(
+      'GET',
+      `repos/${this.opts.owner}/${this.opts.repo}/git/blobs/${sha}`,
+    );
+    if (typeof data?.content !== 'string') {
+      throw new SyncError('server', 422, `Blob ${sha} 缺少 content 字段`);
+    }
+    return base64ToBytes(data.content);
+  }
+
+  /** 通过内容接口读取指定路径的文件（返回文本与当前 blob sha，便于重新拉取最新基线） */
+  async getFileContent(path: string, branch: string): Promise<{ text: string; sha: string | null }> {
+    const encodedPath = path
+      .split('/')
+      .map((seg) => encodeURIComponent(seg))
+      .join('/');
+    const data = await this.call<{ content?: string; encoding?: string; sha?: string }>(
+      'GET',
+      `repos/${this.opts.owner}/${this.opts.repo}/contents/${encodedPath}`,
+      { ref: branch },
+    );
+    if (typeof data?.content !== 'string') {
+      throw new SyncError('server', 422, `文件 ${path} 缺少 content 字段`);
+    }
+    const raw = data.encoding === 'base64' || !data.encoding ? base64ToUtf8(data.content) : data.content;
+    return { text: raw, sha: typeof data.sha === 'string' ? data.sha : null };
+  }
+
+  /**
+   * 写入二进制文件（图片附件等）：Gitee contents 接口接受 base64 字符串。
+   * - 远端不存在（无 sha）→ POST 新建；
+   * - 远端已存在（有 sha）→ PUT 携带旧 sha 乐观锁更新。
+   */
+  async putBytes(
+    path: string,
+    bytes: Uint8Array,
+    opts: { branch: string; message: string; sha?: string | null },
+  ): Promise<ContentWriteResult> {
+    const encodedPath = path
+      .split('/')
+      .map((seg) => encodeURIComponent(seg))
+      .join('/');
+    const body = {
+      content: bytesToBase64(bytes),
+      message: opts.message,
+      branch: opts.branch,
+    };
+    const data = opts.sha
+      ? await this.call<{ content?: { sha?: string } }>(
+          'PUT',
+          `repos/${this.opts.owner}/${this.opts.repo}/contents/${encodedPath}`,
+          undefined,
+          { ...body, sha: opts.sha },
+        )
+      : await this.call<{ content?: { sha?: string } }>(
+          'POST',
+          `repos/${this.opts.owner}/${this.opts.repo}/contents/${encodedPath}`,
+          undefined,
+          body,
+        );
+    return { sha: data?.content?.sha ?? null };
+  }
+
   /**
    * 写入文件：
    * - 远端不存在（无 sha）→ POST contents 新建；

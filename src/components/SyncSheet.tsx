@@ -155,7 +155,19 @@ export function SyncSheet(props: { open: boolean; onClose: () => void; onWiped: 
                 {pendingCount}
               </span>{' '}
               个分片（{syncState.dirtyShards.map((f) => f).join('、') || '无'}）
+              {(syncState.dirtyDocs?.length ?? 0) > 0 && (
+                <>
+                  {' '}
+                  · 文档 {syncState.dirtyDocs.length} 篇（{syncState.dirtyDocs.join('、')}）
+                </>
+              )}
             </div>
+            {(lastOutcome?.conflicts?.length ?? 0) > 0 && (
+              <div style={{ color: 'var(--status-orange)' }}>
+                上次同步生成冲突副本 {lastOutcome!.conflicts.length} 篇：
+                {lastOutcome!.conflicts.join('、')}
+              </div>
+            )}
             {syncState.lastHeadSha && (
               <div className="ap-din">
                 远端 HEAD：{syncState.lastHeadSha.slice(0, 10)}

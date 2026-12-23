@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Trash2 } from 'lucide-react';
-import type { Note } from '@/domain/types';
+import type { Attachment, Note } from '@/domain/types';
 import { markdownToHtml } from '@/domain/markdown';
 import { BottomSheet, SheetHeader } from '@/components/sheet';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { AttachmentPicker } from '@/components/AttachmentPicker';
 import { parseTagsInput, useWorkbench } from '@/store/workbench';
 import type { NoteDraft } from '@/app-types';
 
@@ -27,16 +28,16 @@ export function NoteEditorDrawer(props: {
   const softDeleteNote = useWorkbench((s) => s.softDeleteNote);
   const showToast = useWorkbench((s) => s.showToast);
 
-  const [draft, setDraft] = useState<NoteDraft>({ text: '', tags: '' });
+  const [draft, setDraft] = useState<NoteDraft>({ text: '', tags: '', attachments: [] });
   const [preview, setPreview] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     if (note) {
-      setDraft({ text: note.text, tags: note.tags.join(' ') });
+      setDraft({ text: note.text, tags: note.tags.join(' '), attachments: note.attachments ?? [] });
     } else {
-      setDraft({ text: '', tags: '' });
+      setDraft({ text: '', tags: '', attachments: [] });
     }
     setPreview(false);
     setConfirmDelete(false);
@@ -56,7 +57,11 @@ export function NoteEditorDrawer(props: {
       showToast(`标签最多 ${MAX_TAGS} 个`, 'err');
       return;
     }
-    const clean: NoteDraft = { text, tags: parsedTags.join(' ') };
+    const clean: NoteDraft = {
+      text,
+      tags: parsedTags.join(' '),
+      attachments: draft.attachments ?? [],
+    };
     if (note) {
       updateNote(note.id, clean);
       showToast('灵感已更新并加入同步队列');
@@ -202,6 +207,17 @@ export function NoteEditorDrawer(props: {
                 </span>
               )}
             </div>
+          </div>
+
+          {/* 图片附件（Phase 2：压缩后上传到仓库 attachments/） */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <span style={{ fontSize: 'calc(12px * var(--fs))', fontWeight: 500, color: 'var(--text-3)' }}>
+              图片附件
+            </span>
+            <AttachmentPicker
+              attachments={(draft.attachments ?? []) as Attachment[]}
+              onChange={(next) => setDraft((prev) => ({ ...prev, attachments: next }))}
+            />
           </div>
 
           {note && (

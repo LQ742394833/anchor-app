@@ -1,4 +1,4 @@
-import type { AccentColor, Lang, PoeticSkinId, ThemeMode } from '@/domain/types';
+import type { AccentColor, Attachment, Lang, PoeticSkinId, ThemeMode } from '@/domain/types';
 
 /**
  * 移动端全局共享类型定义。
@@ -103,12 +103,16 @@ export interface TaskDraft {
   startDate: string;
   startTime: string;
   endTime: string;
+  /** 图片等附件（Phase 2：编辑器内压缩上传后随保存写入） */
+  attachments?: Attachment[];
 }
 
 /** 随手记编辑器草稿 */
 export interface NoteDraft {
   text: string;
   tags: string;
+  /** 图片等附件（Phase 2） */
+  attachments?: Attachment[];
 }
 
 /** 全局 Toast 消息 */

@@ -118,24 +118,36 @@ export class ProxyTransport implements HttpTransport {
   }
 }
 
+/** CapacitorHttp 插件的请求/响应形态（仅用到 request） */
+interface CapacitorHttpLike {
+  request: (opts: {
+    url: string;
+    method: string;
+    headers?: Record<string, string>;
+    data?: unknown;
+  }) => Promise<{ status: number; data: unknown }>;
+}
+
+/**
+ * 取得原生 CapacitorHttp 插件实例：
+ * - Capacitor 7 中插件注册在 `globalThis.Capacitor.Plugins.CapacitorHttp`；
+ * - 兼容旧版 / 注入形态直接暴露 `globalThis.CapacitorHttp` 的情况。
+ */
+function getCapacitorHttp(): CapacitorHttpLike | null {
+  const g = globalThis as {
+    CapacitorHttp?: CapacitorHttpLike;
+    Capacitor?: { Plugins?: { CapacitorHttp?: CapacitorHttpLike } };
+  };
+  return g.Capacitor?.Plugins?.CapacitorHttp ?? g.CapacitorHttp ?? null;
+}
+
 /** 基于 CapacitorHttp 的原生直连通道（Android APK，无 CORS 限制） */
 export class CapacitorTransport implements HttpTransport {
   readonly kind: TransportKind = 'capacitor';
 
   async request(req: TransportRequest): Promise<TransportResponse> {
     const url = `https://gitee.com/api/v5/${req.path}${buildQuery(req.query)}`;
-    const capHttp = (
-      globalThis as {
-        CapacitorHttp?: {
-          request: (opts: {
-            url: string;
-            method: string;
-            headers?: Record<string, string>;
-            data?: unknown;
-          }) => Promise<{ status: number; data: unknown }>;
-        };
-      }
-    ).CapacitorHttp;
+    const capHttp = getCapacitorHttp();
     if (!capHttp) {
       throw new SyncError('network', 0, 'CapacitorHttp 插件不可用，无法直连 Gitee');
     }

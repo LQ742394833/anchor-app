@@ -4,6 +4,7 @@ import {
   createId,
   isActive,
   type AccentColor,
+  type Attachment,
   type Note,
   type PoeticSkinId,
   type Priority,
@@ -40,6 +41,10 @@ import {
   EMPTY_SYNC_CONFIG,
   EMPTY_SYNC_STATE,
   clearAllLocalData,
+  deleteCachedDoc,
+  getAllCachedDocs,
+  getCachedAsset,
+  getCachedDoc,
   getDocsTree,
   getLocalWorkspace,
   getPrefs,
@@ -50,11 +55,16 @@ import {
   savePrefs,
   saveSyncConfig,
   saveSyncState,
+  setCachedAsset,
+  setCachedDoc,
   type SyncState,
 } from '@/storage/db';
 import { createTransport } from '@/sync/transport';
-import { normalizeRepoPath } from '@/sync/gitee';
+import { GiteeClient, normalizeRepoPath, parseRepoPath } from '@/sync/gitee';
 import { runSync, testConnection } from '@/sync/engine';
+import { buildAttachmentFileName, isMarkdownDocPath } from '@/domain/docSync';
+import { compressImageBeforeUpload } from '@/domain/imageCompress';
+import { normalizeDocRelPath } from '@/domain/docs';
 
 /**
  * 工作区全局状态（Zustand 5）。
@@ -115,6 +125,10 @@ interface WorkbenchState {
   updateTask: (id: string, draft: TaskDraft) => void;
   toggleDone: (id: string) => boolean;
   setTaskStatus: (id: string, status: TaskStatus) => void;
+  /** 把任务排入指定日期（清空跨天起始日，保持单日排期） */
+  assignTaskDueDate: (id: string, ymd: string) => void;
+  /** 替换任务附件列表（编辑器保存） */
+  setTaskAttachments: (id: string, attachments: Attachment[]) => void;
   softDeleteTask: (id: string) => void;
 
   /* ---------- 项目 ---------- */
@@ -126,6 +140,16 @@ interface WorkbenchState {
   createNote: (draft: NoteDraft) => Note | null;
   updateNote: (id: string, draft: NoteDraft) => void;
   softDeleteNote: (id: string) => void;
+
+  /* ---------- 知识库文档（Phase 2：按需拉取 / 编辑 / 冲突） ---------- */
+  readDocContent: (relPath: string) => Promise<{ content: string; fromCache: boolean } | { error: string }>;
+  saveDocContent: (relPath: string, content: string) => Promise<boolean>;
+  /** 按需读取附件 Blob（返回 object URL；失败返回 null） */
+  loadAssetObjectUrl: (relPath: string) => Promise<string | null>;
+  /** 上传图片附件（压缩 → 写 Gitee attachments/ → 写缓存），返回入库的 Attachment */
+  uploadImageAttachment: (file: File) => Promise<Attachment | null>;
+  /** 替换随手记附件列表（编辑器保存） */
+  setNoteAttachments: (id: string, attachments: Attachment[]) => void;
 
   /* ---------- 偏好 ---------- */
   updatePrefs: (patch: Partial<UiPrefs>) => Promise<void>;
@@ -294,7 +318,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
           projectId: draft.projectId,
           rolls: 0,
           carriedDate: null,
-          attachments: [],
+          attachments: draft.attachments ?? [],
           createdAt: now,
           updatedAt: now,
         },
@@ -326,6 +350,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
           projectId: draft.projectId,
           done,
           doneAt: done ? (t.status === 'done' && t.doneAt ? t.doneAt : now) : null,
+          ...(draft.attachments ? { attachments: draft.attachments } : {}),
           updatedAt: now,
         };
         return normalizeTask(next, activeProjIds);
@@ -365,6 +390,22 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
           updatedAt: now,
         };
       });
+      void persist({ ...get().workspace, tasks }, [SHARD_FILE.tasks]);
+    },
+
+    assignTaskDueDate(id, ymd) {
+      const now = Date.now();
+      const tasks = get().workspace.tasks.map((t) =>
+        t.id === id ? { ...t, due: ymd, startDate: undefined, updatedAt: now } : t,
+      );
+      void persist({ ...get().workspace, tasks }, [SHARD_FILE.tasks]);
+    },
+
+    setTaskAttachments(id, attachments) {
+      const now = Date.now();
+      const tasks = get().workspace.tasks.map((t) =>
+        t.id === id ? { ...t, attachments, updatedAt: now } : t,
+      );
       void persist({ ...get().workspace, tasks }, [SHARD_FILE.tasks]);
     },
 
@@ -430,7 +471,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
         id: createId(),
         text,
         tags: parseTagsInput(draft.tags),
-        attachments: [],
+        attachments: draft.attachments ?? [],
         createdAt: now,
         updatedAt: now,
       };
@@ -443,7 +484,13 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
       const now = Date.now();
       const notes = get().workspace.notes.map((n) =>
         n.id === id
-          ? { ...n, text: draft.text.trim(), tags: parseTagsInput(draft.tags), updatedAt: now }
+          ? {
+              ...n,
+              text: draft.text.trim(),
+              tags: parseTagsInput(draft.tags),
+              ...(draft.attachments ? { attachments: draft.attachments } : {}),
+              updatedAt: now,
+            }
           : n,
       );
       void persist({ ...get().workspace, notes }, [SHARD_FILE.notes]);
@@ -453,6 +500,183 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
       const now = Date.now();
       const notes = get().workspace.notes.map((n) =>
         n.id === id ? { ...n, deletedAt: now, updatedAt: now } : n,
+      );
+      void persist({ ...get().workspace, notes }, [SHARD_FILE.notes]);
+    },
+
+    /* ================= 知识库文档 ================= */
+
+    async readDocContent(relPath) {
+      const clean = normalizeDocRelPath(relPath);
+      if (!isMarkdownDocPath(clean)) return { error: '仅支持 Markdown 文档阅读' };
+      const cached = await getCachedDoc(clean);
+      const state = get().syncState;
+      const remoteSha = state.docsBaseShas[clean] ?? null;
+      const cachedSha = cached?.sha ?? null;
+      // 缓存有效：本地脏改优先；或缓存 sha 与远端基线一致；或未配置同步时离线直接用缓存
+      const config = get().syncConfig;
+      const configured = isSyncConfigured(config);
+      const cacheUsable = !!cached && (cached.dirty || !configured || !remoteSha || cachedSha === remoteSha);
+      if (cacheUsable && cached) {
+        return { content: cached.content, fromCache: true };
+      }
+      if (!configured) {
+        return { error: '尚未配置 Gitee 同步，无法拉取文档正文' };
+      }
+      try {
+        const transport = createTransport();
+        const { owner, repo } = parseRepoPath(config.repo);
+        const client = new GiteeClient(transport, { owner, repo, token: config.token.trim() });
+        const res = await client.getFileContent(`docs/${clean}`, config.branch || 'main');
+        const now = Date.now();
+        const baseSha = res.sha ?? remoteSha ?? undefined;
+        await setCachedDoc({
+          relPath: clean,
+          content: res.text,
+          updatedAt: now,
+          sha: res.sha ?? undefined,
+          baseSha,
+          dirty: false,
+        });
+        return { content: res.text, fromCache: false };
+      } catch (err) {
+        // 拉取失败时若存在过期缓存仍可离线阅读
+        if (cached) return { content: cached.content, fromCache: true };
+        return { error: err instanceof Error ? err.message : String(err) };
+      }
+    },
+
+    async saveDocContent(relPath, content) {
+      const clean = normalizeDocRelPath(relPath);
+      if (!isMarkdownDocPath(clean)) return false;
+      const now = Date.now();
+      const prevState = get().syncState;
+      const existing = await getCachedDoc(clean);
+      const remoteSha = prevState.docsBaseShas[clean] ?? null;
+      const baseSha = existing?.baseSha ?? existing?.sha ?? remoteSha ?? undefined;
+      await setCachedDoc({
+        relPath: clean,
+        content,
+        updatedAt: now,
+        sha: existing?.sha,
+        baseSha,
+        dirty: true,
+      });
+      const dirtyDocs = Array.from(new Set([...(prevState.dirtyDocs ?? []), clean]));
+      const nextState: SyncState = { ...prevState, dirty: true, dirtyDocs };
+      set({ syncState: nextState });
+      await saveSyncState(nextState);
+      scheduleAutoPush(get);
+      return true;
+    },
+
+    async loadAssetObjectUrl(relPath) {
+      const clean = normalizeDocRelPath(relPath).replace(/^(\.\.\/)+/, '');
+      if (!clean) return null;
+      try {
+        const cached = await getCachedAsset(clean);
+        const state = get().syncState;
+        const remoteSha = state.assetShas?.[clean] ?? null;
+        // 缓存命中：无远端记录或 sha 一致时直接复用
+        if (cached && (!remoteSha || !cached.sha || cached.sha === remoteSha)) {
+          return URL.createObjectURL(cached.blob);
+        }
+        const config = get().syncConfig;
+        if (!isSyncConfigured(config) || !remoteSha) {
+          return cached ? URL.createObjectURL(cached.blob) : null;
+        }
+        const transport = createTransport();
+        const { owner, repo } = parseRepoPath(config.repo);
+        const client = new GiteeClient(transport, { owner, repo, token: config.token.trim() });
+        const bytes = await client.getBlobBytes(remoteSha);
+        const blob = new Blob([
+          bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
+        ]);
+        await setCachedAsset({ relPath: clean, blob, sha: remoteSha, updatedAt: Date.now() });
+        return URL.createObjectURL(blob);
+      } catch {
+        const cached = await getCachedAsset(clean);
+        return cached ? URL.createObjectURL(cached.blob) : null;
+      }
+    },
+
+    async uploadImageAttachment(file) {
+      const config = get().syncConfig;
+      if (!isSyncConfigured(config)) {
+        get().showToast('请先配置 Gitee 同步后再上传图片', 'err');
+        return null;
+      }
+      const mime = (file.type || '').toLowerCase();
+      const name = (file.name || '').toLowerCase();
+      if (mime === 'image/svg+xml' || /\.svg$/.test(name)) {
+        get().showToast('不支持上传 SVG 图片，请更换为 JPG/PNG/WebP', 'err');
+        return null;
+      }
+      let finalFile: File;
+      try {
+        finalFile = await compressImageBeforeUpload(file);
+      } catch {
+        finalFile = file;
+      }
+      if (finalFile.size > 15 * 1024 * 1024) {
+        get().showToast('图片超过 15MB 上限，请压缩后再上传', 'err');
+        return null;
+      }
+      const rawExt = (finalFile.name.split('.').pop() || 'png').toLowerCase();
+      const ext = rawExt === 'jpeg' ? 'jpg' : rawExt;
+      const { id, relPath } = buildAttachmentFileName(ext, Date.now());
+      try {
+        const bytes = new Uint8Array(await finalFile.arrayBuffer());
+        const transport = createTransport();
+        const { owner, repo } = parseRepoPath(config.repo);
+        const client = new GiteeClient(transport, { owner, repo, token: config.token.trim() });
+        const res = await client.putBytes(relPath, bytes, {
+          branch: config.branch || 'main',
+          message: `sync(anchor-mobile): upload ${id}`,
+          sha: null,
+        });
+        const now = Date.now();
+        await setCachedAsset({
+          relPath,
+          blob: new Blob(
+            [bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer],
+            { type: finalFile.type || 'image/png' },
+          ),
+          sha: res.sha ?? undefined,
+          updatedAt: now,
+        });
+        if (res.sha) {
+          const prevState = get().syncState;
+          const nextState: SyncState = {
+            ...prevState,
+            assetShas: { ...(prevState.assetShas ?? {}), [relPath]: res.sha },
+          };
+          set({ syncState: nextState });
+          await saveSyncState(nextState);
+        }
+        const attachment: Attachment = {
+          id,
+          kind: 'image',
+          name: finalFile.name || `${id}.${ext}`,
+          relPath,
+          mimeType: finalFile.type || 'image/png',
+          size: bytes.byteLength,
+          createdAt: now,
+        };
+        return attachment;
+      } catch (err) {
+        get().showToast(
+          `图片上传失败：${err instanceof Error ? err.message : String(err)}`,
+          'err',
+        );
+        return null;
+      }
+    },
+
+    setNoteAttachments(id, attachments) {
+      const now = Date.now();
+      const notes = get().workspace.notes.map((n) =>
+        n.id === id ? { ...n, attachments, updatedAt: now } : n,
       );
       void persist({ ...get().workspace, notes }, [SHARD_FILE.notes]);
     },
@@ -546,6 +770,9 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
               set({ docsTree: tree });
               await saveDocsTree(tree);
             },
+            loadCachedDocs: getAllCachedDocs,
+            saveCachedDoc: setCachedDoc,
+            deleteCachedDoc,
           },
           transport,
         );
@@ -562,6 +789,12 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
           workspace: normalizeWorkspace(result.workspace),
           syncError: null,
         });
+        if (result.conflicts.length > 0) {
+          get().showToast(
+            `发现 ${result.conflicts.length} 篇文档两端同时修改，已生成冲突副本`,
+            'ok',
+          );
+        }
         return true;
       } catch (err) {
         const message =
@@ -668,7 +901,8 @@ export function useSyncIndicator(): SyncIndicator {
   const syncError = useWorkbench((s) => s.syncError);
 
   return useMemo(() => {
-    const pendingCount = syncState.dirtyShards?.length ?? 0;
+    const pendingCount =
+      (syncState.dirtyShards?.length ?? 0) + (syncState.dirtyDocs?.length ?? 0);
     const stale =
       syncState.lastSyncAt !== null && Date.now() - syncState.lastSyncAt > 48 * 3600 * 1000;
     if (syncing) {

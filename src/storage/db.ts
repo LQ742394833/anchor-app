@@ -6,17 +6,31 @@ import type { SyncConfig, UiPrefs } from '@/app-types';
 /**
  * IndexedDB 本地存储层（离线优先的核心）。
  *
- * 数据库结构（anchor-mobile-db v1）：
- * - `kv`   : 单例键值存储，保存工作区快照、知识库目录树、同步配置、同步状态、界面偏好
- * - `docs` : 知识库 Markdown 正文缓存（按需拉取后写入，键为 relPath）
+ * 数据库结构（anchor-mobile-db v2）：
+ * - `kv`     : 单例键值存储，保存工作区快照、知识库目录树、同步配置、同步状态、界面偏好
+ * - `docs`   : 知识库 Markdown 正文缓存（按需拉取后写入，键为 relPath）
+ * - `assets` : 附件二进制缓存（图片等，键为 relPath，值为 Blob + sha）
  *
  * 协作对象：
- * - `store/workbench.ts` 负责读写工作区与偏好
- * - `sync/engine.ts` 负责读写同步配置、同步状态（lastSyncedShas / docsBaseShas）
+ * - `store/workbench.ts` 负责读写工作区与偏好、文档/附件缓存
+ * - `sync/engine.ts` 负责读写同步配置、同步状态（lastSyncedShas / docsBaseShas）与文档推送
  */
 
 const DB_NAME = 'anchor-mobile-db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
+
+/** 知识库文档本地缓存条目（含未推送编辑状态） */
+export interface CachedDoc {
+  relPath: string;
+  content: string;
+  updatedAt: number;
+  /** 本地缓存内容对应的远端 blob sha（未知时为空） */
+  sha?: string;
+  /** 编辑前的远端基线 sha，用于判断两端是否同时修改 */
+  baseSha?: string;
+  /** 本地存在尚未推送的编辑 */
+  dirty?: boolean;
+}
 
 /** 同步状态持久化结构 */
 export interface SyncState {
@@ -26,10 +40,14 @@ export interface SyncState {
   lastSyncedShas: Record<string, string>;
   /** 知识库文档的基线 SHA（relPath -> sha），双方同改时用于识别冲突 */
   docsBaseShas: Record<string, string>;
+  /** 仓库 attachments/** 的 SHA 索引（relPath -> sha），用于按需读取图片附件 */
+  assetShas: Record<string, string>;
   /** 本地是否存在尚未推送的改动 */
   dirty: boolean;
   /** 本地有改动但尚未确认与远端一致的分片文件名列表 */
   dirtyShards: string[];
+  /** 本地有未推送编辑的知识库文档 relPath 列表 */
+  dirtyDocs: string[];
   /** 上次同步对应的远端提交/分支 HEAD sha */
   lastHeadSha: string | null;
 }
@@ -39,8 +57,10 @@ export const EMPTY_SYNC_STATE: SyncState = {
   lastSyncAt: null,
   lastSyncedShas: {},
   docsBaseShas: {},
+  assetShas: {},
   dirty: false,
   dirtyShards: [],
+  dirtyDocs: [],
   lastHeadSha: null,
 };
 
@@ -83,6 +103,9 @@ function getDb(): Promise<IDBPDatabase> {
         if (!db.objectStoreNames.contains('docs')) {
           db.createObjectStore('docs');
         }
+        if (!db.objectStoreNames.contains('assets')) {
+          db.createObjectStore('assets');
+        }
       },
     });
   }
@@ -123,22 +146,19 @@ export async function saveDocsTree(tree: DocEntry[]): Promise<void> {
 }
 
 /** 读取单个文档的离线缓存 */
-export async function getCachedDoc(
-  relPath: string,
-): Promise<{ relPath: string; content: string; updatedAt: number; sha?: string } | undefined> {
+export async function getCachedDoc(relPath: string): Promise<CachedDoc | undefined> {
   const db = await getDb();
-  return (await db.get('docs', relPath)) as
-    | { relPath: string; content: string; updatedAt: number; sha?: string }
-    | undefined;
+  return (await db.get('docs', relPath)) as CachedDoc | undefined;
+}
+
+/** 读取全部文档离线缓存（供同步引擎推送脏文档与刷新过期缓存） */
+export async function getAllCachedDocs(): Promise<CachedDoc[]> {
+  const db = await getDb();
+  return (await db.getAll('docs')) as CachedDoc[];
 }
 
 /** 写入或覆盖单个文档的离线缓存 */
-export async function setCachedDoc(entry: {
-  relPath: string;
-  content: string;
-  updatedAt: number;
-  sha?: string;
-}): Promise<void> {
+export async function setCachedDoc(entry: CachedDoc): Promise<void> {
   const db = await getDb();
   await db.put('docs', entry, entry.relPath);
 }
@@ -147,6 +167,32 @@ export async function setCachedDoc(entry: {
 export async function deleteCachedDoc(relPath: string): Promise<void> {
   const db = await getDb();
   await db.delete('docs', relPath);
+}
+
+/** 附件缓存条目（二进制 Blob + 对应远端 sha） */
+export interface CachedAsset {
+  relPath: string;
+  blob: Blob;
+  sha?: string;
+  updatedAt: number;
+}
+
+/** 读取附件缓存 */
+export async function getCachedAsset(relPath: string): Promise<CachedAsset | undefined> {
+  const db = await getDb();
+  return (await db.get('assets', relPath)) as CachedAsset | undefined;
+}
+
+/** 写入或覆盖附件缓存 */
+export async function setCachedAsset(entry: CachedAsset): Promise<void> {
+  const db = await getDb();
+  await db.put('assets', entry, entry.relPath);
+}
+
+/** 删除附件缓存 */
+export async function deleteCachedAsset(relPath: string): Promise<void> {
+  const db = await getDb();
+  await db.delete('assets', relPath);
 }
 
 /** 读取同步配置 */
@@ -193,7 +239,7 @@ export async function savePrefs(prefs: UiPrefs): Promise<void> {
  */
 export async function clearAllLocalData(): Promise<void> {
   const db = await getDb();
-  await Promise.all([db.clear('kv'), db.clear('docs')]);
+  await Promise.all([db.clear('kv'), db.clear('docs'), db.clear('assets')]);
   try {
     localStorage.removeItem(PREFS_STORAGE_KEY);
   } catch {

@@ -5,7 +5,7 @@ import { todayStr } from '@/domain/date';
 import type { DocEntry } from '@/domain/docs';
 import type { SyncConfig } from '@/app-types';
 import { SyncError } from '@/app-types';
-import { EMPTY_SYNC_STATE, type SyncState } from '@/storage/db';
+import { EMPTY_SYNC_STATE, type CachedDoc, type SyncState } from '@/storage/db';
 import { base64ToUtf8, utf8ToBase64, parseRepoPath, normalizeRepoPath } from '../gitee';
 import { formatCommitMessage, runSync, serializeShard, testConnection, type SyncStorageAdapter } from '../engine';
 import type { HttpTransport, TransportRequest, TransportResponse } from '../transport';
@@ -126,6 +126,7 @@ class MemoryStorage implements SyncStorageAdapter {
   workspace: WorkspaceData | null = null;
   syncState: SyncState = { ...EMPTY_SYNC_STATE, lastSyncedShas: {}, docsBaseShas: {} };
   docsTree: DocEntry[] = [];
+  docs = new Map<string, CachedDoc>();
 
   async loadWorkspace() {
     return this.workspace;
@@ -144,6 +145,15 @@ class MemoryStorage implements SyncStorageAdapter {
   }
   async saveDocsTree(tree: DocEntry[]) {
     this.docsTree = tree;
+  }
+  async loadCachedDocs() {
+    return [...this.docs.values()];
+  }
+  async saveCachedDoc(doc: CachedDoc) {
+    this.docs.set(doc.relPath, doc);
+  }
+  async deleteCachedDoc(relPath: string) {
+    this.docs.delete(relPath);
   }
 }
 
@@ -449,6 +459,159 @@ describe('sync/engine 双向同步', () => {
     await expect(
       testConnection({ repo: 'tester/anchor-data', branch: 'main', token: '' }, transport),
     ).rejects.toMatchObject({ code: 'config' });
+  });
+
+  it('知识库文档：本地脏编辑且远端未变时 PUT 推送并清除脏标记', async () => {
+    const transport = new FakeGitee();
+    const remoteSha = transport.putRemote('docs/方案/架构.md', '# 旧内容\n');
+    const storage = new MemoryStorage();
+    storage.workspace = makeWorkspace();
+    storage.syncState = {
+      ...EMPTY_SYNC_STATE,
+      docsBaseShas: { '方案/架构.md': remoteSha },
+      dirtyDocs: ['方案/架构.md'],
+    };
+    storage.docs.set('方案/架构.md', {
+      relPath: '方案/架构.md',
+      content: '# 新内容\n',
+      updatedAt: Date.now(),
+      baseSha: remoteSha,
+      dirty: true,
+    });
+
+    const result = await runSync(CONFIG, storage, transport);
+
+    expect(result.pushed).toContain('docs/方案/架构.md');
+    expect(result.conflicts).toEqual([]);
+    expect(transport.files.get('docs/方案/架构.md')?.text).toBe('# 新内容\n');
+    expect(storage.docs.get('方案/架构.md')?.dirty).toBe(false);
+    expect(result.syncState.dirtyDocs).toEqual([]);
+  });
+
+  it('知识库文档：两端同改时保留远端主文件并生成冲突副本', async () => {
+    const transport = new FakeGitee();
+    const baseSha = transport.putRemote('docs/readme.md', '# v1\n');
+    // 本地基线是 baseSha，但远端已被 PC 端改成新内容（remoteSha 与 baseSha 不同）
+    const remoteSha = transport.putRemote('docs/readme.md', '# PC 端修改\n');
+    expect(remoteSha).not.toBe(baseSha);
+
+    const storage = new MemoryStorage();
+    storage.workspace = makeWorkspace();
+    storage.syncState = {
+      ...EMPTY_SYNC_STATE,
+      docsBaseShas: { 'readme.md': remoteSha },
+      dirtyDocs: ['readme.md'],
+    };
+    storage.docs.set('readme.md', {
+      relPath: 'readme.md',
+      content: '# 手机端修改\n',
+      updatedAt: Date.now(),
+      baseSha,
+      dirty: true,
+    });
+
+    const result = await runSync(CONFIG, storage, transport);
+
+    // 主文件保留远端内容
+    expect(transport.files.get('docs/readme.md')?.text).toBe('# PC 端修改\n');
+    // 生成一份冲突副本且内容为本地版本
+    expect(result.conflicts).toHaveLength(1);
+    const conflictPath = result.conflicts[0];
+    expect(conflictPath).toMatch(/^readme\.conflict-\d{8}-\d{6}\.md$/);
+    expect(transport.files.get(`docs/${conflictPath}`)?.text).toBe('# 手机端修改\n');
+    // 主文档缓存回到远端基线，脏标记清除
+    expect(storage.docs.get('readme.md')?.content).toBe('# PC 端修改\n');
+    expect(storage.docs.get('readme.md')?.dirty).toBe(false);
+    expect(result.syncState.dirtyDocs).toEqual([]);
+  });
+
+  it('知识库文档：冲突副本会立即加入目录索引，避免同步后目录不刷新', async () => {
+    const transport = new FakeGitee();
+    const baseSha = transport.putRemote('docs/方案/架构.md', '# 基线\n');
+    const remoteSha = transport.putRemote('docs/方案/架构.md', '# 远端更新\n');
+    expect(remoteSha).not.toBe(baseSha);
+
+    const storage = new MemoryStorage();
+    storage.workspace = makeWorkspace();
+    storage.docsTree = [
+      { relPath: '方案', name: '方案', isDir: true, updatedAt: 0, size: 0 },
+      { relPath: '方案/架构.md', name: '架构.md', isDir: false, updatedAt: 0, size: 6 },
+    ];
+    storage.syncState = {
+      ...EMPTY_SYNC_STATE,
+      docsBaseShas: { '方案/架构.md': remoteSha },
+      dirtyDocs: ['方案/架构.md'],
+    };
+    storage.docs.set('方案/架构.md', {
+      relPath: '方案/架构.md',
+      content: '# 本地版本\n',
+      updatedAt: Date.now(),
+      baseSha,
+      dirty: true,
+    });
+
+    const result = await runSync(CONFIG, storage, transport);
+
+    expect(result.conflicts).toHaveLength(1);
+    const conflictRelPath = result.conflicts[0];
+    expect(conflictRelPath).toMatch(/^方案\/架构\.conflict-\d{8}-\d{6}\.md$/);
+    // 冲突副本节点进入持久化后的目录索引
+    expect(storage.docsTree.some((d) => !d.isDir && d.relPath === conflictRelPath)).toBe(true);
+    // 目录按 relPath 排序保持稳定，且原文档节点仍在
+    expect(storage.docsTree.some((d) => !d.isDir && d.relPath === '方案/架构.md')).toBe(true);
+    // 冲突副本同样被记为基线，避免下次同步误判
+    expect(result.syncState.docsBaseShas[conflictRelPath]).toBeTruthy();
+  });
+
+  it('知识库文档：脏列表里无本地缓存的条目会被跳过，不影响其它文档推送', async () => {
+    const transport = new FakeGitee();
+    const okSha = transport.putRemote('docs/ok.md', '# ok-base\n');
+    const storage = new MemoryStorage();
+    storage.workspace = makeWorkspace();
+    storage.syncState = {
+      ...EMPTY_SYNC_STATE,
+      docsBaseShas: { 'ok.md': okSha },
+      dirtyDocs: ['ghost.md', 'ok.md'],
+    };
+    // 仅缓存了 ok.md，ghost.md 无正文缓存
+    storage.docs.set('ok.md', {
+      relPath: 'ok.md',
+      content: '# ok-local\n',
+      updatedAt: Date.now(),
+      baseSha: okSha,
+      dirty: true,
+    });
+
+    const result = await runSync(CONFIG, storage, transport);
+
+    expect(transport.files.get('docs/ok.md')?.text).toBe('# ok-local\n');
+    expect(result.pushed).toContain('docs/ok.md');
+    expect(result.syncState.dirtyDocs).toEqual([]);
+  });
+
+  it('资源 SHA 索引：attachments/** 记完整路径，docs 内资源记相对 docs 的路径', async () => {
+    const transport = new FakeGitee();
+    const attSha = transport.putRemote('attachments/att-x.png', 'png');
+    const docsAssetSha = transport.putRemote('docs/方案/img/local.png', 'png2');
+    const tocSha = transport.putRemote('docs/guide.md', '# 指南\n');
+    const metaSha = transport.putRemote('docs/meta.json', '{}');
+    const storage = new MemoryStorage();
+    storage.workspace = makeWorkspace();
+    storage.syncState = { ...EMPTY_SYNC_STATE, docsBaseShas: { 'guide.md': tocSha }, lastSyncedShas: {} };
+    storage.docsTree = [
+      { relPath: 'guide.md', name: 'guide.md', isDir: false, updatedAt: 0, size: 7 },
+    ];
+
+    const result = await runSync(CONFIG, storage, transport);
+
+    expect(result.syncState.assetShas).toEqual({
+      'attachments/att-x.png': attSha,
+      '方案/img/local.png': docsAssetSha,
+    });
+    // 受管文档进入 docsBaseShas，docs/meta.json 按约定不纳入索引
+    expect(result.syncState.docsBaseShas['guide.md']).toBe(tocSha);
+    expect(result.syncState.docsBaseShas['meta.json']).toBeUndefined();
+    expect(metaSha).toBeTruthy();
   });
 
   it('testConnection 在分支不存在时返回 not_found 错误', async () => {

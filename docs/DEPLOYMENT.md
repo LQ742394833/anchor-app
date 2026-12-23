@@ -215,51 +215,37 @@ npx wrangler pages deploy dist --project-name anchor-mobile
 ## 6. 方案三（Android 真原生）：Capacitor 打包独立 APK
 
 如果主力机为 Android，且希望彻底脱离浏览器与云端托管，可将同一套 `anchor-app` 直接打包为独立 APK。
+工程已内置：`capacitor.config.ts`（appId `cn.anchor.mobile`、`CapacitorHttp.enabled = true`）、`android/` 原生工程（已替换应用图标与 `#0E0E14` 启动背景）、`npm run cap:sync` / `npm run android:build` 脚本。
 
 ### 前置环境
-- Node.js 20+、npm
-- Android Studio（含 Android SDK 34+ 与 JDK 17）
+- Node.js 20+（当前使用 Node 22 验证；Capacitor 7 支持 Node 20+）
+- Android Studio（含 Android SDK 35 与 JDK 17+；本机缺 Android SDK 时无法产出 APK，需先安装）
 
-### 步骤 1：配置 `capacitor.config.ts`（关键：启用原生 HTTP 绕过 CORS）
-```typescript
-import type { CapacitorConfig } from '@capacitor/cli';
+### 步骤 1：构建与同步（每次改前端后执行）
+```bash
+# 一键：构建 Web 资源 + 同步到 Android 工程
+npm run cap:sync
 
-const config: CapacitorConfig = {
-  appId: 'io.anchor.mobile',
-  appName: '锚点 Anchor',
-  webDir: 'dist',
-  plugins: {
-    CapacitorHttp: {
-      enabled: true, // 原生层直连 https://gitee.com/api/v5，彻底免代理、免 CORS
-    },
-  },
-};
-
-export default config;
+# 或分开执行
+npm run build
+npx cap sync android
 ```
 
-### 步骤 2：初始化 Android 工程并构建 APK
+### 步骤 2：产出 APK（任选其一）
 ```bash
-# 1. 构建 Web 静态资源
-npm run build
-
-# 2. 首次添加 Android 原生工程
-npx cap add android
-
-# 3. 同步前端资源与插件配置至 Android 工程
-npx cap sync android
-
-# 4. 方式 A：命令行直接打出 Debug APK（自用最快）
+# 方式 A：命令行直接打出 Debug APK（自用最快）
 cd android && ./gradlew assembleDebug
 # 产物路径：android/app/build/outputs/apk/debug/app-debug.apk
 
-# 4. 方式 B：用 Android Studio 打开签名打出 Release APK
+# 方式 B：用 Android Studio 打开签名打出 Release APK
 npx cap open android
 # 在 Android Studio 顶部菜单：Build -> Generate Signed Bundle / APK -> APK
 ```
 
 ### 步骤 3：手机安装
 将生成的 `.apk` 文件传输至 Android 手机（微信/数据线/局域网），允许「安装未知来源应用」即可安装使用，永久离线免续签。
+
+> **说明**：Android 原生端通过 `CapacitorHttp` 直连 `https://gitee.com/api/v5/*`（`src/sync/transport.ts` 自动检测 `Capacitor.isNativePlatform()`），不需要 `/api/gitee` 边缘代理；Web/PWA 与 APK 共用同一套 IndexedDB 数据结构与同步引擎。
 
 ---
 

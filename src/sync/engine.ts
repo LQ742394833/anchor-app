@@ -1,17 +1,22 @@
 import { SyncError, type ShardKey, type SyncConfig, type SyncOutcome } from '@/app-types';
-import type { DocEntry } from '@/domain/docs';
+import { normalizeDocRelPath, type DocEntry } from '@/domain/docs';
+import { buildConflictCopyRelPath, isMarkdownDocPath } from '@/domain/docSync';
 import { createEmptyWorkspace, mergeWorkspaces } from '@/domain/merge';
 import { todayStr } from '@/domain/date';
 import type { Meta, Note, Project, Task, WorkspaceData } from '@/domain/types';
 import { GiteeClient, parseRepoPath, type RemoteTreeEntry } from './gitee';
 import type { HttpTransport } from './transport';
 import {
+  deleteCachedDoc,
+  getAllCachedDocs,
   getDocsTree,
   getLocalWorkspace,
   getSyncState,
   saveDocsTree,
   saveLocalWorkspace,
   saveSyncState,
+  setCachedDoc,
+  type CachedDoc,
   type SyncState,
 } from '@/storage/db';
 
@@ -46,6 +51,12 @@ export interface SyncStorageAdapter {
   saveSyncState(state: SyncState): Promise<void>;
   loadDocsTree(): Promise<DocEntry[]>;
   saveDocsTree(tree: DocEntry[]): Promise<void>;
+  /** 读取全部已缓存文档（含未推送的脏编辑），用于文档同步与基线校验 */
+  loadCachedDocs(): Promise<CachedDoc[]>;
+  /** 写入/覆盖单篇文档缓存 */
+  saveCachedDoc(doc: CachedDoc): Promise<void>;
+  /** 删除单篇文档缓存 */
+  deleteCachedDoc(relPath: string): Promise<void>;
 }
 
 /** 使用 IndexedDB 的默认存储适配器 */
@@ -57,6 +68,9 @@ export function createIndexedDbStorage(): SyncStorageAdapter {
     saveSyncState,
     loadDocsTree: getDocsTree,
     saveDocsTree,
+    loadCachedDocs: getAllCachedDocs,
+    saveCachedDoc: setCachedDoc,
+    deleteCachedDoc,
   };
 }
 
@@ -143,10 +157,10 @@ export function formatCommitMessage(now: Date = new Date()): string {
   return `sync(anchor-mobile): ${y}-${m}-${d} ${hh}:${mm}`;
 }
 
-/** 判断 docs 下相对路径是否属于知识库受管文档（Phase 1 仅 Markdown 与 PDF） */
+/** 判断 docs 下相对路径是否属于知识库受管文档（仅 Markdown 与 PDF） */
 function isManageableDocPath(relPath: string): boolean {
   if (!relPath || relPath === 'meta.json') return false;
-  return /\.(md|pdf)$/i.test(relPath);
+  return isMarkdownDocPath(relPath) || /\.pdf$/i.test(relPath);
 }
 
 /** 由远端文件树生成知识库目录索引（docs/** 下的 blob 与合成目录节点） */
@@ -286,25 +300,50 @@ async function attemptSync(
     }
   }
 
-  // 5. 刷新知识库目录索引与文档基线 SHA（Phase 1 只拉目录不下载正文）
+  // 5. 刷新知识库目录索引与文档基线 SHA（目录全量从树重建）
   const docsIndex = buildDocsIndexFromTree(treeEntries);
-  await storage.saveDocsTree(docsIndex);
   const docsBaseShas: Record<string, string> = {};
+  const assetShas: Record<string, string> = {};
   for (const entry of treeEntries) {
-    if (entry.type !== 'blob' || !entry.path.startsWith('docs/')) continue;
-    const relPath = entry.path.slice('docs/'.length);
-    // 与目录索引同口径过滤：仅记录受管文档基线，避免图片等资源污染 docsBaseShas
-    if (!isManageableDocPath(relPath)) continue;
-    docsBaseShas[relPath] = entry.sha;
+    if (entry.type !== 'blob') continue;
+    if (entry.path.startsWith('docs/')) {
+      const relPath = entry.path.slice('docs/'.length);
+      // 与目录索引同口径过滤：仅记录受管文档基线，避免图片等资源污染 docsBaseShas
+      if (isManageableDocPath(relPath)) {
+        docsBaseShas[relPath] = entry.sha;
+      } else if (relPath !== 'meta.json') {
+        // docs/ 内的图片等非文档资源同样按需缓存（与 attachments/ 同口径）
+        assetShas[relPath] = entry.sha;
+      }
+    } else if (entry.path.startsWith('attachments/')) {
+      assetShas[entry.path] = entry.sha;
+    }
   }
 
-  // 6. 落盘本地工作区与同步状态
+  // 6. 文档正文同步（按需缓存 + 本地脏编辑推送 + 两端同改冲突副本）
+  const docResult = await syncDirtyDocs({
+    client,
+    branch: config.branch || 'main',
+    message,
+    docsBaseShas,
+    docsTree: docsIndex,
+    dirtyDocs: prevState.dirtyDocs ?? [],
+    storage,
+    pushed,
+  });
+  // 目录索引最终版（含本次新增的冲突副本），只在同步末尾落盘一次，保证新引用触发界面重渲染
+  await storage.saveDocsTree(docResult.nextTree);
+
+  // 7. 落盘本地工作区与同步状态（仍有未成功的脏文档时保留 dirtyDocs，等待下次重试）
+  const remainingDirtyDocs = docResult.remainingDirty;
   const nextState: SyncState = {
     lastSyncAt: Date.now(),
     lastSyncedShas: nextSyncedShas,
     docsBaseShas,
-    dirty: false,
+    assetShas,
+    dirty: remainingDirtyDocs.length > 0,
     dirtyShards: [],
+    dirtyDocs: remainingDirtyDocs,
     lastHeadSha: branch.sha,
   };
   await storage.saveWorkspace(merged);
@@ -313,12 +352,192 @@ async function attemptSync(
   return {
     pulled,
     pushed,
-    conflicts: [],
+    conflicts: docResult.conflicts,
     durationMs: Date.now() - startedAt,
     headSha: branch.sha,
     workspace: merged,
     syncState: nextState,
   };
+}
+
+/** 文档同步上下文 */
+interface DocSyncContext {
+  client: GiteeClient;
+  branch: string;
+  message: string;
+  docsBaseShas: Record<string, string>;
+  docsTree: DocEntry[];
+  dirtyDocs: string[];
+  storage: SyncStorageAdapter;
+  pushed: string[];
+}
+
+/** 文档同步结果：冲突副本列表、失败待重试的脏文档、含冲突副本的最新目录索引 */
+interface DocSyncResult {
+  conflicts: string[];
+  remainingDirty: string[];
+  nextTree: DocEntry[];
+}
+
+/**
+ * 知识库文档同步（PRD 5.2 冲突规则）：
+ * - 仅本地改、远端未变（remoteSha === baseSha）→ PUT 推送本地版本（带旧 sha）；
+ * - 仅远端改、本地未改 → 刷新本地缓存基线（若缓存存在则覆盖）；
+ * - 两端同改（remoteSha !== baseSha 且本地有脏改）→ 保留远端主文件，本地版本另存为
+ *   `<stem>.conflict-YYYYMMDD-HHMMSS.md` 并 POST 到同目录，记录到冲突列表提示用户。
+ * 远端新增但本地无缓存的文档不做主动下载（按需阅读时再拉取）。
+ * 单篇文档推送失败不中止整轮同步，保留在 remainingDirty 中等待下次重试。
+ */
+async function syncDirtyDocs(ctx: DocSyncContext): Promise<DocSyncResult> {
+  const { client, branch, message, docsBaseShas, docsTree, storage, pushed } = ctx;
+  const conflicts: string[] = [];
+  const remainingDirty: string[] = [];
+  const dirtyList = Array.from(new Set(ctx.dirtyDocs.map((p) => normalizeDocRelPath(p))));
+  if (dirtyList.length === 0) {
+    return { conflicts, remainingDirty, nextTree: docsTree };
+  }
+
+  const cachedDocs = await storage.loadCachedDocs();
+  const cacheByPath = new Map<string, CachedDoc>();
+  for (const doc of cachedDocs) cacheByPath.set(normalizeDocRelPath(doc.relPath), doc);
+
+  // 远端同名文件集合（用于冲突副本重名顺延）
+  const existingRelPaths = Object.keys(docsBaseShas);
+  // 目录索引副本：新增冲突副本时改写为新数组，避免原地 push 后引用不变导致界面不刷新
+  let nextTree: DocEntry[] = docsTree;
+
+  /** 把冲突副本补进本次目录索引，便于同步完成后立即在知识库看到 */
+  const addDocToTree = (relPath: string, size: number) => {
+    const segments = relPath.split('/');
+    const dirSeen = new Set(nextTree.filter((d) => d.isDir).map((d) => d.relPath));
+    const appended: DocEntry[] = [];
+    for (let i = 1; i < segments.length; i += 1) {
+      const dirPath = segments.slice(0, i).join('/');
+      if (!dirSeen.has(dirPath)) {
+        dirSeen.add(dirPath);
+        appended.push({
+          relPath: dirPath,
+          name: segments[i - 1],
+          isDir: true,
+          updatedAt: 0,
+          size: 0,
+        });
+      }
+    }
+    if (!nextTree.some((d) => !d.isDir && d.relPath === relPath)) {
+      appended.push({
+        relPath,
+        name: segments[segments.length - 1],
+        isDir: false,
+        updatedAt: 0,
+        size,
+      });
+    }
+    if (appended.length > 0) {
+      nextTree = [...nextTree, ...appended].sort((a, b) => a.relPath.localeCompare(b.relPath));
+    }
+  };
+
+  for (const relPath of dirtyList) {
+    const local = cacheByPath.get(relPath);
+    // 本地无缓存正文可推：清除脏标记即可（防御性）
+    if (!local) continue;
+
+    try {
+      const remotePath = `docs/${relPath}`;
+      const remoteSha = docsBaseShas[relPath] ?? null;
+      const baseSha = local.baseSha ?? local.sha ?? null;
+
+      if (!remoteSha) {
+        // 远端不存在该文档：本地编辑成果用 POST 重新创建
+        const write = await client.putFile(remotePath, local.content, {
+          branch,
+          message,
+          sha: null,
+        });
+        if (write.sha) docsBaseShas[relPath] = write.sha;
+        await storage.saveCachedDoc({
+          ...local,
+          sha: write.sha ?? undefined,
+          baseSha: write.sha ?? undefined,
+          dirty: false,
+          updatedAt: Date.now(),
+        });
+        pushed.push(remotePath);
+        continue;
+      }
+
+      const remoteChanged = baseSha !== remoteSha;
+      if (!remoteChanged) {
+        // 远端未变：推送本地版本（带旧 sha 乐观锁）
+        const write = await client.putFile(remotePath, local.content, {
+          branch,
+          message,
+          sha: remoteSha,
+        });
+        const nextSha = write.sha ?? remoteSha;
+        docsBaseShas[relPath] = nextSha;
+        await storage.saveCachedDoc({
+          ...local,
+          sha: nextSha,
+          baseSha: nextSha,
+          dirty: false,
+          updatedAt: Date.now(),
+        });
+        pushed.push(remotePath);
+        continue;
+      }
+
+      // 两端同改：保留远端主文件，本地版本另存为冲突副本推送
+      const conflictRelPath = buildConflictCopyRelPath(relPath, new Date(), existingRelPaths);
+      existingRelPaths.push(conflictRelPath);
+      const conflictRepoPath = `docs/${conflictRelPath}`;
+      const write = await client.putFile(conflictRepoPath, local.content, {
+        branch,
+        message,
+        sha: null,
+      });
+      conflicts.push(conflictRelPath);
+      pushed.push(conflictRepoPath);
+      if (write.sha) docsBaseShas[conflictRelPath] = write.sha;
+      addDocToTree(conflictRelPath, local.content.length);
+      await storage.saveCachedDoc({
+        relPath: conflictRelPath,
+        content: local.content,
+        updatedAt: Date.now(),
+        sha: write.sha ?? undefined,
+        baseSha: write.sha ?? undefined,
+        dirty: false,
+      });
+      // 主文档缓存恢复为远端基线，丢弃本地脏改标记（本地版本已保存在冲突副本）
+      try {
+        const remoteText = await client.getBlobText(remoteSha);
+        await storage.saveCachedDoc({
+          relPath,
+          content: remoteText,
+          updatedAt: Date.now(),
+          sha: remoteSha,
+          baseSha: remoteSha,
+          dirty: false,
+        });
+      } catch {
+        // 远端正文拉取失败时仅更新基线 sha，缓存内容保持本地版本但不再标脏
+        await storage.saveCachedDoc({
+          ...local,
+          sha: remoteSha,
+          baseSha: remoteSha,
+          dirty: false,
+          updatedAt: Date.now(),
+        });
+      }
+    } catch (err) {
+      // 单篇文档同步失败：保留脏标记等待下次同步重试，并继续处理其它文档
+      void err;
+      remainingDirty.push(relPath);
+    }
+  }
+
+  return { conflicts, remainingDirty, nextTree };
 }
 
 /** 判断错误是否属于可重试的远端冲突（同步间隙 PC 端刚推了新提交） */

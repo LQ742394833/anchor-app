@@ -435,7 +435,10 @@ export function App() {
               />
             )}
             {tab === 'schedule' && (
-              <ScheduleTab onGoTasks={() => setTab('tasks')} />
+              <ScheduleTab
+                onEditTask={openEditTask}
+                onNewTaskOnDate={(ymd) => openNewTask({ due: ymd })}
+              />
             )}
             {tab === 'knowledge' && <KnowledgeTab />}
             {tab === 'notes' && (

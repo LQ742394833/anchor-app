@@ -1,0 +1,427 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Eye, List, Pencil, Save, X } from 'lucide-react';
+import { BottomSheet, SheetHeader } from '@/components/sheet';
+import { useWorkbench } from '@/store/workbench';
+import { markdownToHtml } from '@/domain/markdown';
+import {
+  countDocStats,
+  extractToc,
+  getBaseName,
+  stripMdExtension,
+  type DocTocItem,
+} from '@/domain/docs';
+import { resolveDocAssetRelPath } from '@/domain/docSync';
+
+/**
+ * 知识库 Markdown 文档阅读 / 编辑抽屉（Phase 2）：
+ * - 打开时按需读取正文（本地缓存优先，缺失或基线过期时经 Gitee 拉取并写缓存）；
+ * - 阅读态：markdownToHtml 渲染（复用 .m-md-prose 排版），图片经资产缓存映射为 blob URL，附目录与字数统计；
+ * - 编辑态：Markdown 源码编辑并保存为本地脏文档，通知自动推送；同步遇到两端同改时由引擎生成冲突副本。
+ */
+export function DocReaderDrawer(props: { relPath: string | null; onClose: () => void }) {
+  const { relPath, onClose } = props;
+  const readDocContent = useWorkbench((s) => s.readDocContent);
+  const saveDocContent = useWorkbench((s) => s.saveDocContent);
+  const loadAssetObjectUrl = useWorkbench((s) => s.loadAssetObjectUrl);
+  const syncState = useWorkbench((s) => s.syncState);
+  const showToast = useWorkbench((s) => s.showToast);
+
+  const [content, setContent] = useState('');
+  const [original, setOriginal] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [assetUrls, setAssetUrls] = useState<Record<string, string>>({});
+  const [showToc, setShowToc] = useState(false);
+  const createdUrlsRef = useRef<string[]>([]);
+
+  /** 文档里的图片引用 → 仓库相对路径后批量按需加载为 blob URL */
+  useEffect(() => {
+    if (!relPath || !content) return;
+    const targets = new Set<string>();
+    const re = /!\[[^\]]*\]\(([^)\n]+)\)/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(content)) !== null) {
+      const asset = resolveDocAssetRelPath(relPath, m[1]);
+      // asset 已由 resolveDocAssetRelPath 归一：attachments/<file> 或 docs 内相对路径（如 方案/img/local.png）
+      if (asset) {
+        targets.add(asset);
+      }
+    }
+    if (targets.size === 0) return;
+    let cancelled = false;
+    void (async () => {
+      for (const target of targets) {
+        const url = await loadAssetObjectUrl(target);
+        if (!url) continue;
+        if (cancelled) {
+          URL.revokeObjectURL(url);
+          continue;
+        }
+        createdUrlsRef.current.push(url);
+        setAssetUrls((prev) => (prev[target] ? prev : { ...prev, [target]: url }));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [relPath, content, loadAssetObjectUrl]);
+
+  // 抽屉关闭时释放所有 blob URL
+  useEffect(() => {
+    if (relPath) return;
+    for (const u of createdUrlsRef.current) URL.revokeObjectURL(u);
+    createdUrlsRef.current = [];
+    setAssetUrls({});
+  }, [relPath]);
+
+  useEffect(() => {
+    if (!relPath) return;
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    setEditing(false);
+    setShowToc(false);
+    setContent('');
+    setOriginal('');
+    setAssetUrls({});
+    void (async () => {
+      const res = await readDocContent(relPath);
+      if (cancelled) return;
+      if ('error' in res) {
+        setError(res.error);
+      } else {
+        setContent(res.content);
+        setOriginal(res.content);
+      }
+      setLoading(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [relPath, readDocContent]);
+
+  const toc: DocTocItem[] = useMemo(() => extractToc(content), [content]);
+  const stats = useMemo(() => countDocStats(content), [content]);
+  const html = useMemo(() => {
+    if (!relPath) return '';
+    return markdownToHtml(content, {
+      lang: 'zh',
+      addHeadingIds: true,
+      resolveImageSrc: (src) => {
+        const asset = resolveDocAssetRelPath(relPath, src);
+        if (asset && assetUrls[asset]) return assetUrls[asset];
+        // 未命中缓存时保留空占位，避免加载远端仓库原始路径 404
+        if (asset) return '';
+        return src;
+      },
+    });
+  }, [relPath, content, assetUrls]);
+
+  const dirty = content !== original;
+  const isDirtyOnSync = relPath ? syncState.dirtyDocs?.includes(relPath) : false;
+
+  const handleSave = useCallback(async () => {
+    if (!relPath) return;
+    setSaving(true);
+    try {
+      const ok = await saveDocContent(relPath, content);
+      if (ok) {
+        setOriginal(content);
+        setEditing(false);
+        showToast('文档已保存到本地，并加入同步队列');
+      } else {
+        showToast('保存失败：仅支持 Markdown 文档', 'err');
+      }
+    } finally {
+      setSaving(false);
+    }
+  }, [relPath, content, saveDocContent, showToast]);
+
+  const handleClose = useCallback(() => {
+    if (editing && dirty) {
+      // 放弃未保存修改前给出提示确认（简化为 toast 提示后直接关闭，保留已保存内容）
+      showToast('未保存的修改已丢弃', 'err');
+    }
+    onClose();
+  }, [editing, dirty, onClose, showToast]);
+
+  const jumpToHeading = (item: DocTocItem) => {
+    const el = document.getElementById(item.id);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setShowToc(false);
+  };
+
+  if (!relPath) return null;
+
+  return (
+    <BottomSheet open={!!relPath} onClose={handleClose} maxHeight="96%" label="知识库文档">
+      <SheetHeader
+        title={stripMdExtension(getBaseName(relPath))}
+        left={
+          <button
+            type="button"
+            onClick={handleClose}
+            className="ap-tap"
+            style={{
+              padding: '4px 8px',
+              fontSize: 'calc(14px * var(--fs))',
+              color: 'var(--text-2)',
+              border: 0,
+              background: 'transparent',
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+            }}
+          >
+            关闭
+          </button>
+        }
+        right={
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {toc.length > 0 && !editing && (
+              <button
+                type="button"
+                aria-label="切换目录"
+                onClick={() => setShowToc((v) => !v)}
+                style={{
+                  padding: '5px 8px',
+                  borderRadius: 8,
+                  border: 0,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  fontSize: 'calc(12px * var(--fs))',
+                  background: showToc ? 'var(--accent-soft)' : 'var(--bg-subtle)',
+                  color: showToc ? 'var(--accent)' : 'var(--text-2)',
+                  cursor: 'pointer',
+                }}
+              >
+                <List size={14} strokeWidth={2} />
+                目录
+              </button>
+            )}
+            {editing ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setContent(original);
+                    setEditing(false);
+                  }}
+                  style={{
+                    padding: '5px 10px',
+                    borderRadius: 8,
+                    border: 0,
+                    fontSize: 'calc(12.5px * var(--fs))',
+                    background: 'var(--bg-subtle)',
+                    color: 'var(--text-2)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <X size={14} strokeWidth={2} />
+                  取消
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleSave()}
+                  disabled={saving || !dirty}
+                  className="ap-btn-primary"
+                  style={{
+                    padding: '5px 12px',
+                    borderRadius: 8,
+                    border: 0,
+                    fontSize: 'calc(12.5px * var(--fs))',
+                    fontWeight: 600,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    cursor: saving || !dirty ? 'default' : 'pointer',
+                    opacity: saving || !dirty ? 0.55 : 1,
+                  }}
+                >
+                  <Save size={14} strokeWidth={2} />
+                  保存
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setEditing(true)}
+                disabled={loading || !!error}
+                style={{
+                  padding: '5px 10px',
+                  borderRadius: 8,
+                  border: 0,
+                  fontSize: 'calc(12.5px * var(--fs))',
+                  fontWeight: 600,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  background: 'var(--accent-soft)',
+                  color: 'var(--accent)',
+                  cursor: loading || error ? 'default' : 'pointer',
+                  opacity: loading || error ? 0.55 : 1,
+                }}
+              >
+                <Pencil size={14} strokeWidth={2} />
+                编辑
+              </button>
+            )}
+          </div>
+        }
+      />
+
+      <div
+        className="m-scroll"
+        style={{ flex: 1, overflowY: 'auto', padding: '10px 16px 24px', display: 'flex', flexDirection: 'column', gap: 10 }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            fontSize: 'calc(11.5px * var(--fs))',
+            color: 'var(--text-3)',
+            flexWrap: 'wrap',
+          }}
+        >
+          <span className="ap-din" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, minWidth: 0 }}>
+            docs/{relPath}
+          </span>
+          {!loading && !error && (
+            <span className="ap-din">
+              {stats.words} 字 · 约 {stats.readMinutes} 分钟
+            </span>
+          )}
+          {isDirtyOnSync && (
+            <span style={{ color: 'var(--status-orange)', fontWeight: 600 }}>有未推送修改</span>
+          )}
+        </div>
+
+        {loading ? (
+          <div
+            style={{
+              padding: '48px 0',
+              textAlign: 'center',
+              fontSize: 'calc(13px * var(--fs))',
+              color: 'var(--text-3)',
+            }}
+          >
+            正在读取文档正文…
+          </div>
+        ) : error ? (
+          <div
+            style={{
+              padding: '16px 14px',
+              borderRadius: 12,
+              background: 'var(--status-red-soft)',
+              color: 'var(--status-red)',
+              fontSize: 'calc(12.5px * var(--fs))',
+              lineHeight: 1.7,
+            }}
+          >
+            读取失败：{error}
+          </div>
+        ) : editing ? (
+          <textarea
+            value={content}
+            onChange={(e) => setContent(e.target.value)}
+            aria-label="Markdown 源码"
+            spellCheck={false}
+            style={{
+              width: '100%',
+              minHeight: '55vh',
+              fontSize: 'calc(14px * var(--fs))',
+              lineHeight: 1.7,
+              padding: '12px 14px',
+              borderRadius: 12,
+              resize: 'vertical',
+              background: 'var(--bg-subtle)',
+              color: 'var(--text-1)',
+              border: '1px solid var(--hairline-soft)',
+              outline: 'none',
+              fontFamily: 'var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace)',
+            }}
+          />
+        ) : (
+          <>
+            {showToc && toc.length > 0 && (
+              <div
+                className="ap-card"
+                style={{
+                  padding: '10px 12px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 4,
+                  background: 'var(--bg-subtle)',
+                  boxShadow: 'none',
+                }}
+              >
+                <div style={{ fontSize: 'calc(11.5px * var(--fs))', fontWeight: 600, color: 'var(--text-3)', marginBottom: 2 }}>
+                  目录
+                </div>
+                {toc.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => jumpToHeading(item)}
+                    style={{
+                      border: 0,
+                      background: 'transparent',
+                      textAlign: 'left',
+                      padding: '3px 0',
+                      paddingLeft: (item.level - 1) * 12,
+                      fontSize: 'calc(12.5px * var(--fs))',
+                      color: 'var(--text-2)',
+                      cursor: 'pointer',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {item.text}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {content.trim() ? (
+              <div className="m-md-prose" dangerouslySetInnerHTML={{ __html: html }} />
+            ) : (
+              <div
+                style={{
+                  padding: '40px 0',
+                  textAlign: 'center',
+                  fontSize: 'calc(13px * var(--fs))',
+                  color: 'var(--text-3)',
+                }}
+              >
+                文档内容为空，点击右上角「编辑」开始撰写
+              </div>
+            )}
+
+            <div
+              style={{
+                marginTop: 8,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                fontSize: 'calc(11.5px * var(--fs))',
+                color: 'var(--text-3)',
+              }}
+            >
+              <Eye size={13} strokeWidth={2} />
+              预览模式 · 正文已缓存到本机，离线可读
+            </div>
+          </>
+        )}
+      </div>
+    </BottomSheet>
+  );
+}

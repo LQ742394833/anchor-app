@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Calendar, Clock, Trash2 } from 'lucide-react';
-import type { Priority, Task, TaskStatus } from '@/domain/types';
+import type { Attachment, Priority, Task, TaskStatus } from '@/domain/types';
 import { getProjectColorMeta } from '@/domain/projectColor';
 import { getTaskEditorContent } from '@/domain/taskContent';
 import { shiftDate, todayStr } from '@/domain/date';
 import { StatusRoute } from '@/components/StatusRoute';
 import { BottomSheet, SheetHeader } from '@/components/sheet';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { AttachmentPicker } from '@/components/AttachmentPicker';
 import { useActiveProjects, useWorkbench } from '@/store/workbench';
 import type { TaskDraft } from '@/app-types';
 
@@ -55,6 +56,7 @@ export function TaskEditorDrawer(props: {
     startDate: '',
     startTime: '',
     endTime: '',
+    attachments: [],
   });
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -71,6 +73,7 @@ export function TaskEditorDrawer(props: {
         startDate: task.startDate || '',
         startTime: task.startTime || '',
         endTime: task.endTime || '',
+        attachments: task.attachments ?? [],
       });
     } else {
       setDraft({
@@ -82,6 +85,7 @@ export function TaskEditorDrawer(props: {
         startDate: '',
         startTime: '',
         endTime: '',
+        attachments: [],
       });
     }
     setConfirmDelete(false);
@@ -400,6 +404,17 @@ export function TaskEditorDrawer(props: {
                 style={{ fontSize: 'calc(12.5px * var(--fs))'}}
               />
             </div>
+          </div>
+
+          {/* 图片附件（Phase 2：压缩后上传到仓库 attachments/） */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <span style={{ fontSize: 'calc(12px * var(--fs))', fontWeight: 500, color: 'var(--text-3)' }}>
+              图片附件
+            </span>
+            <AttachmentPicker
+              attachments={(draft.attachments ?? []) as Attachment[]}
+              onChange={(next) => patch({ attachments: next })}
+            />
           </div>
 
           {/* 仅编辑态提供软删除 */}

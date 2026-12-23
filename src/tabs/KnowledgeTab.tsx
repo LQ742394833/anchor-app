@@ -16,16 +16,18 @@ import { formatClock, todayStr } from '@/domain/date';
 import {
   buildDocTree,
   countFolderDocsMap,
+  isPdfDocPath,
   stripDocExtension,
   type DocTreeNode,
 } from '@/domain/docs';
+import { isMarkdownDocPath } from '@/domain/docSync';
+import { DocReaderDrawer } from '@/components/DocReaderDrawer';
 
 /**
- * 知识库页（Phase 1：目录树索引浏览）：
- * 按 PRD 规划，知识库 Markdown 按需拉取/阅读/编辑与冲突副本属于 Phase 2。
- * Phase 1 会随同步把远端 `docs/**` 的目录索引写入本地（`docsTree`），这里按文件夹层级展示目录树，
- * 支持逐级展开/收起、一键全部展开/收起与按文件名/路径筛选；点击文档先提示正文在 Phase 2 接入，
- * 不做假跳转、不伪造文档正文。
+ * 知识库页（Phase 2：目录树 + 按需阅读/编辑）：
+ * 随同步把远端 `docs/**` 的目录索引写入本地（`docsTree`），按文件夹层级展示目录树，
+ * 支持逐级展开/收起、一键全部展开/收起与按文件名/路径筛选；
+ * 点击 Markdown 文档打开阅读/编辑抽屉（正文按需拉取并缓存，冲突由同步引擎生成副本）。
  */
 export function KnowledgeTab() {
   const docsTree = useWorkbench((s) => s.docsTree);
@@ -33,6 +35,8 @@ export function KnowledgeTab() {
   const syncConfig = useWorkbench((s) => s.syncConfig);
   const showToast = useWorkbench((s) => s.showToast);
   const [query, setQuery] = useState('');
+  /** 当前打开的文档 relPath（null 表示未打开阅读抽屉） */
+  const [readingRelPath, setReadingRelPath] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Record<string, boolean>>(() => {
     try {
       const raw = window.localStorage.getItem('anchor_kb_expanded_v1');
@@ -109,6 +113,20 @@ export function KnowledgeTab() {
   const searching = query.trim().length > 0;
   // 只要本地已有目录索引就展示目录树（未配置同步时也允许浏览已同步的索引）
   const renderEmpty = files.length === 0;
+
+  /** 打开文档：Markdown 进入阅读/编辑抽屉；PDF 留待 Phase 3 */
+  const openDoc = useCallback(
+    (relPath: string) => {
+      if (isMarkdownDocPath(relPath)) {
+        setReadingRelPath(relPath);
+        return;
+      }
+      if (isPdfDocPath(relPath)) {
+        showToast('PDF 预览将在 Phase 3 接入');
+      }
+    },
+    [showToast],
+  );
 
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
@@ -253,7 +271,7 @@ export function KnowledgeTab() {
                   <button
                     key={d.relPath}
                     type="button"
-                    onClick={() => showToast('文档正文阅读与编辑将在 Phase 2 接入')}
+                    onClick={() => openDoc(d.relPath)}
                     className="ap-card"
                     style={{
                       padding: '12px 14px',
@@ -303,7 +321,7 @@ export function KnowledgeTab() {
                           color: 'var(--text-3)',
                         }}
                       >
-                        {d.relPath} · 正文按需拉取（Phase 2）
+                        {d.relPath} · 正文按需拉取
                       </div>
                     </div>
                   </button>
@@ -404,7 +422,7 @@ export function KnowledgeTab() {
                 <button
                   key={e.relPath}
                   type="button"
-                  onClick={() => showToast('文档正文阅读与编辑将在 Phase 2 接入')}
+                  onClick={() => openDoc(e.relPath)}
                   style={{
                     width: '100%',
                     display: 'flex',
@@ -458,6 +476,9 @@ export function KnowledgeTab() {
           </div>
         )}
       </div>
+
+      {/* 文档阅读 / 编辑抽屉 */}
+      <DocReaderDrawer relPath={readingRelPath} onClose={() => setReadingRelPath(null)} />
     </div>
   );
 }

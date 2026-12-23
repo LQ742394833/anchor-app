@@ -1,8 +1,13 @@
 import type { ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 
 /**
  * 通用底部抽屉容器：负责遮罩、点击遮罩关闭、iOS 安全区与液态玻璃面板。
- * 任务抽屉 / 随手记抽屉 / 同步设置 / 全局搜索 共用。
+ * 任务抽屉 / 随手记抽屉 / 同步设置 / 全局搜索 / 文档阅读共用。
+ *
+ * 采用 Portal 直接挂到 document.body：App 根节点下的 `main` 因 `.ap-contour-bg > *`
+ * 规则带有 `position: relative; z-index: 1`，形成独立层叠上下文，会使就地渲染的抽屉
+ * 被 fixed 底栏（z-index: 30）遮挡；挂到 body 后抽屉稳定处于最顶层。
  */
 export function BottomSheet(props: {
   open: boolean;
@@ -17,12 +22,12 @@ export function BottomSheet(props: {
 }) {
   const { open, onClose, maxHeight = '92%', compact = false, label, children } = props;
   if (!open) return null;
-  return (
+  return createPortal(
     <div
       className="ap-fade-in"
       onClick={onClose}
       style={{
-        position: 'absolute',
+        position: 'fixed',
         inset: 0,
         zIndex: 50,
         display: 'flex',
@@ -52,7 +57,8 @@ export function BottomSheet(props: {
       >
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

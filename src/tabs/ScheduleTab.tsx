@@ -1,141 +1,663 @@
-import { CalendarDays, ChevronRight, Clock3, ListTodo } from 'lucide-react';
-import { useActiveTasks } from '@/store/workbench';
-import { todayStr } from '@/domain/date';
-import { isTaskDone } from '@/store/workbench';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CalendarPlus,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Clock,
+  Plus,
+} from 'lucide-react';
+import type { Task } from '@/domain/types';
+import {
+  buildMonthGrid,
+  buildWeekDates,
+  formatTimeRange,
+  getTaskDateRange,
+  parseTimeToMinutes,
+} from '@/domain/schedule';
+import { getLunarDate } from '@/domain/lunar';
+import { getProjectColorMeta } from '@/domain/projectColor';
+import { parseLocalDate, shiftDate, weekdayLabel } from '@/domain/date';
+import { getTaskDisplayTitle } from '@/domain/taskContent';
+import { isTaskDone, useActiveProjects, useActiveTasks, useWorkbench } from '@/store/workbench';
+
+const WEEKDAYS_ZH = ['日', '一', '二', '三', '四', '五', '六'];
 
 /**
- * 日程页（Phase 1 占位）：
- * 按 PRD 规划，月历（公历 + 农历 + 任务标记点）与跨天任务排期属于 Phase 2。
- * Phase 1 先展示当前已排期任务的统计与功能预告，避免底栏出现空 Tab。
+ * 日程页（Phase 2）：
+ * - 月 / 周切换（周日为一周起点）、农历短标、任务圆点（按当前可见网格求交集，支持跨天长任务）；
+ * - 选中日任务列表：时间范围 / 全天 / 跨天区间 / 项目色条 / 完成勾选；
+ * - 未排期任务折叠池：可「排入此日」；右上「+ 排入新任务」带入选中日期新建。
  */
-export function ScheduleTab(props: { onGoTasks: () => void }) {
-  const { onGoTasks } = props;
+export function ScheduleTab(props: {
+  onEditTask: (task: Task) => void;
+  onNewTaskOnDate: (ymd: string) => void;
+}) {
+  const { onEditTask, onNewTaskOnDate } = props;
   const tasks = useActiveTasks();
-  const today = todayStr();
-  const scheduled = tasks.filter((t) => !isTaskDone(t) && (t.due || t.startDate));
-  const todayCount = scheduled.filter((t) => t.due === today || t.startDate === today).length;
-  const overdueCount = scheduled.filter((t) => t.due && t.due < today).length;
+  const projects = useActiveProjects();
+  const toggleDone = useWorkbench((s) => s.toggleDone);
+  const assignTaskDueDate = useWorkbench((s) => s.assignTaskDueDate);
+  const showToast = useWorkbench((s) => s.showToast);
 
-  const items = [
-    {
-      icon: <CalendarDays size={18} strokeWidth={1.8} />,
-      title: '月历视图',
-      desc: '公历 + 农历并排、任务标记点、点击日期查看当日与跨天任务',
-    },
-    {
-      icon: <Clock3 size={18} strokeWidth={1.8} />,
-      title: '时间段排期',
-      desc: '按开始/结束时间在周视图内定位任务，支持多日任务横向跨格',
-    },
-    {
-      icon: <ListTodo size={18} strokeWidth={1.8} />,
-      title: '快捷排期',
-      desc: '在任意日期上直接新建待办，自动带入该日期作为截止日',
-    },
-  ];
+  const today = useMemo(() => {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }, []);
+
+  const [selectedYmd, setSelectedYmd] = useState(today);
+  const [compactWeek, setCompactWeek] = useState(false);
+  const [showUnscheduled, setShowUnscheduled] = useState(false);
+  const [sonarSeqMap, setSonarSeqMap] = useState<Record<string, number>>({});
+  const sonarTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+
+  useEffect(() => {
+    const timers = sonarTimersRef.current;
+    return () => {
+      for (const timer of Object.values(timers)) clearTimeout(timer);
+    };
+  }, []);
+
+  const selectedDate = parseLocalDate(selectedYmd);
+  const viewYear = selectedDate.getFullYear();
+  const viewMonth = selectedDate.getMonth();
+
+  const projectMap = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
+  const monthWeeks = useMemo(() => buildMonthGrid(viewYear, viewMonth, 0), [viewYear, viewMonth]);
+  const weekDates = useMemo(() => buildWeekDates(selectedYmd, 0), [selectedYmd]);
+
+  /** 当前可见网格内的任务圆点（按区间求交集，跨天长任务不会被截断） */
+  const dateTaskDots = useMemo(() => {
+    const map = new Map<string, number>();
+    const visibleDates = compactWeek ? weekDates : monthWeeks.flat();
+    if (visibleDates.length === 0) return map;
+    const gridStart = visibleDates[0];
+    const gridEnd = visibleDates[visibleDates.length - 1];
+    for (const t of tasks) {
+      if (isTaskDone(t)) continue;
+      const range = getTaskDateRange(t);
+      if (!range || range.end < gridStart || range.start > gridEnd) continue;
+      let cur = range.start > gridStart ? range.start : gridStart;
+      const limitEnd = range.end < gridEnd ? range.end : gridEnd;
+      while (cur <= limitEnd) {
+        map.set(cur, (map.get(cur) || 0) + 1);
+        cur = shiftDate(cur, 1);
+      }
+    }
+    return map;
+  }, [tasks, compactWeek, weekDates, monthWeeks]);
+
+  const dayTasks = useMemo(
+    () =>
+      tasks
+        .filter((t) => {
+          const range = getTaskDateRange(t);
+          return !!range && range.start <= selectedYmd && range.end >= selectedYmd;
+        })
+        .sort((a, b) => {
+          const aDone = isTaskDone(a) ? 1 : 0;
+          const bDone = isTaskDone(b) ? 1 : 0;
+          if (aDone !== bDone) return aDone - bDone;
+          const am = parseTimeToMinutes(a.startTime);
+          const bm = parseTimeToMinutes(b.startTime);
+          if (am !== null && bm !== null && am !== bm) return am - bm;
+          if (am !== null && bm === null) return -1;
+          if (am === null && bm !== null) return 1;
+          return a.prio - b.prio;
+        }),
+    [tasks, selectedYmd],
+  );
+
+  const unscheduledTasks = useMemo(
+    () =>
+      tasks
+        .filter((t) => !isTaskDone(t) && !getTaskDateRange(t))
+        .sort((a, b) => a.prio - b.prio || (b.updatedAt || 0) - (a.updatedAt || 0)),
+    [tasks],
+  );
+
+  const shiftPeriod = (dir: -1 | 1) => {
+    if (compactWeek) {
+      setSelectedYmd(shiftDate(selectedYmd, dir * 7));
+    } else {
+      const d = new Date(viewYear, viewMonth + dir, 1);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      setSelectedYmd(`${y}-${m}-01`);
+    }
+  };
+
+  const handleToggle = (t: Task) => {
+    const nextDone = !isTaskDone(t);
+    if (nextDone) {
+      setSonarSeqMap((prev) => ({ ...prev, [t.id]: (prev[t.id] || 0) + 1 }));
+      if (sonarTimersRef.current[t.id]) clearTimeout(sonarTimersRef.current[t.id]);
+      sonarTimersRef.current[t.id] = setTimeout(() => {
+        setSonarSeqMap((prev) => {
+          const next = { ...prev };
+          delete next[t.id];
+          return next;
+        });
+        delete sonarTimersRef.current[t.id];
+      }, 950);
+    }
+    toggleDone(t.id);
+  };
+
+  const handleAssignDate = (t: Task) => {
+    assignTaskDueDate(t.id, selectedYmd);
+    showToast(`已排入 ${selectedYmd}`);
+  };
+
+  const lunarInfo = getLunarDate(selectedYmd);
+  const rows = useMemo(() => (compactWeek ? [weekDates] : monthWeeks), [compactWeek, weekDates, monthWeeks]);
+  const gridCells = useMemo(
+    () =>
+      rows.map((week) =>
+        week.map((ymd) => {
+          const d = parseLocalDate(ymd);
+          const lunar = getLunarDate(ymd);
+          return {
+            ymd,
+            dayNum: d.getDate(),
+            inMonth: d.getMonth() === viewMonth,
+            lunarShort: lunar ? lunar.shortLabel : null,
+          };
+        }),
+      ),
+    [rows, viewMonth],
+  );
+  const monthTitle = `${viewYear}年${viewMonth + 1}月`;
 
   return (
-    <div className="m-scroll" style={{ height: '100%', overflowY: 'auto', padding: '14px 16px 112px' }}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        {/* 排期概览 */}
-        <div
-          className="ap-card"
-          style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span style={{ fontSize: 'calc(13px * var(--fs))', fontWeight: 600, color: 'var(--text-1)' }}>当前排期概览</span>
+    <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+      {/* 日历头部 */}
+      <div
+        className="m-glass-bar"
+        style={{
+          padding: '10px 16px',
+          flexShrink: 0,
+          borderBottom: '1px solid var(--hairline-soft)',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
             <button
               type="button"
-              onClick={onGoTasks}
+              onClick={() => shiftPeriod(-1)}
+              aria-label="上一周期"
               style={{
+                padding: 6,
+                borderRadius: 8,
                 border: 0,
                 background: 'transparent',
-                padding: 0,
+                color: 'var(--text-2)',
+                display: 'flex',
+                cursor: 'pointer',
+              }}
+            >
+              <ChevronLeft size={16} strokeWidth={2} />
+            </button>
+            <span
+              className="ap-din"
+              style={{ fontSize: 'calc(14.5px * var(--fs))', fontWeight: 600, color: 'var(--text-1)', padding: '0 4px' }}
+            >
+              {monthTitle}
+            </span>
+            <button
+              type="button"
+              onClick={() => shiftPeriod(1)}
+              aria-label="下一周期"
+              style={{
+                padding: 6,
+                borderRadius: 8,
+                border: 0,
+                background: 'transparent',
+                color: 'var(--text-2)',
+                display: 'flex',
+                cursor: 'pointer',
+              }}
+            >
+              <ChevronRight size={16} strokeWidth={2} />
+            </button>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {selectedYmd !== today && (
+              <button
+                type="button"
+                onClick={() => setSelectedYmd(today)}
+                style={{
+                  padding: '4px 10px',
+                  borderRadius: 8,
+                  border: 0,
+                  fontSize: 'calc(12px * var(--fs))',
+                  fontWeight: 600,
+                  background: 'var(--accent-soft)',
+                  color: 'var(--accent)',
+                  cursor: 'pointer',
+                }}
+              >
+                今天
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setCompactWeek((v) => !v)}
+              style={{
+                padding: '4px 8px',
+                borderRadius: 8,
+                border: 0,
                 fontSize: 'calc(12px * var(--fs))',
-                fontWeight: 500,
-                color: 'var(--accent)',
+                background: 'var(--bg-subtle)',
+                color: 'var(--text-2)',
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: 2,
                 cursor: 'pointer',
               }}
             >
-              去待办查看
-              <ChevronRight size={14} strokeWidth={2} />
+              {compactWeek ? '展开月历' : '收起周历'}
+              {compactWeek ? <ChevronDown size={14} strokeWidth={2} /> : <ChevronUp size={14} strokeWidth={2} />}
             </button>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
-            {[
-              { label: '已排期未完成', value: scheduled.length, color: 'var(--text-1)' },
-              { label: '今天到期', value: todayCount, color: 'var(--accent)' },
-              { label: '已逾期', value: overdueCount, color: overdueCount > 0 ? 'var(--status-red)' : 'var(--text-3)' },
-            ].map((s) => (
-              <div
-                key={s.label}
-                style={{
-                  padding: '10px 10px',
-                  borderRadius: 10,
-                  background: 'var(--bg-subtle)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 4,
-                }}
-              >
-                <span className="ap-din" style={{ fontSize: 'calc(22px * var(--fs))', fontWeight: 700, lineHeight: 1, color: s.color }}>
-                  {s.value}
-                </span>
-                <span style={{ fontSize: 'calc(11px * var(--fs))', color: 'var(--text-3)' }}>{s.label}</span>
-              </div>
-            ))}
           </div>
         </div>
 
-        {/* 功能预告 */}
-        <div
-          className="ap-card"
-          style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span style={{ fontSize: 'calc(13px * var(--fs))', fontWeight: 600, color: 'var(--text-1)' }}>日程视图</span>
-            <span
-              style={{
-                fontSize: 'calc(10.5px * var(--fs))',
-                fontWeight: 600,
-                padding: '1px 7px',
-                borderRadius: 999,
-                background: 'var(--accent-soft)',
-                color: 'var(--accent)',
-              }}
-            >
-              Phase 2
-            </span>
-          </div>
-          {items.map((it) => (
-            <div key={it.title} style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
-              <span
-                style={{
-                  width: 34,
-                  height: 34,
-                  borderRadius: 10,
-                  display: 'grid',
-                  placeItems: 'center',
-                  flexShrink: 0,
-                  background: 'var(--accent-soft)',
-                  color: 'var(--accent)',
-                }}
-              >
-                {it.icon}
-              </span>
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 'calc(13.5px * var(--fs))', fontWeight: 600, color: 'var(--text-1)' }}>{it.title}</div>
-                <div style={{ fontSize: 'calc(12px * var(--fs))', lineHeight: 1.6, color: 'var(--text-3)' }}>{it.desc}</div>
-              </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', textAlign: 'center', marginBottom: 4 }}>
+          {WEEKDAYS_ZH.map((w) => (
+            <div key={w} style={{ fontSize: 'calc(11px * var(--fs))', fontWeight: 500, color: 'var(--text-3)' }}>
+              {w}
             </div>
           ))}
-          <div style={{ fontSize: 'calc(11.5px * var(--fs))', lineHeight: 1.6, color: 'var(--text-3)' }}>
-            当前版本已支持在待办编辑抽屉中设置截止日期、起始日期与时间段；完整的月历与农历视图将在下一阶段接入。
-          </div>
         </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {gridCells.map((week, rIdx) => (
+            <div key={rIdx} style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 2 }}>
+              {week.map((cell) => {
+                const { ymd, dayNum, inMonth, lunarShort } = cell;
+                const isSelected = ymd === selectedYmd;
+                const isToday = ymd === today;
+                const count = dateTaskDots.get(ymd) || 0;
+
+                const cellBg = isSelected ? 'var(--sel)' : 'transparent';
+                const cellBorder = isSelected ? '1px solid var(--accent)' : '1px solid transparent';
+                const dayBadgeBg = isToday ? 'var(--accent)' : 'transparent';
+                const dayBadgeColor = isToday
+                  ? 'var(--accent-ink)'
+                  : isSelected
+                    ? 'var(--accent)'
+                    : inMonth
+                      ? 'var(--text-1)'
+                      : 'var(--text-4)';
+                const dotBg = count > 0 ? 'var(--accent)' : 'transparent';
+
+                return (
+                  <button
+                    key={ymd}
+                    type="button"
+                    onClick={() => setSelectedYmd(ymd)}
+                    style={{
+                      padding: '4px 0',
+                      borderRadius: 10,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      position: 'relative',
+                      background: cellBg,
+                      border: cellBorder,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <span
+                      className="ap-din"
+                      style={{
+                        width: 24,
+                        height: 24,
+                        borderRadius: '50%',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: 'calc(13px * var(--fs))',
+                        fontWeight: 600,
+                        lineHeight: 1,
+                        background: dayBadgeBg,
+                        color: dayBadgeColor,
+                      }}
+                    >
+                      {dayNum}
+                    </span>
+                    {lunarShort && (
+                      <span
+                        style={{
+                          fontSize: 'calc(9.5px * var(--fs))',
+                          lineHeight: 1.2,
+                          marginTop: 1,
+                          maxWidth: '100%',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                          color: isToday || isSelected ? 'var(--accent)' : 'var(--text-3)',
+                          opacity: inMonth ? 0.8 : 0.45,
+                        }}
+                      >
+                        {lunarShort}
+                      </span>
+                    )}
+                    <span
+                      style={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: '50%',
+                        marginTop: 1,
+                        background: dotBg,
+                      }}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* 选中日日程列表 */}
+      <div
+        className="m-scroll"
+        style={{ flex: 1, overflowY: 'auto', padding: '12px 16px 112px', display: 'flex', flexDirection: 'column', gap: 12 }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <div>
+            <div className="ap-din" style={{ fontSize: 'calc(14.5px * var(--fs))', fontWeight: 600, color: 'var(--text-1)' }}>
+              {selectedYmd} · {weekdayLabel(selectedYmd, 'zh')}
+            </div>
+            {lunarInfo && (
+              <div style={{ fontSize: 'calc(11.5px * var(--fs))', color: 'var(--text-3)' }}>
+                {lunarInfo.fullLabel}
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => onNewTaskOnDate(selectedYmd)}
+            className="ap-btn-primary ap-tap"
+            style={{
+              padding: '6px 12px',
+              borderRadius: 10,
+              fontSize: 'calc(12.5px * var(--fs))',
+              fontWeight: 600,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              cursor: 'pointer',
+            }}
+          >
+            <Plus size={14} strokeWidth={2.2} />
+            排入新任务
+          </button>
+        </div>
+
+        {dayTasks.length === 0 ? (
+          <div
+            style={{
+              padding: '40px 0',
+              borderRadius: 14,
+              textAlign: 'center',
+              fontSize: 'calc(13px * var(--fs))',
+              background: 'var(--bg-card)',
+              border: '1px dashed var(--hairline)',
+              color: 'var(--text-3)',
+            }}
+          >
+            这一天暂无排期任务
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {dayTasks.map((t) => {
+              const done = isTaskDone(t);
+              const sonarSeq = sonarSeqMap[t.id] || 0;
+              const proj = t.projectId ? projectMap.get(t.projectId) : undefined;
+              const meta = proj ? getProjectColorMeta(proj) : null;
+              const timeStr = formatTimeRange(t.startTime, t.endTime);
+              const range = getTaskDateRange(t);
+              const isSpan = !!range && range.start < range.end;
+              const stripeColor = meta ? meta.dot : 'var(--accent)';
+              const cardBg = meta ? `color-mix(in srgb, ${meta.dot} 8%, var(--surface))` : 'var(--surface)';
+
+              return (
+                <div
+                  key={t.id}
+                  onClick={() => onEditTask(t)}
+                  style={{
+                    position: 'relative',
+                    borderRadius: 12,
+                    padding: '10px 12px 10px 14px',
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: 10,
+                    overflow: 'hidden',
+                    background: cardBg,
+                    border: '0.5px solid var(--line)',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <span
+                    aria-hidden="true"
+                    style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 3, background: stripeColor }}
+                  />
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleToggle(t);
+                    }}
+                    aria-label="切换任务完成状态"
+                    style={{
+                      width: 40,
+                      height: 40,
+                      marginLeft: -8,
+                      marginTop: -4,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                      border: 0,
+                      background: 'transparent',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <span
+                      style={{
+                        position: 'relative',
+                        width: 20,
+                        height: 20,
+                        borderRadius: '50%',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        background: done ? 'var(--status-green)' : 'transparent',
+                        border: done ? '1.6px solid var(--status-green)' : '1.6px solid var(--text-3)',
+                        color: '#ffffff',
+                      }}
+                    >
+                      {sonarSeq > 0 && (
+                        <span key={sonarSeq} aria-hidden="true" style={{ pointerEvents: 'none' }}>
+                          <span className="ap-sonar-ring" />
+                          <span className="ap-sonar-ring ap-sonar-ring-2" />
+                          <span className="ap-sonar-ring ap-sonar-ring-3" />
+                        </span>
+                      )}
+                      {done && <Check size={12} strokeWidth={2.8} />}
+                    </span>
+                  </button>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div
+                      style={{
+                        fontSize: 'calc(14px * var(--fs))',
+                        fontWeight: 500,
+                        color: 'var(--text-1)',
+                        textDecoration: done ? 'line-through' : undefined,
+                        opacity: done ? 0.55 : 1,
+                      }}
+                    >
+                      {getTaskDisplayTitle(t, 'zh')}
+                    </div>
+                    <div
+                      style={{
+                        marginTop: 4,
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        gap: 6,
+                        fontSize: 'calc(11px * var(--fs))',
+                      }}
+                    >
+                      {timeStr ? (
+                        <span
+                          className="ap-din"
+                          style={{
+                            padding: '2px 6px',
+                            borderRadius: 6,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
+                            fontWeight: 500,
+                            background: 'var(--accent-soft)',
+                            color: 'var(--accent)',
+                          }}
+                        >
+                          <Clock size={12} strokeWidth={2} />
+                          {timeStr}
+                        </span>
+                      ) : (
+                        <span
+                          style={{
+                            padding: '2px 6px',
+                            borderRadius: 6,
+                            background: 'var(--bg-subtle)',
+                            color: 'var(--text-3)',
+                          }}
+                        >
+                          全天
+                        </span>
+                      )}
+                      {isSpan && range && (
+                        <span
+                          className="ap-din"
+                          style={{
+                            padding: '2px 6px',
+                            borderRadius: 6,
+                            background: 'var(--bg-subtle)',
+                            color: 'var(--text-2)',
+                          }}
+                        >
+                          {range.start.slice(5)} → {range.end.slice(5)}
+                        </span>
+                      )}
+                      {proj && meta && (
+                        <span
+                          style={{
+                            padding: '2px 6px',
+                            borderRadius: 6,
+                            fontWeight: 500,
+                            background: meta.soft,
+                            color: meta.dot,
+                          }}
+                        >
+                          {proj.name}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* 未排期任务池 */}
+        {unscheduledTasks.length > 0 && (
+          <div className="ap-card" style={{ overflow: 'hidden' }}>
+            <button
+              type="button"
+              onClick={() => setShowUnscheduled((v) => !v)}
+              style={{
+                width: '100%',
+                padding: '10px 14px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                fontSize: 'calc(13px * var(--fs))',
+                fontWeight: 600,
+                color: 'var(--text-2)',
+                border: 0,
+                background: 'transparent',
+                cursor: 'pointer',
+              }}
+            >
+              <span>未排期待办（{unscheduledTasks.length}）</span>
+              {showUnscheduled ? <ChevronUp size={16} strokeWidth={2} /> : <ChevronDown size={16} strokeWidth={2} />}
+            </button>
+            {showUnscheduled && (
+              <div style={{ padding: '0 12px 12px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {unscheduledTasks.map((t) => (
+                  <div
+                    key={t.id}
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: 10,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      background: 'var(--bg-subtle)',
+                    }}
+                  >
+                    <span
+                      onClick={() => onEditTask(t)}
+                      style={{
+                        fontSize: 'calc(13px * var(--fs))',
+                        flex: 1,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                        color: 'var(--text-1)',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {getTaskDisplayTitle(t, 'zh')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleAssignDate(t)}
+                      style={{
+                        padding: '4px 10px',
+                        borderRadius: 8,
+                        border: 0,
+                        fontSize: 'calc(11.5px * var(--fs))',
+                        fontWeight: 600,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        flexShrink: 0,
+                        background: 'var(--accent-soft)',
+                        color: 'var(--accent)',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <CalendarPlus size={13} strokeWidth={2} />
+                      排入此日
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
