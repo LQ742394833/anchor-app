@@ -95,7 +95,7 @@ export function encodeMdLinkSegment(seg: string): string {
 
 /**
  * 将单篇文档所在目录与相对链接合并解析为 `<docs>/` 内的规范相对路径。
- * 仅接受相对路径的 `.md` / `.pdf` 目标；外链、纯锚点、越界 `..` 返回 null。
+ * 仅接受相对路径的 `.md` / `.pdf` / `.html` / `.htm` 目标；外链、纯锚点、越界 `..` 返回 null。
  */
 export function resolveRelativeMdTarget(fromDocRel: string, rawPath: string): string | null {
   const decoded = percentDecodeUtf8(rawPath.trim()).replace(/\\/g, '/');
@@ -104,7 +104,15 @@ export function resolveRelativeMdTarget(fromDocRel: string, rawPath: string): st
     return null;
   }
   const lower = trimmed.toLowerCase();
-  if (!lower.endsWith('.md') && !lower.endsWith('.pdf')) return null;
+  if (
+    !lower.endsWith('.md') &&
+    !lower.endsWith('.markdown') &&
+    !lower.endsWith('.pdf') &&
+    !lower.endsWith('.html') &&
+    !lower.endsWith('.htm')
+  ) {
+    return null;
+  }
   const slashIdx = fromDocRel.lastIndexOf('/');
   const parentDir = slashIdx === -1 ? '' : fromDocRel.slice(0, slashIdx);
   const stack = parentDir ? parentDir.split('/').filter(Boolean) : [];

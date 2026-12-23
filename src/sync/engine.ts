@@ -1,7 +1,7 @@
 import { SyncError, type ShardKey, type SyncConfig, type SyncOutcome } from '@/app-types';
 import { normalizeDocRelPath, type DocEntry } from '@/domain/docs';
 import { extractRelativeMdLinkTargets } from '@/domain/docMove';
-import { buildConflictCopyRelPath, isMarkdownDocPath } from '@/domain/docSync';
+import { buildConflictCopyRelPath, isManageableDocPath, isMarkdownDocPath } from '@/domain/docSync';
 import { createEmptyWorkspace, mergeWorkspaces } from '@/domain/merge';
 import { todayStr } from '@/domain/date';
 import type { Meta, Note, Project, Task, WorkspaceData } from '@/domain/types';
@@ -158,13 +158,11 @@ export function formatCommitMessage(now: Date = new Date()): string {
   return `sync(anchor-mobile): ${y}-${m}-${d} ${hh}:${mm}`;
 }
 
-/** 判断 docs 下相对路径是否属于知识库受管文档（仅 Markdown 与 PDF） */
-function isManageableDocPath(relPath: string): boolean {
-  if (!relPath || relPath === 'meta.json') return false;
-  return isMarkdownDocPath(relPath) || /\.pdf$/i.test(relPath);
-}
-
-/** 由远端文件树生成知识库目录索引（docs/** 下的 blob 与合成目录节点） */
+/**
+ * 由远端文件树生成知识库目录索引（docs/** 下的 blob 与合成目录节点）。
+ * 非受管文件（如空目录占位文件 `.keep`、docs 内图片资源）不作为文档节点展示，
+ * 但仍会补齐其父级目录节点，保证移动端可展示/管理空目录与资源目录。
+ */
 export function buildDocsIndexFromTree(entries: RemoteTreeEntry[]): DocEntry[] {
   const docs: DocEntry[] = [];
   const dirSeen = new Set<string>();
@@ -173,9 +171,8 @@ export function buildDocsIndexFromTree(entries: RemoteTreeEntry[]): DocEntry[] {
     if (entry.type !== 'blob') continue;
     if (!entry.path.startsWith('docs/')) continue;
     const relPath = entry.path.slice('docs/'.length);
-    if (!isManageableDocPath(relPath)) continue;
 
-    // 补齐父级目录节点，保证 buildDocTree 能挂对树
+    // 补齐父级目录节点，保证 buildDocTree 能挂对树（含仅含占位文件的空目录）
     const segments = relPath.split('/');
     for (let i = 1; i < segments.length; i += 1) {
       const dirPath = segments.slice(0, i).join('/');
@@ -191,6 +188,8 @@ export function buildDocsIndexFromTree(entries: RemoteTreeEntry[]): DocEntry[] {
       }
     }
 
+    // 受管文档（Markdown / PDF / HTML）才作为文件节点进入目录索引
+    if (!isManageableDocPath(relPath)) continue;
     docs.push({
       relPath,
       name: segments[segments.length - 1],

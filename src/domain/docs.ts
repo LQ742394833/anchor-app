@@ -145,14 +145,30 @@ export function isPdfDocPath(relPath: string | null | undefined): boolean {
   return Boolean(relPath && /\.pdf$/i.test(relPath));
 }
 
+/** 判断知识库相对路径是否为 HTML 文档（仅预览，不支持编辑） */
+export function isHtmlDocPath(relPath: string | null | undefined): boolean {
+  return Boolean(relPath && /\.html?$/i.test(relPath));
+}
+
+/** 判断知识库相对路径是否为 Markdown 文档（唯一支持编辑的类型） */
+export function isMarkdownDocFile(relPath: string | null | undefined): boolean {
+  return Boolean(relPath && /\.(?:md|markdown)$/i.test(relPath));
+}
+
+/** 判断知识库相对路径是否属于受管文档（Markdown / PDF / HTML） */
+export function isManageableDocFile(relPath: string | null | undefined): boolean {
+  if (!relPath) return false;
+  return isMarkdownDocFile(relPath) || isPdfDocPath(relPath) || isHtmlDocPath(relPath);
+}
+
 /** 剥离 Markdown 文件扩展名（`.md` / `.markdown`） */
 export function stripMdExtension(name: string): string {
   return name.replace(/\.(?:md|markdown)$/i, '');
 }
 
-/** 剥离知识库支持的文件扩展名（`.md` / `.markdown` / `.pdf`）用于标题与目录树展示 */
+/** 剥离知识库支持的文件扩展名（`.md` / `.markdown` / `.pdf` / `.html` / `.htm`）用于标题与目录树展示 */
 export function stripDocExtension(name: string): string {
-  return name.replace(/\.(?:md|markdown|pdf)$/i, '');
+  return name.replace(/\.(?:md|markdown|pdf|html?)$/i, '');
 }
 
 export function sanitizeEntryName(raw: string): string {
@@ -169,14 +185,26 @@ export function ensureMdFileName(raw: string): string {
   return `${clean || '未命名文档'}.md`;
 }
 
-/** 根据原文档类型规范化重命名后的文件名（保留 `.md` 或 `.pdf` 后缀） */
+/** 根据原文档类型规范化重命名后的文件名（保留原受管后缀 `.md` / `.pdf` / `.html` / `.htm`） */
 export function ensureDocFileName(raw: string, isPdf: boolean): string {
   if (!isPdf) return ensureMdFileName(raw);
   const clean = sanitizeEntryName(stripDocExtension(raw));
   return `${clean || '未命名文档'}.pdf`;
 }
 
-/** 规范化外部挂载根中的文档文件名（支持 `.md` / `.markdown` 与 `.pdf`，无后缀时沿用原扩展名或默认 `.md`） */
+/** 规范化重命名后的文件名：按原文件名保留受管扩展名（pdf/html/htm/md/markdown） */
+export function ensureRenamedDocFileName(raw: string, originalFileName: string): string {
+  const originalLower = originalFileName.toLowerCase();
+  let ext = '.md';
+  if (originalLower.endsWith('.pdf')) ext = '.pdf';
+  else if (originalLower.endsWith('.html')) ext = '.html';
+  else if (originalLower.endsWith('.htm')) ext = '.htm';
+  else if (originalLower.endsWith('.markdown')) ext = '.markdown';
+  const clean = sanitizeEntryName(stripDocExtension(raw));
+  return `${clean || '未命名文档'}${ext}`;
+}
+
+/** 规范化外部挂载根中的文档文件名（支持 `.md` / `.markdown`、`.pdf` 与 `.html/.htm`，无后缀时沿用原扩展名或默认 `.md`） */
 export function ensureExternalDocFileName(
   raw: string,
   originalFileName?: string,
@@ -185,6 +213,11 @@ export function ensureExternalDocFileName(
   if (originalFileName && /\.pdf$/i.test(originalFileName)) {
     const clean = sanitizeEntryName(stripDocExtension(trimmed));
     return `${clean || '未命名文档'}.pdf`;
+  }
+  if (originalFileName && /\.html?$/i.test(originalFileName)) {
+    const ext = /\.html$/i.test(originalFileName) ? '.html' : '.htm';
+    const clean = sanitizeEntryName(stripDocExtension(trimmed));
+    return `${clean || '未命名文档'}${ext}`;
   }
   const explicitExtMatch = trimmed.match(/\.(md|markdown)$/i);
   const originalExtMatch = originalFileName?.match(/\.(md|markdown)$/i);
@@ -625,8 +658,9 @@ export function resolveDocRelativeLink(
   const rawAnchorPart = hashIdx >= 0 ? s.slice(hashIdx + 1) : '';
   const decodedPath = decodeAnchorSafely(rawPathPart).replace(/\\/g, '/');
   const parsedCurrent = parseVirtualDocPath(currentDocRelPath);
+  // 工作区根沿用「.md / .pdf」口径（`.markdown` 仅外部挂载根支持）；HTML 预览新增后两种根都可引用
   const isExternal = parsedCurrent.rootId !== null;
-  const validExtRe = isExternal ? /\.(?:md|markdown|pdf)$/i : /\.(?:md|pdf)$/i;
+  const validExtRe = isExternal ? /\.(?:md|markdown|pdf|html?)$/i : /\.(?:md|pdf|html?)$/i;
   if (!decodedPath || !validExtRe.test(decodedPath)) return null;
 
   const baseDir = getParentRelPath(parsedCurrent.relPath);

@@ -227,3 +227,24 @@ describe('isLinkTargetAffected', () => {
     expect(isLinkTargetAffected('document/xy/a.md', 'document/x', true)).toBe(false);
   });
 });
+
+describe('受管文档链接目标（新增 HTML / HTM）', () => {
+  it('resolveRelativeMdTarget 接受 .markdown / .html / .htm', () => {
+    expect(resolveRelativeMdTarget('a/current.md', 'b.markdown')).toBe('a/b.markdown');
+    expect(resolveRelativeMdTarget('a/current.md', './page.html')).toBe('a/page.html');
+    expect(resolveRelativeMdTarget('a/current.md', '../demo.HTM')).toBe('demo.HTM');
+    expect(resolveRelativeMdTarget('a/current.md', 'img.png')).toBeNull();
+  });
+
+  it('rewriteMdLinksInContent 在文档移动时同步改写 html 链接', () => {
+    const out = rewriteMdLinksInContent(
+      '见 [报告](./old/page.html)',
+      'index.md',
+      'index.md',
+      'old',
+      'new',
+      true,
+    );
+    expect(out).toBe('见 [报告](./new/page.html)');
+  });
+});

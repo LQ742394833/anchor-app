@@ -24,7 +24,6 @@ import {
 import { pickNextProjectColor } from '@/domain/projectColor';
 import { buildTaskFieldsFromContent, getTaskDisplayTitle } from '@/domain/taskContent';
 import { shiftDate, todayStr } from '@/domain/date';
-import type { DocEntry } from '@/domain/docs';
 import type {
   NoteDraft,
   SyncConfig,
@@ -43,42 +42,62 @@ import {
   clearAllLocalData,
   deleteCachedAsset,
   deleteCachedDoc,
+  deleteCachedDocBlob,
   ensurePersistentStorage,
   getAllCachedAssets,
+  getAllCachedDocBlobs,
   getAllCachedDocs,
   getCachedAsset,
   getCachedDoc,
+  getCachedDocBlob,
   getDocsTree,
   getLocalWorkspace,
+  getPinnedDocs,
   getPrefs,
   getSyncConfig,
   getSyncState,
   saveDocsTree,
   saveLocalWorkspace,
+  savePinnedDocs,
   savePrefs,
   saveSyncConfig,
   saveSyncState,
   setCachedAsset,
   setCachedDoc,
+  setCachedDocBlob,
   type PendingLinkCheck,
   type SyncState,
 } from '@/storage/db';
 import { createTransport } from '@/sync/transport';
 import { GiteeClient, normalizeRepoPath, parseRepoPath } from '@/sync/gitee';
 import { runSync, testConnection } from '@/sync/engine';
-import { buildAttachmentFileName, isMarkdownDocPath } from '@/domain/docSync';
+import { buildAttachmentFileName, DOC_DIR_PLACEHOLDER_NAME, isMarkdownDocPath } from '@/domain/docSync';
 import { compressImageBeforeUpload } from '@/domain/imageCompress';
+import { copyTextToClipboard } from '@/lib/clipboard';
 import {
+  buildDocMarkdownLink,
+  ensureMdFileName,
+  ensureRenamedDocFileName,
   getBaseName,
   getParentRelPath,
+  isHtmlDocPath,
+  isManageableDocFile,
+  isMarkdownDocFile,
   isPdfDocPath,
   joinDocRelPath,
   normalizeDocRelPath,
   pruneDocOrderOnDelete,
+  prunePinnedDocsOnDelete,
   remapDocOrderOnRename,
+  remapPinnedDocsOnRename,
   reorderDocSiblings,
+  resolveDuplicateDocRelPath,
+  sanitizeEntryName,
+  stripMdExtension,
+  type DocEntry,
   type DocOrderMap,
 } from '@/domain/docs';
+import { isSameDocRoot } from '@/domain/docRoots';
 import {
   extractRelativeMdLinkTargets,
   isLinkTargetAffected,
@@ -139,6 +158,24 @@ export interface DocDeleteResult {
   error?: string;
 }
 
+/** 知识库新建文档/目录结果 */
+export interface DocCreateResult {
+  ok: boolean;
+  /** 新建后的相对路径（失败时为空串） */
+  relPath: string;
+  /** 失败原因（ok=false 时给出） */
+  error?: string;
+}
+
+/** 知识库重命名/创建副本结果 */
+export interface DocRenameResult {
+  ok: boolean;
+  /** 重命名/副本后的新相对路径（失败时为空串） */
+  newRelPath: string;
+  /** 失败原因（ok=false 时给出） */
+  error?: string;
+}
+
 /** 受限并发映射（知识库移动时的网络请求并发控制） */
 async function mapWithConcurrency<T, R>(
   items: T[],
@@ -158,13 +195,31 @@ async function mapWithConcurrency<T, R>(
   return results;
 }
 
+/**
+ * 补齐指定受管路径的所有父级目录节点（路径分段生成，缺少则追加到列表尾部）。
+ * 供新建/移动/复制时同步更新本地 `docsTree`，避免依赖下一次整轮同步才显示目录。
+ */
+function appendMissingDirNodes(list: DocEntry[], relPath: string): void {
+  const seenDirs = new Set(list.filter((e) => e.isDir).map((e) => e.relPath));
+  const segs = relPath.split('/');
+  for (let i = 1; i < segs.length; i += 1) {
+    const dirPath = segs.slice(0, i).join('/');
+    if (!seenDirs.has(dirPath)) {
+      seenDirs.add(dirPath);
+      list.push({ relPath: dirPath, name: segs[i - 1], isDir: true, updatedAt: 0, size: 0 });
+    }
+  }
+}
+
 interface WorkbenchState {
   /** 是否已完成 IndexedDB 首屏加载 */
   hydrated: boolean;
   /** 工作区数据（永不为 null，未加载前为空工作区） */
   workspace: WorkspaceData;
-  /** 知识库目录索引（Phase 1 仅用于复盘「知识库更新」统计） */
+  /** 知识库目录索引（同步引擎按远端 docs/ 文件树生成） */
   docsTree: DocEntry[];
+  /** 收藏置顶的知识库文档 relPath 列表（本地偏好，不入 Git） */
+  pinnedDocs: string[];
   /** 界面偏好 */
   prefs: UiPrefs;
   /** 同步配置 */
@@ -209,8 +264,12 @@ interface WorkbenchState {
   updateNote: (id: string, draft: NoteDraft) => void;
   softDeleteNote: (id: string) => void;
 
-  /* ---------- 知识库文档（Phase 2：按需拉取 / 编辑 / 冲突） ---------- */
+  /* ---------- 知识库文档（按需拉取 / 编辑 / 冲突 / 预览） ---------- */
   readDocContent: (relPath: string) => Promise<{ content: string; fromCache: boolean } | { error: string }>;
+  /** 读取 HTML 文档正文（仅预览，不缓存为可编辑脏文档；复用缓存与远端拉取） */
+  readHtmlDocContent: (relPath: string) => Promise<{ content: string; fromCache: boolean } | { error: string }>;
+  /** 按需读取 PDF 等二进制文档并缓存（返回 Blob，失败抛错） */
+  readDocBlob: (relPath: string) => Promise<{ blob: Blob; fromCache: boolean }>;
   saveDocContent: (relPath: string, content: string) => Promise<boolean>;
   /** 按需读取附件 Blob（返回 object URL；失败返回 null） */
   loadAssetObjectUrl: (relPath: string) => Promise<string | null>;
@@ -228,6 +287,8 @@ interface WorkbenchState {
     srcRelPath: string,
     targetDirRelPath: string,
     insertHint?: { targetRelPath: string; position: 'before' | 'after' },
+    /** 可选：重命名场景下传入新名称（同目录内改名时目标目录保持不变） */
+    newName?: string,
   ) => Promise<DocMoveResult>;
   /**
    * 删除知识库文件或目录（递归删除目录下全部文件）：
@@ -235,6 +296,29 @@ interface WorkbenchState {
    * 删除失败的旧路径记入 pendingDeletes，由下一轮同步按远端树自动补删。
    */
   deleteDocEntry: (relPath: string, isDir: boolean) => Promise<DocDeleteResult>;
+  /**
+   * 新建知识库文档（`kind='doc'`，写入 `# 标题\n\n` 的 Markdown）或目录（`kind='dir'`）：
+   * 经 Gitee contents POST 写入（空目录用 `.keep` 占位文件，PC 端扫描会忽略点开头文件但保留目录），
+   * 同时更新本地索引、基线与缓存。
+   */
+  createDocEntry: (
+    parentDirRelPath: string,
+    name: string,
+    kind: 'doc' | 'dir',
+  ) => Promise<DocCreateResult>;
+  /**
+   * 重命名知识库文件或目录（同目录内改名，复用 `moveDocEntry` 的写入新路径 → 删旧路径 → 改写链接流程）。
+   */
+  renameDocEntry: (relPath: string, rawNewName: string) => Promise<DocRenameResult>;
+  /**
+   * 为 Markdown 文档创建副本（同目录 `<名> 副本.md`）：仅支持 Markdown；
+   * 远端 POST 新文件，本地写入索引、基线与缓存。PDF/HTML 不支持副本。
+   */
+  duplicateDocEntry: (relPath: string) => Promise<DocRenameResult>;
+  /** 切换文档收藏置顶（仅非目录的受管文档可收藏；目录不参与收藏，收藏结果存于本地 kv） */
+  togglePinDoc: (relPath: string) => Promise<void>;
+  /** 生成并复制文档的 Markdown 引用链接（相对 `baseDocRelPath`，未指定时相对 docs 根） */
+  copyDocRefLink: (relPath: string, baseDocRelPath?: string | null) => Promise<{ ok: boolean; link: string }>;
 
   /* ---------- 偏好 ---------- */
   updatePrefs: (patch: Partial<UiPrefs>) => Promise<void>;
@@ -390,6 +474,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
     hydrated: false,
     workspace: createEmptyWorkspace(todayStr()),
     docsTree: [],
+    pinnedDocs: [],
     prefs: DEFAULT_PREFS,
     syncConfig: EMPTY_SYNC_CONFIG,
     syncState: EMPTY_SYNC_STATE,
@@ -403,12 +488,13 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
       try {
         // 启动即申请持久化存储，降低浏览器回收 IndexedDB 导致本地配置丢失的概率
         ensurePersistentStorage();
-        const [prefs, syncConfig, syncState, stored, docsTree] = await Promise.all([
+        const [prefs, syncConfig, syncState, stored, docsTree, pinnedDocs] = await Promise.all([
           getPrefs(),
           getSyncConfig(),
           getSyncState(),
           getLocalWorkspace(),
           getDocsTree(),
+          getPinnedDocs(),
         ]);
         const workspace = stored ? normalizeWorkspace(stored) : createEmptyWorkspace(todayStr());
         // 首次启动（无本地快照）立即落一份空工作区，保证后续同步合并有稳定基线
@@ -422,6 +508,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
           syncState: { ...EMPTY_SYNC_STATE, ...syncState },
           workspace,
           docsTree,
+          pinnedDocs,
           loadError: null,
         });
       } catch (err) {
@@ -433,11 +520,15 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
     },
 
     async reloadFromStorage() {
-      const [stored, docsTree] = await Promise.all([getLocalWorkspace(), getDocsTree()]);
+      const [stored, docsTree, pinnedDocs] = await Promise.all([
+        getLocalWorkspace(),
+        getDocsTree(),
+        getPinnedDocs(),
+      ]);
       if (stored) {
-        set({ workspace: normalizeWorkspace(stored), docsTree });
+        set({ workspace: normalizeWorkspace(stored), docsTree, pinnedDocs });
       } else {
-        set({ docsTree });
+        set({ docsTree, pinnedDocs });
       }
     },
 
@@ -728,6 +819,69 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
       }
     },
 
+    async readHtmlDocContent(relPath) {
+      const clean = normalizeDocRelPath(relPath);
+      if (!isHtmlDocPath(clean)) return { error: '仅支持 HTML 文档预览' };
+      const cached = await getCachedDoc(clean);
+      const state = get().syncState;
+      const remoteSha = state.docsBaseShas[clean] ?? null;
+      const cachedSha = cached?.sha ?? null;
+      const config = get().syncConfig;
+      const configured = isSyncConfigured(config);
+      // HTML 仅预览不编辑：缓存 sha 与远端基线一致或未配置同步时直接读缓存
+      if (cached && (!configured || !remoteSha || cachedSha === remoteSha)) {
+        return { content: cached.content, fromCache: true };
+      }
+      if (!configured) {
+        return { error: '尚未配置 Gitee 同步，无法拉取文档正文' };
+      }
+      try {
+        const transport = createTransport();
+        const { owner, repo } = parseRepoPath(config.repo);
+        const client = new GiteeClient(transport, { owner, repo, token: config.token.trim() });
+        const res = await client.getFileContent(`docs/${clean}`, config.branch || 'main');
+        const entry = {
+          relPath: clean,
+          content: res.text,
+          updatedAt: Date.now(),
+          sha: res.sha ?? remoteSha ?? undefined,
+          baseSha: res.sha ?? remoteSha ?? undefined,
+          dirty: false,
+        };
+        await setCachedDoc(entry);
+        return { content: res.text, fromCache: false };
+      } catch (err) {
+        if (cached) return { content: cached.content, fromCache: true };
+        return { error: err instanceof Error ? err.message : String(err) };
+      }
+    },
+
+    async readDocBlob(relPath) {
+      const clean = normalizeDocRelPath(relPath);
+      if (!clean) throw new Error('路径无效');
+      const state = get().syncState;
+      const remoteSha = state.docsBaseShas[clean] ?? state.assetShas[clean] ?? null;
+      const cached = await getCachedDocBlob(clean);
+      const config = get().syncConfig;
+      const configured = isSyncConfigured(config);
+      if (cached && (!configured || !remoteSha || !cached.sha || cached.sha === remoteSha)) {
+        return { blob: cached.blob, fromCache: true };
+      }
+      if (!configured) throw new Error('尚未配置 Gitee 同步，无法拉取文件');
+      if (!remoteSha) throw new Error('缺少远端基线文件，请先同步后再试');
+      const transport = createTransport();
+      const { owner, repo } = parseRepoPath(config.repo);
+      const client = new GiteeClient(transport, { owner, repo, token: config.token.trim() });
+      const bytes = await client.getBlobBytes(remoteSha);
+      const mime = isPdfDocPath(clean) ? 'application/pdf' : 'application/octet-stream';
+      const blob = new Blob(
+        [bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer],
+        { type: mime },
+      );
+      await setCachedDocBlob({ relPath: clean, blob, sha: remoteSha, updatedAt: Date.now() });
+      return { blob, fromCache: false };
+    },
+
     async saveDocContent(relPath, content) {
       const clean = normalizeDocRelPath(relPath);
       if (!isMarkdownDocPath(clean)) return false;
@@ -870,7 +1024,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
       void persist({ ...prev, meta }, [SHARD_FILE.meta]);
     },
 
-    async moveDocEntry(srcRelPath, targetDirRelPath, insertHint) {
+    async moveDocEntry(srcRelPath, targetDirRelPath, insertHint, newName) {
       const srcNorm = normalizeDocRelPath(srcRelPath);
       const targetDirNorm = normalizeDocRelPath(targetDirRelPath);
       const fail = (error: string): DocMoveResult => ({
@@ -889,21 +1043,34 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
       if (isDir && (targetDirNorm === srcNorm || targetDirNorm.startsWith(`${srcNorm}/`))) {
         return fail('不能将文件夹移动到自身子目录内');
       }
-      if (getParentRelPath(srcNorm) === targetDirNorm) {
-        return fail('源已在目标目录中');
-      }
       const srcName = srcEntry.name || getBaseName(srcNorm);
-      const dstNorm = joinDocRelPath(targetDirNorm, srcName);
+      const nextName = newName ? sanitizeEntryName(newName) : srcName;
+      if (newName && !nextName) return fail('名称无效');
+      const sameDir = getParentRelPath(srcNorm) === targetDirNorm;
+      // 同目录且名称未变：无任何变更
+      if (sameDir && nextName === srcName) {
+        return fail(newName ? '名称未发生变化' : '源已在目标目录中');
+      }
+      const dstNorm = joinDocRelPath(targetDirNorm, nextName);
 
       // 大小写不敏感查重（兼容 PC 端 macOS/Windows 文件系统）
       const dstLower = dstNorm.toLowerCase();
-      const caseOnlyRename = dstLower === srcNorm.toLowerCase();
+      const srcLower = srcNorm.toLowerCase();
+      const caseOnlyRename = dstLower === srcLower;
+      const srcPrefixLower = `${srcLower}/`;
       if (!caseOnlyRename && entries.some((e) => e.relPath.toLowerCase() === dstLower)) {
         return fail(`目标已存在：${dstNorm}`);
       }
       if (isDir) {
-        const dstPrefix = `${dstNorm}/`;
-        if (entries.some((e) => e.relPath.toLowerCase().startsWith(dstPrefix.toLowerCase()))) {
+        const dstPrefixLower = `${dstNorm}/`.toLowerCase();
+        // 父路径冲突判定：目标前缀下存在「不属于源子树」的文件/目录才算冲突；
+        // 目录改名时自身子树（`旧目录/x` → `新目录/x`）不算冲突
+        const conflictsForeign = entries.some((e) => {
+          const lower = e.relPath.toLowerCase();
+          if (!lower.startsWith(dstPrefixLower)) return false;
+          return lower !== srcLower && !lower.startsWith(srcPrefixLower);
+        });
+        if (conflictsForeign) {
           return fail(`目标已存在：${dstNorm}`);
         }
       }
@@ -926,6 +1093,24 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
       );
       const mapRel = (rel: string): string =>
         isDir ? `${dstNorm}/${rel.slice(prefix.length)}` : dstNorm;
+      // 空目录占位文件 `.keep`：不在目录索引中，但真实存在于远端树。
+      // 目录移动/改名时一并迁移（新建目标路径 → 删除旧占位），否则旧目录会残留空壳、新目录在 PC 端消失。
+      const placeholderSourceRepoPath = isDir ? `docs/${srcNorm}/${DOC_DIR_PLACEHOLDER_NAME}` : '';
+      let hasPlaceholder = false;
+      let placeholderOldSha = '';
+      if (isDir) {
+        try {
+          const head0 = await client.getBranch(branch);
+          const tree0 = await client.getTree(head0.sha);
+          const hit = tree0.find((e) => e.type === 'blob' && e.path === placeholderSourceRepoPath);
+          if (hit) {
+            hasPlaceholder = true;
+            placeholderOldSha = hit.sha;
+          }
+        } catch {
+          // 预检失败不阻断主流程：后续步骤对远端的一致性强校验会给出明确错误
+        }
+      }
 
       type MoveFile = {
         entry: DocEntry;
@@ -961,14 +1146,15 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
       if (missingSha.length > 0) {
         return fail(`缺少远端基线文件：${missingSha[0]}，请先同步后再试`);
       }
-      if (files.length === 0) return fail('未找到可移动的文件');
+      if (files.length === 0 && !hasPlaceholder) return fail('未找到可移动的文件');
 
       // 0) 远端一致性预检：移动涉及「新建后删除旧路径」，必须先确认旧路径未被另一端（PC）更新，
       //    否则删除旧路径可能误删 PC 刚写入的新内容。拉取最新分支树逐项比对基线 sha。
+      let precheckRemoteTree: Awaited<ReturnType<GiteeClient['getTree']>> = [];
       try {
         const head = await client.getBranch(branch);
-        const remoteTree = await client.getTree(head.sha);
-        const remoteShaByPath = new Map(remoteTree.map((e) => [e.path, e.sha]));
+        precheckRemoteTree = await client.getTree(head.sha);
+        const remoteShaByPath = new Map(precheckRemoteTree.map((e) => [e.path, e.sha]));
         for (const f of files) {
           const remoteSha = remoteShaByPath.get(f.oldRepoPath);
           if (!remoteSha) {
@@ -977,6 +1163,10 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
           if (remoteSha !== f.oldSha) {
             return fail(`「${f.oldRelPath}」在远端已有新改动，请先同步后再移动`);
           }
+        }
+        if (hasPlaceholder) {
+          const hit = precheckRemoteTree.find((e) => e.type === 'blob' && e.path === placeholderSourceRepoPath);
+          placeholderOldSha = hit?.sha ?? placeholderOldSha;
         }
       } catch (err) {
         if (err instanceof SyncError) {
@@ -1096,6 +1286,20 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
         // 4) 旧路径删除（使用迁移前抓取的旧 sha 乐观锁）；失败则记入 pendingDeletes 由下次同步自动清理
         let cleanupFailed = 0;
         const failedDeletes: string[] = [];
+        // 空目录占位文件 `.keep`：先在新目录写入占位，再删除旧目录的占位
+        const placeholderTargetRepoPath = isDir ? `docs/${dstNorm}/${DOC_DIR_PLACEHOLDER_NAME}` : '';
+        let placeholderMoved = false;
+        if (hasPlaceholder) {
+          try {
+            await client.putFile(placeholderTargetRepoPath, '', { branch, message, sha: null });
+            placeholderMoved = true;
+          } catch (err) {
+            if (!(err instanceof SyncError && err.code === 'not_found')) {
+              cleanupFailed += 1;
+              failedDeletes.push(placeholderTargetRepoPath);
+            }
+          }
+        }
         await mapWithConcurrency(files, 3, async (f) => {
           try {
             await client.deleteFile(f.oldRepoPath, { branch, message, sha: f.oldSha });
@@ -1106,6 +1310,20 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
             failedDeletes.push(f.oldRepoPath);
           }
         });
+        if (hasPlaceholder && placeholderMoved && placeholderOldSha) {
+          try {
+            await client.deleteFile(placeholderSourceRepoPath, {
+              branch,
+              message,
+              sha: placeholderOldSha,
+            });
+          } catch (err) {
+            if (!(err instanceof SyncError && err.code === 'not_found')) {
+              cleanupFailed += 1;
+              failedDeletes.push(placeholderSourceRepoPath);
+            }
+          }
+        }
 
         // 5) 本地状态迁移：目录索引 / 基线 SHA / 变更时间 / 脏文档 / 缓存 / docOrder
         const newDocsTree: DocEntry[] = [];
@@ -1129,7 +1347,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
         }
         for (const f of files) {
           const sha = f.writtenSha ?? f.oldSha;
-          if (isMarkdownDocPath(f.newRelPath) || isPdfDocPath(f.newRelPath)) {
+          if (isManageableDocFile(f.newRelPath)) {
             newDocsBaseShas[f.newRelPath] = sha;
           } else {
             newAssetShas[f.newRelPath] = sha;
@@ -1146,8 +1364,20 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
         }
         // 目录索引重建：先移除受影响节点，再补充新路径及父目录节点
         const removed = new Set(affected.map((e) => e.relPath));
+        // 目录自身节点也要移除（`oldPrefixLower` 带尾部斜杠，只匹配子树）；
+        // 否则目录改名/移动后旧目录节点会残留成孤立节点
+        const srcLower = srcNorm.toLowerCase();
         const dirRemoved = isDir
-          ? new Set(entries.filter((e) => e.isDir && e.relPath.toLowerCase().startsWith(oldPrefixLower)).map((e) => e.relPath))
+          ? new Set(
+              entries
+                .filter(
+                  (e) =>
+                    e.isDir &&
+                    (e.relPath.toLowerCase() === srcLower ||
+                      e.relPath.toLowerCase().startsWith(oldPrefixLower)),
+                )
+                .map((e) => e.relPath),
+            )
           : new Set<string>();
         for (const e of entries) {
           if (removed.has(e.relPath) || dirRemoved.has(e.relPath)) continue;
@@ -1166,6 +1396,8 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
           }
         };
         if (targetDirNorm) appendDirNodes(targetDirNorm);
+        // 目录移动/改名：目标目录节点本身（含仅剩 `.keep` 占位的空目录）也要补齐
+        if (isDir) appendDirNodes(`${dstNorm}/x`);
         for (const f of files) {
           appendDirNodes(f.newRelPath);
           if (!seenFiles.has(f.newRelPath)) {
@@ -1237,6 +1469,22 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
             await setCachedAsset({ ...asset, relPath: newRel, updatedAt: Date.now() });
           }
         }
+        // PDF 等二进制文档缓存随移动迁移键（未缓存的文档无需处理）
+        const cachedDocBlobs = await getAllCachedDocBlobs();
+        for (const item of cachedDocBlobs) {
+          if (isAffectedRel(item.relPath)) {
+            const newRel = mapRel(item.relPath);
+            await deleteCachedDocBlob(item.relPath);
+            await setCachedDocBlob({
+              ...item,
+              relPath: newRel,
+              updatedAt: Date.now(),
+              ...(files.find((f) => f.newRelPath === newRel)?.writtenSha
+                ? { sha: files.find((f) => f.newRelPath === newRel)!.writtenSha }
+                : {}),
+            });
+          }
+        }
         // 脏文档队列：旧路径上的脏文档已随新路径写入远端并清理；被改链文档已推送则移除，推送失败的保留；其余脏文档原样保留
         const pendingDirty = Array.from(
           new Set([
@@ -1297,6 +1545,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
         set({
           docsTree: newDocsTree,
           syncState: nextSyncState,
+          pinnedDocs: remapPinnedDocsOnRename(get().pinnedDocs, srcNorm, dstNorm, isDir),
           workspace: (() => {
             const prev = get().workspace;
             let nextOrder = remapDocOrderOnRename(
@@ -1331,6 +1580,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
         await saveDocsTree(newDocsTree);
         await saveSyncState(nextSyncState);
         await saveLocalWorkspace(get().workspace);
+        await savePinnedDocs(get().pinnedDocs);
         // 移动本身已经把远端写入/删除完成，不再触发整轮 autoPush（见上）。
         return {
           ok: true,
@@ -1393,10 +1643,12 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
         return fail(`缺少远端基线文件：${missingSha[0]}，请先同步后再试`);
       }
 
-      // 远端一致性预检：确认要删除的文档没有被另一端（PC）在本地基线之后更新过
+      // 远端一致性预检：确认要删除的文档没有被另一端（PC）在本地基线之后更新过；
+      // 同时保留远端树，供目录删除时定位不在索引里的 `.keep` 占位文件与 `docs/` 内资源文件。
+      let remoteTree: Awaited<ReturnType<GiteeClient['getTree']>> = [];
       try {
         const head = await client.getBranch(branch);
-        const remoteTree = await client.getTree(head.sha);
+        remoteTree = await client.getTree(head.sha);
         const remoteShaByPath = new Map(remoteTree.map((e) => [e.path, e.sha]));
         for (const e of fileEntries) {
           const remoteSha = remoteShaByPath.get(`docs/${e.relPath}`);
@@ -1409,6 +1661,20 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
         }
       } catch (err) {
         return fail(err instanceof Error ? err.message : String(err));
+      }
+
+      // 目录删除时，收集远端树中位于被删目录下、但不在目录索引里的文件：
+      // 包括空目录占位 `.keep` 与 `docs/` 内图片等资源文件（它们记录在 assetShas 中）。
+      const extraDeleteItems: Array<{ repoPath: string; sha: string; relPath: string }> = [];
+      if (isDir) {
+        const prefixRepo = `docs/${norm}/`;
+        const indexedSet = new Set(fileEntries.map((e) => e.relPath));
+        for (const item of remoteTree) {
+          if (item.type !== 'blob' || !item.path.startsWith(prefixRepo)) continue;
+          const rel = item.path.slice('docs/'.length);
+          if (indexedSet.has(rel)) continue;
+          extraDeleteItems.push({ repoPath: item.path, sha: item.sha, relPath: rel });
+        }
       }
 
       const failedDeletes: string[] = [];
@@ -1424,6 +1690,15 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
         } catch (err) {
           if (err instanceof SyncError && err.code === 'not_found') return;
           failedDeletes.push(`docs/${e.relPath}`);
+        }
+      });
+      // 清理目录内未入索引的占位文件与资源文件（失败同样记入 pendingDeletes 下次同步补删）
+      await mapWithConcurrency(extraDeleteItems, 3, async (item) => {
+        try {
+          await client.deleteFile(item.repoPath, { branch, message, sha: item.sha });
+        } catch (err) {
+          if (err instanceof SyncError && err.code === 'not_found') return;
+          failedDeletes.push(item.repoPath);
         }
       });
 
@@ -1464,13 +1739,22 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
         new Set([...(prevState.pendingDeletes ?? []), ...failedDeletes]),
       );
 
-      // 清理本地缓存：被删文档的正文缓存与 `docs/` 内资源缓存
+      // 清理本地缓存：被删文档的正文缓存、PDF 二进制缓存与 `docs/` 内资源缓存
       await mapWithConcurrency(fileEntries, 4, async (e) => {
         await deleteCachedDoc(e.relPath);
+        await deleteCachedDocBlob(e.relPath);
       });
+      for (const item of extraDeleteItems) {
+        await deleteCachedDoc(item.relPath);
+        await deleteCachedDocBlob(item.relPath);
+      }
       const cachedAssets = await getAllCachedAssets();
       for (const asset of cachedAssets) {
         if (isAffectedRel(asset.relPath)) await deleteCachedAsset(asset.relPath);
+      }
+      const cachedDocBlobs = await getAllCachedDocBlobs();
+      for (const item of cachedDocBlobs) {
+        if (isAffectedRel(item.relPath)) await deleteCachedDocBlob(item.relPath);
       }
 
       const nextSyncState: SyncState = {
@@ -1487,6 +1771,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
       set({
         docsTree: newDocsTree,
         syncState: nextSyncState,
+        pinnedDocs: prunePinnedDocsOnDelete(get().pinnedDocs, norm, isDir),
         workspace: (() => {
           const prev = get().workspace;
           if (Object.keys(prev.meta.docOrder ?? {}).length === 0) return prev;
@@ -1503,12 +1788,246 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
       await saveDocsTree(newDocsTree);
       await saveSyncState(nextSyncState);
       await saveLocalWorkspace(get().workspace);
+      await savePinnedDocs(get().pinnedDocs);
       return {
         ok: true,
         deletedCount,
         cleanupFailed: failedDeletes.length,
         error: failedDeletes.length > 0 ? `有 ${failedDeletes.length} 个旧路径暂未清理，将在下次同步自动补删` : undefined,
       };
+    },
+
+    async createDocEntry(parentDirRelPath, name, kind) {
+      const fail = (error: string): DocCreateResult => ({ ok: false, relPath: '', error });
+      const parentDirNorm = normalizeDocRelPath(parentDirRelPath);
+      if (get().syncing) return fail('同步进行中，请稍后再新建');
+      const entries = get().docsTree;
+      if (parentDirNorm && !entries.some((e) => e.isDir && e.relPath === parentDirNorm)) {
+        return fail('目标目录不存在，请刷新知识库后重试');
+      }
+      const config = get().syncConfig;
+      if (!isSyncConfigured(config)) {
+        return fail('请先配置 Gitee 同步后再新建知识库文档或目录');
+      }
+
+      // 同名查重（大小写不敏感，兼容 PC 端 macOS/Windows 文件系统）
+      const cleanName = kind === 'doc' ? ensureMdFileName(name) : sanitizeEntryName(name);
+      if (!cleanName || (kind === 'dir' && cleanName === '.')) return fail('名称无效');
+      const relPath = joinDocRelPath(parentDirNorm, cleanName);
+      if (relPath.toLowerCase() === 'meta.json') return fail('该名称保留给知识库元数据，请换一个名称');
+      const lower = relPath.toLowerCase();
+      const conflict = entries.some(
+        (e) =>
+          e.relPath.toLowerCase() === lower ||
+          (kind === 'dir' &&
+            !e.isDir &&
+            e.relPath.toLowerCase().startsWith(`${lower}/`)),
+      );
+      if (conflict) return fail(`同名${kind === 'doc' ? '文档' : '目录'}已存在：${cleanName}`);
+
+      const prevState = get().syncState;
+      const branch = config.branch || 'main';
+      const { owner, repo } = parseRepoPath(config.repo);
+      const client = new GiteeClient(createTransport(), { owner, repo, token: config.token.trim() });
+      const now = Date.now();
+
+      // 空目录无法在 Git 仓库中直接创建，写入 `.keep` 占位文件（PC 端扫描会忽略点开头文件但保留目录）
+      const repoPath = kind === 'doc' ? `docs/${relPath}` : `docs/${relPath}/${DOC_DIR_PLACEHOLDER_NAME}`;
+      const content = kind === 'doc' ? `# ${stripMdExtension(cleanName)}\n\n` : '';
+      const message = `sync(anchor-mobile): create ${kind === 'doc' ? 'doc' : 'dir'} ${relPath}`;
+
+      let writtenSha: string | undefined;
+      try {
+        const res = await client.putFile(repoPath, content, { branch, message, sha: null });
+        writtenSha = res.sha ?? undefined;
+      } catch (err) {
+        return fail(err instanceof Error ? err.message : String(err));
+      }
+
+      // 更新本地目录索引：补齐父级目录节点 + 新增目标节点
+      const newDocsTree: DocEntry[] = [...entries];
+      if (parentDirNorm) appendMissingDirNodes(newDocsTree, parentDirNorm);
+      appendMissingDirNodes(newDocsTree, relPath);
+      if (!newDocsTree.some((e) => e.relPath === relPath)) {
+        newDocsTree.push({
+          relPath,
+          name: cleanName,
+          isDir: kind === 'dir',
+          updatedAt: now,
+          size: kind === 'doc' ? content.length : 0,
+        });
+      }
+      newDocsTree.sort((a, b) => a.relPath.localeCompare(b.relPath));
+
+      const newDocsBaseShas: Record<string, string> = { ...(prevState.docsBaseShas ?? {}) };
+      const newDocUpdatedAt: Record<string, number> = { ...(prevState.docUpdatedAt ?? {}) };
+      const newLinkIndex: Record<string, string[]> = { ...(prevState.linkIndex ?? {}) };
+      if (kind === 'doc' && writtenSha) {
+        newDocsBaseShas[relPath] = writtenSha;
+        newDocUpdatedAt[relPath] = now;
+        newLinkIndex[relPath] = extractRelativeMdLinkTargets(relPath, content);
+      }
+      const nextSyncState: SyncState = {
+        ...prevState,
+        docsBaseShas: newDocsBaseShas,
+        docUpdatedAt: newDocUpdatedAt,
+        linkIndex: newLinkIndex,
+      };
+
+      if (kind === 'doc' && writtenSha) {
+        await setCachedDoc({
+          relPath,
+          content,
+          updatedAt: now,
+          sha: writtenSha,
+          baseSha: writtenSha,
+          dirty: false,
+        });
+      }
+      set({ docsTree: newDocsTree, syncState: nextSyncState });
+      await saveDocsTree(newDocsTree);
+      await saveSyncState(nextSyncState);
+      return { ok: true, relPath };
+    },
+
+    async renameDocEntry(relPath, rawNewName) {
+      const fail = (error: string): DocRenameResult => ({ ok: false, newRelPath: '', error });
+      const norm = normalizeDocRelPath(relPath);
+      if (!norm) return fail('路径无效');
+      const entry = get().docsTree.find((e) => e.relPath === norm);
+      if (!entry) return fail('目标已不存在于当前知识库索引中');
+      if (entry.isDir) {
+        const newName = sanitizeEntryName(rawNewName);
+        if (!newName || newName === '.') return fail('名称无效');
+        if (newName === entry.name) return { ok: true, newRelPath: norm };
+        const conflict = get().docsTree.some(
+          (e) => e.relPath !== norm && e.relPath.toLowerCase() === joinDocRelPath(getParentRelPath(norm), newName).toLowerCase(),
+        );
+        if (conflict) return fail(`同名目录已存在：${newName}`);
+        const res = await get().moveDocEntry(norm, getParentRelPath(norm), undefined, newName);
+        if (!res.ok) return fail(res.error ?? '重命名失败');
+        return { ok: true, newRelPath: res.newRelPath };
+      }
+      const newFileName = ensureRenamedDocFileName(rawNewName, entry.name || getBaseName(norm));
+      if (!newFileName || newFileName === '.') return fail('名称无效');
+      if (newFileName === (entry.name || getBaseName(norm))) return { ok: true, newRelPath: norm };
+      const newRelPath = joinDocRelPath(getParentRelPath(norm), newFileName);
+      if (newRelPath.toLowerCase() === 'meta.json') return fail('该名称保留给知识库元数据，请换一个名称');
+      const conflict = get().docsTree.some(
+        (e) => e.relPath !== norm && e.relPath.toLowerCase() === newRelPath.toLowerCase(),
+      );
+      if (conflict) return fail(`同名文件已存在：${newFileName}`);
+      const res = await get().moveDocEntry(norm, getParentRelPath(norm), undefined, newFileName);
+      if (!res.ok) return fail(res.error ?? '重命名失败');
+      return { ok: true, newRelPath: res.newRelPath };
+    },
+
+    async duplicateDocEntry(relPath) {
+      const fail = (error: string): DocRenameResult => ({ ok: false, newRelPath: '', error });
+      const norm = normalizeDocRelPath(relPath);
+      if (!norm) return fail('路径无效');
+      const entry = get().docsTree.find((e) => e.relPath === norm);
+      if (!entry || entry.isDir) return fail('仅支持为 Markdown 文档创建副本');
+      if (!isMarkdownDocFile(norm)) return fail('仅支持为 Markdown 文档创建副本');
+      if (get().syncing) return fail('同步进行中，请稍后再试');
+      const config = get().syncConfig;
+      if (!isSyncConfigured(config)) return fail('请先配置 Gitee 同步后再创建副本');
+      const entries = get().docsTree;
+      const newRelPath = resolveDuplicateDocRelPath(
+        entries.map((e) => e.relPath),
+        norm,
+        'zh',
+      );
+      const prevState = get().syncState;
+      const branch = config.branch || 'main';
+      const { owner, repo } = parseRepoPath(config.repo);
+      const client = new GiteeClient(createTransport(), { owner, repo, token: config.token.trim() });
+      let content: string;
+      try {
+        const cached = await getCachedDoc(norm);
+        if (cached) {
+          content = cached.content;
+        } else {
+          const sha = prevState.docsBaseShas?.[norm];
+          if (!sha) return fail('缺少远端基线文件，请先同步后再试');
+          content = await client.getBlobText(sha);
+        }
+      } catch (err) {
+        return fail(err instanceof Error ? err.message : String(err));
+      }
+      const now = Date.now();
+      let writtenSha: string | undefined;
+      try {
+        const res = await client.putFile(`docs/${newRelPath}`, content, {
+          branch,
+          message: `sync(anchor-mobile): duplicate ${norm} → ${newRelPath}`,
+          sha: null,
+        });
+        writtenSha = res.sha ?? undefined;
+      } catch (err) {
+        return fail(err instanceof Error ? err.message : String(err));
+      }
+
+      const newDocsTree: DocEntry[] = [...entries];
+      appendMissingDirNodes(newDocsTree, newRelPath);
+      if (!newDocsTree.some((e) => e.relPath === newRelPath)) {
+        newDocsTree.push({
+          relPath: newRelPath,
+          name: getBaseName(newRelPath),
+          isDir: false,
+          updatedAt: now,
+          size: content.length,
+        });
+      }
+      newDocsTree.sort((a, b) => a.relPath.localeCompare(b.relPath));
+      const newDocsBaseShas: Record<string, string> = { ...(prevState.docsBaseShas ?? {}) };
+      if (writtenSha) newDocsBaseShas[newRelPath] = writtenSha;
+      const newDocUpdatedAt: Record<string, number> = { ...(prevState.docUpdatedAt ?? {}), [newRelPath]: now };
+      const newLinkIndex: Record<string, string[]> = { ...(prevState.linkIndex ?? {}) };
+      newLinkIndex[newRelPath] = extractRelativeMdLinkTargets(newRelPath, content);
+      const nextSyncState: SyncState = {
+        ...prevState,
+        docsBaseShas: newDocsBaseShas,
+        docUpdatedAt: newDocUpdatedAt,
+        linkIndex: newLinkIndex,
+      };
+      await setCachedDoc({
+        relPath: newRelPath,
+        content,
+        updatedAt: now,
+        ...(writtenSha ? { sha: writtenSha, baseSha: writtenSha } : {}),
+        dirty: false,
+      });
+      set({ docsTree: newDocsTree, syncState: nextSyncState });
+      await saveDocsTree(newDocsTree);
+      await saveSyncState(nextSyncState);
+      return { ok: true, newRelPath };
+    },
+
+    async togglePinDoc(relPath) {
+      const norm = normalizeDocRelPath(relPath);
+      if (!norm) return;
+      const entry = get().docsTree.find((e) => e.relPath === norm);
+      if (!entry || entry.isDir) return;
+      const prev = get().pinnedDocs;
+      const next = prev.includes(norm) ? prev.filter((p) => p !== norm) : [...prev, norm];
+      set({ pinnedDocs: next });
+      await savePinnedDocs(next);
+    },
+
+    async copyDocRefLink(relPath, baseDocRelPath) {
+      const norm = normalizeDocRelPath(relPath);
+      const base = normalizeDocRelPath(baseDocRelPath ?? '');
+      if (!norm) return { ok: false, link: '' };
+      // 当前阅读的文档与目标文档跨根时无法生成相对链接（移动端仅支持工作区根）
+      if (base && !isSameDocRoot(base, norm)) {
+        return { ok: false, link: '' };
+      }
+      const link = buildDocMarkdownLink(base, norm);
+      if (!link) return { ok: false, link: '' };
+      const ok = await copyTextToClipboard(link);
+      get().showToast(ok ? '已复制引用链接' : '复制失败，请手动复制', ok ? 'ok' : 'err');
+      return { ok, link };
     },
 
     /* ================= 偏好 ================= */
@@ -1650,6 +2169,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
       set({
         workspace: createEmptyWorkspace(todayStr()),
         docsTree: [],
+        pinnedDocs: [],
         // 偏好同样被清除：内存态回落到默认，UI 层订阅 prefs 会自动重挂主题
         prefs: { ...DEFAULT_PREFS },
         syncConfig: EMPTY_SYNC_CONFIG,

@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Eye, List, Pencil, Save, X } from 'lucide-react';
 import { BottomSheet, SheetHeader } from '@/components/sheet';
+import { DocPdfPreview } from '@/components/DocPdfPreview';
 import { useWorkbench } from '@/store/workbench';
 import { markdownToHtml } from '@/domain/markdown';
 import {
   countDocStats,
   extractToc,
   getBaseName,
-  stripMdExtension,
+  isHtmlDocPath,
+  isMarkdownDocFile,
+  isPdfDocPath,
+  stripDocExtension,
   type DocTocItem,
 } from '@/domain/docs';
 import { resolveDocAssetRelPath } from '@/domain/docSync';
@@ -17,14 +21,17 @@ import {
 } from '@/services/codeHighlight';
 
 /**
- * 知识库 Markdown 文档阅读 / 编辑抽屉（Phase 2）：
- * - 打开时按需读取正文（本地缓存优先，缺失或基线过期时经 Gitee 拉取并写缓存）；
- * - 阅读态：markdownToHtml 渲染（复用 .m-md-prose 排版），图片经资产缓存映射为 blob URL，附目录与字数统计；
- * - 编辑态：Markdown 源码编辑并保存为本地脏文档，通知自动推送；同步遇到两端同改时由引擎生成冲突副本。
+ * 知识库文档阅读 / 编辑抽屉（Phase 2 + Phase 3）：
+ * - Markdown：按需读取正文（缓存优先，缺失或基线过期时经 Gitee 拉取并写缓存）；阅读态 markdownToHtml 渲染，
+ *   编辑态源码编辑并保存为本地脏文档，冲突由同步引擎生成副本；
+ * - PDF：`DocPdfPreview` 按需读取二进制缓存并用 pdfjs-dist 渲染（只读预览，支持翻页 / 缩放 / 适宽 / 旋转）；
+ * - HTML：`readHtmlDocContent` 读取正文后以 `<iframe sandbox="">` 预览（**完全禁用脚本**，仅允许排版渲染），
+ *   只读不可编辑。
  */
 export function DocReaderDrawer(props: { relPath: string | null; onClose: () => void }) {
   const { relPath, onClose } = props;
   const readDocContent = useWorkbench((s) => s.readDocContent);
+  const readHtmlDocContent = useWorkbench((s) => s.readHtmlDocContent);
   const saveDocContent = useWorkbench((s) => s.saveDocContent);
   const loadAssetObjectUrl = useWorkbench((s) => s.loadAssetObjectUrl);
   const syncState = useWorkbench((s) => s.syncState);
@@ -42,9 +49,13 @@ export function DocReaderDrawer(props: { relPath: string | null; onClose: () => 
   /** 冷门代码语种按需加载完成后触发一次重渲染 */
   const [codeLangTick, setCodeLangTick] = useState(0);
 
-  // 扫描文档内代码围栏语言，按需加载冷门语法定义
+  const isPdf = !!relPath && isPdfDocPath(relPath);
+  const isHtml = !!relPath && isHtmlDocPath(relPath);
+  const isMd = !!relPath && isMarkdownDocFile(relPath);
+
+  // 扫描文档内代码围栏语言，按需加载冷门语法定义（仅 Markdown）
   useEffect(() => {
-    if (!relPath || !content) return;
+    if (!relPath || !isMd || !content) return;
     let cancelled = false;
     void ensureDocumentCodeLanguages(content).then((changed) => {
       if (changed && !cancelled) setCodeLangTick((v) => v + 1);
@@ -52,11 +63,11 @@ export function DocReaderDrawer(props: { relPath: string | null; onClose: () => 
     return () => {
       cancelled = true;
     };
-  }, [relPath, content]);
+  }, [relPath, isMd, content]);
 
-  /** 文档里的图片引用 → 仓库相对路径后批量按需加载为 blob URL */
+  /** 文档里的图片引用 → 仓库相对路径后批量按需加载为 blob URL（仅 Markdown） */
   useEffect(() => {
-    if (!relPath || !content) return;
+    if (!relPath || !isMd || !content) return;
     const targets = new Set<string>();
     const re = /!\[[^\]]*\]\(([^)\n]+)\)/g;
     let m: RegExpExecArray | null;
@@ -84,7 +95,7 @@ export function DocReaderDrawer(props: { relPath: string | null; onClose: () => 
     return () => {
       cancelled = true;
     };
-  }, [relPath, content, loadAssetObjectUrl]);
+  }, [relPath, isMd, content, loadAssetObjectUrl]);
 
   // 抽屉关闭时释放所有 blob URL
   useEffect(() => {
@@ -96,16 +107,21 @@ export function DocReaderDrawer(props: { relPath: string | null; onClose: () => 
 
   useEffect(() => {
     if (!relPath) return;
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
     setEditing(false);
     setShowToc(false);
     setContent('');
     setOriginal('');
     setAssetUrls({});
+    setError(null);
+    // PDF 由 DocPdfPreview 自行读取二进制并渲染，这里不做文本拉取
+    if (isPdfDocPath(relPath)) {
+      setLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
     void (async () => {
-      const res = await readDocContent(relPath);
+      const res = isHtmlDocPath(relPath) ? await readHtmlDocContent(relPath) : await readDocContent(relPath);
       if (cancelled) return;
       if ('error' in res) {
         setError(res.error);
@@ -118,12 +134,12 @@ export function DocReaderDrawer(props: { relPath: string | null; onClose: () => 
     return () => {
       cancelled = true;
     };
-  }, [relPath, readDocContent]);
+  }, [relPath, readDocContent, readHtmlDocContent]);
 
   const toc: DocTocItem[] = useMemo(() => extractToc(content), [content]);
   const stats = useMemo(() => countDocStats(content), [content]);
   const html = useMemo(() => {
-    if (!relPath) return '';
+    if (!relPath || !isMd) return '';
     return markdownToHtml(content, {
       lang: 'zh',
       addHeadingIds: true,
@@ -136,7 +152,7 @@ export function DocReaderDrawer(props: { relPath: string | null; onClose: () => 
         return src;
       },
     });
-  }, [relPath, content, assetUrls, codeLangTick]);
+  }, [relPath, isMd, content, assetUrls, codeLangTick]);
 
   const dirty = content !== original;
   const isDirtyOnSync = relPath ? syncState.dirtyDocs?.includes(relPath) : false;
@@ -177,7 +193,7 @@ export function DocReaderDrawer(props: { relPath: string | null; onClose: () => 
   return (
     <BottomSheet open={!!relPath} onClose={handleClose} maxHeight="96%" label="知识库文档">
       <SheetHeader
-        title={stripMdExtension(getBaseName(relPath))}
+        title={stripDocExtension(getBaseName(relPath))}
         left={
           <button
             type="button"
@@ -268,7 +284,7 @@ export function DocReaderDrawer(props: { relPath: string | null; onClose: () => 
                   保存
                 </button>
               </>
-            ) : (
+            ) : isMd ? (
               <button
                 type="button"
                 onClick={() => setEditing(true)}
@@ -291,14 +307,36 @@ export function DocReaderDrawer(props: { relPath: string | null; onClose: () => 
                 <Pencil size={14} strokeWidth={2} />
                 编辑
               </button>
+            ) : (
+              <span
+                style={{
+                  padding: '5px 10px',
+                  borderRadius: 8,
+                  fontSize: 'calc(11.5px * var(--fs))',
+                  fontWeight: 600,
+                  background: 'var(--bg-subtle)',
+                  color: 'var(--text-3)',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {isPdf ? 'PDF 只读' : 'HTML 只读'}
+              </span>
             )}
           </div>
         }
       />
 
       <div
-        className="m-scroll"
-        style={{ flex: 1, overflowY: 'auto', padding: '10px 16px 24px', display: 'flex', flexDirection: 'column', gap: 10 }}
+        className={isPdf ? undefined : 'm-scroll'}
+        style={{
+          flex: 1,
+          minHeight: 0,
+          overflowY: isPdf ? 'hidden' : 'auto',
+          padding: isPdf ? '10px 16px 12px' : '10px 16px 24px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 10,
+        }}
       >
         <div
           style={{
@@ -310,20 +348,33 @@ export function DocReaderDrawer(props: { relPath: string | null; onClose: () => 
             flexWrap: 'wrap',
           }}
         >
-          <span className="ap-din" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, minWidth: 0 }}>
-            docs/{relPath}
-          </span>
-          {!loading && !error && (
-            <span className="ap-din">
-              {stats.words} 字 · 约 {stats.readMinutes} 分钟
+          <span style={{ display: 'flex', flex: 1, minWidth: 0, alignItems: 'center', gap: 6 }}>
+            <span
+              className="ap-din"
+              style={{
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                flex: 1,
+                minWidth: 0,
+              }}
+            >
+              docs/{relPath}
             </span>
-          )}
+            {stats.words > 0 && isMd && (
+              <span className="ap-din" style={{ flexShrink: 0 }}>
+                {stats.words} 字 · 约 {stats.readMinutes} 分钟
+              </span>
+            )}
+          </span>
           {isDirtyOnSync && (
             <span style={{ color: 'var(--status-orange)', fontWeight: 600 }}>有未推送修改</span>
           )}
         </div>
 
-        {loading ? (
+        {isPdf ? (
+          <DocPdfPreview relPath={relPath} />
+        ) : loading ? (
           <div
             style={{
               padding: '48px 0',
@@ -368,6 +419,37 @@ export function DocReaderDrawer(props: { relPath: string | null; onClose: () => 
               fontFamily: 'var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace)',
             }}
           />
+        ) : isHtml ? (
+          <>
+            <iframe
+              title={`${getBaseName(relPath)} 预览`}
+              // 安全基线：sandbox="" 完全禁用脚本（含内联事件、javascript: 链接）与同源访问，仅保留排版渲染
+              sandbox=""
+              referrerPolicy="no-referrer"
+              srcDoc={content}
+              style={{
+                width: '100%',
+                flex: 1,
+                minHeight: '58vh',
+                border: '1px solid var(--hairline-soft)',
+                borderRadius: 12,
+                background: '#ffffff',
+              }}
+            />
+            <div
+              style={{
+                marginTop: 2,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                fontSize: 'calc(11.5px * var(--fs))',
+                color: 'var(--text-3)',
+              }}
+            >
+              <Eye size={13} strokeWidth={2} />
+              HTML 只读预览 · 已禁用脚本执行，外部链接不可跳转
+            </div>
+          </>
         ) : (
           <>
             {showToc && toc.length > 0 && (

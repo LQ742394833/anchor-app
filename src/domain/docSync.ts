@@ -47,6 +47,25 @@ export function isMarkdownDocPath(relPath: string): boolean {
   return /\.(?:md|markdown)$/i.test(relPath);
 }
 
+/** 判断路径是否为 HTML 文档（`.html` / `.htm`，仅预览，不支持编辑） */
+export function isHtmlDocPath(relPath: string): boolean {
+  return /\.html?$/i.test(relPath);
+}
+
+/** 判断路径是否为 PDF 文档（仅预览，不支持编辑） */
+export function isPdfDocPath(relPath: string): boolean {
+  return /\.pdf$/i.test(relPath);
+}
+
+/** 判断路径是否为知识库受管文档（Markdown / PDF / HTML），与同步引擎目录索引同口径 */
+export function isManageableDocPath(relPath: string): boolean {
+  if (!relPath || relPath === 'meta.json') return false;
+  return isMarkdownDocPath(relPath) || isPdfDocPath(relPath) || isHtmlDocPath(relPath);
+}
+
+/** 知识库空目录占位文件名（点开头，PC 端 `walk_docs_dir` 会忽略该文件但保留目录） */
+export const DOC_DIR_PLACEHOLDER_NAME = '.keep';
+
 /**
  * 构造文档内引用附件（`attachments/<file>`）的可移植相对路径。
  * 文档位于 `docs/<docRelPath>`，到工作区根的层级数是 docRelPath 的路径段数（至少 1 层）。

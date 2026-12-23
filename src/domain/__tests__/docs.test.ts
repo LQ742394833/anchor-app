@@ -2,20 +2,31 @@ import { describe, expect, it } from 'vitest';
 import type { Note } from '../types';
 import {
   buildConsolidatedNotesMarkdown,
+  buildDocMarkdownLink,
   buildDocTemplate,
   buildDocTree,
   clampDocsSidebarWidth,
   computeAttachmentRelPath,
   countDocStats,
+  ensureExternalDocFileName,
   ensureMdFileName,
+  ensureRenamedDocFileName,
   extractExternalMarkdownAssets,
   extractToc,
   extractWorkspaceAttachmentRelPath,
+  isHtmlDocPath,
+  isManageableDocFile,
+  isMarkdownDocFile,
+  isPdfDocPath,
   pruneDocOrderOnDelete,
+  prunePinnedDocsOnDelete,
   remapDocOrderOnRename,
+  remapPinnedDocsOnRename,
   reorderDocSiblings,
+  resolveDuplicateDocRelPath,
   resolveUniqueDocRelPath,
   shouldFlushDocEditor,
+  stripDocExtension,
   suggestConsolidatedDocTitle,
   type DocEntry,
 } from '../docs';
@@ -266,5 +277,99 @@ describe('docs domain helpers', () => {
     expect(clampDocsSidebarWidth(120, 1280)).toBe(200);
     expect(clampDocsSidebarWidth(600, 1280)).toBe(480);
     expect(clampDocsSidebarWidth(440, 760)).toBe(340);
+  });
+});
+
+describe('docs domain 受管文档类型与新建/重命名/副本辅助', () => {
+  it('三种受管文档类型判定互斥且大小写不敏感', () => {
+    expect(isMarkdownDocFile('a.md')).toBe(true);
+    expect(isMarkdownDocFile('a.MARKDOWN')).toBe(true);
+    expect(isMarkdownDocFile('a.pdf')).toBe(false);
+    expect(isMarkdownDocFile('a.html')).toBe(false);
+    expect(isPdfDocPath('目录/方案.PDF')).toBe(true);
+    expect(isPdfDocPath('目录/方案.md')).toBe(false);
+    expect(isHtmlDocPath('页面/报告.HTM')).toBe(true);
+    expect(isHtmlDocPath('页面/报告.html')).toBe(true);
+    expect(isHtmlDocPath('页面/报告.md')).toBe(false);
+    expect(isHtmlDocPath(null)).toBe(false);
+    // 受管集合 = 三者并集，非受管资源文件一律 false
+    expect(isManageableDocFile('a.md')).toBe(true);
+    expect(isManageableDocFile('a.pdf')).toBe(true);
+    expect(isManageableDocFile('a.htm')).toBe(true);
+    expect(isManageableDocFile('img/a.png')).toBe(false);
+    expect(isManageableDocFile('a.md.bak')).toBe(false);
+    expect(isManageableDocFile('')).toBe(false);
+  });
+
+  it('stripDocExtension 剥离全部受管后缀', () => {
+    expect(stripDocExtension('方案.md')).toBe('方案');
+    expect(stripDocExtension('方案.markdown')).toBe('方案');
+    expect(stripDocExtension('手册.pdf')).toBe('手册');
+    expect(stripDocExtension('报告.html')).toBe('报告');
+    expect(stripDocExtension('报告.htm')).toBe('报告');
+    // 仅剥离一个后缀，非受管后缀原样保留
+    expect(stripDocExtension('归档.md.bak')).toBe('归档.md.bak');
+  });
+
+  it('ensureRenamedDocFileName 按原文件保留受管后缀，支持 html/htm', () => {
+    expect(ensureRenamedDocFileName('新名字', '旧.md')).toBe('新名字.md');
+    expect(ensureRenamedDocFileName('新名字.md', '旧.md')).toBe('新名字.md');
+    expect(ensureRenamedDocFileName('新名字', '旧.markdown')).toBe('新名字.markdown');
+    expect(ensureRenamedDocFileName('新名字', '旧.pdf')).toBe('新名字.pdf');
+    expect(ensureRenamedDocFileName('新名字.pdf', '旧.pdf')).toBe('新名字.pdf');
+    expect(ensureRenamedDocFileName('新名字', '旧.html')).toBe('新名字.html');
+    expect(ensureRenamedDocFileName('新名字', '旧.htm')).toBe('新名字.htm');
+    // 空名称兜底 + 非法字符清洗
+    expect(ensureRenamedDocFileName('   ', '旧.pdf')).toBe('未命名文档.pdf');
+    expect(ensureRenamedDocFileName('a/b:c', '旧.html')).toBe('a-b-c.html');
+  });
+
+  it('ensureExternalDocFileName 支持 pdf / html / htm 与 md 缺省', () => {
+    expect(ensureExternalDocFileName('手册', '旧.pdf')).toBe('手册.pdf');
+    expect(ensureExternalDocFileName('手册', '旧.html')).toBe('手册.html');
+    expect(ensureExternalDocFileName('手册', '旧.htm')).toBe('手册.htm');
+    expect(ensureExternalDocFileName('笔记.markdown')).toBe('笔记.markdown');
+    expect(ensureExternalDocFileName('笔记', '旧.markdown')).toBe('笔记.markdown');
+    expect(ensureExternalDocFileName('笔记')).toBe('笔记.md');
+    expect(ensureExternalDocFileName('  ')).toBe('未命名文档.md');
+  });
+
+  it('resolveDuplicateDocRelPath 生成递进的副本文件名', () => {
+    const existing = ['方案/架构.md', '方案/架构 副本.md'];
+    expect(resolveDuplicateDocRelPath(existing, '方案/架构.md', 'zh')).toBe('方案/架构 副本 2.md');
+    expect(resolveDuplicateDocRelPath([], '方案/架构.md', 'zh')).toBe('方案/架构 副本.md');
+    expect(resolveDuplicateDocRelPath([], 'a.md', 'en')).toBe('a Copy.md');
+  });
+
+  it('remapPinnedDocsOnRename / prunePinnedDocsOnDelete 同步收藏列表', () => {
+    const pinned = ['a.md', 'dir/b.md', 'dir/sub/c.md'];
+    // 文件改名：仅全等项映射
+    expect(remapPinnedDocsOnRename(pinned, 'a.md', 'x.md', false)).toEqual([
+      'x.md',
+      'dir/b.md',
+      'dir/sub/c.md',
+    ]);
+    // 目录改名：前缀下全部映射且顺序保持
+    expect(remapPinnedDocsOnRename(pinned, 'dir', 'newdir', true)).toEqual([
+      'a.md',
+      'newdir/b.md',
+      'newdir/sub/c.md',
+    ]);
+    // 无变化时原样返回
+    expect(remapPinnedDocsOnRename(pinned, 'a.md', 'a.md', false)).toBe(pinned);
+    // 删除：目录连同子项一并清理
+    expect(prunePinnedDocsOnDelete(pinned, 'dir', true)).toEqual(['a.md']);
+    expect(prunePinnedDocsOnDelete(pinned, 'a.md', false)).toEqual(['dir/b.md', 'dir/sub/c.md']);
+  });
+
+  it('buildDocMarkdownLink 生成相对引用链接（含标题与锚点转义）', () => {
+    expect(buildDocMarkdownLink('', '方案/架构.md')).toBe('[架构](./方案/架构.md)');
+    expect(buildDocMarkdownLink('方案/架构.md', '索引.md')).toBe('[索引](../索引.md)');
+    expect(buildDocMarkdownLink('方案/架构.md', '方案/架构.md')).toBe('[架构](./架构.md)');
+    expect(buildDocMarkdownLink('', '手册.pdf')).toBe('[手册](./手册.pdf)');
+    expect(buildDocMarkdownLink('', '页面/报告.html')).toBe('[报告](./页面/报告.html)');
+    expect(buildDocMarkdownLink('', '方案/架构.md', '设计要点')).toBe(
+      '[架构 § 设计要点](./方案/架构.md#设计要点)',
+    );
   });
 });

@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DOC_DIR_PLACEHOLDER_NAME,
   buildAttachmentFileName,
   buildAttachmentLinkFromDoc,
   buildAttachmentImageMarkdown,
   buildConflictCopyRelPath,
   formatConflictStamp,
+  isHtmlDocPath,
+  isManageableDocPath,
   isMarkdownDocPath,
+  isPdfDocPath,
   resolveDocAssetRelPath,
 } from '../docSync';
 
@@ -65,5 +69,33 @@ describe('domain/docSync 冲突副本与附件路径', () => {
     expect(id.startsWith('att-1234-')).toBe(true);
     expect(relPath).toBe(`attachments/${id}.png`);
     expect(relPath).toMatch(/^attachments\/att-[0-9a-f]+-[a-z0-9]+\.png$/);
+  });
+});
+
+describe('domain/docSync 受管文档判定与空目录占位', () => {
+  it('isManageableDocPath 覆盖 Markdown / PDF / HTML，并排除 meta.json、占位文件与资源', () => {
+    expect(isMarkdownDocPath('a.md')).toBe(true);
+    expect(isMarkdownDocPath('a.markdown')).toBe(true);
+    expect(isPdfDocPath('手册.pdf')).toBe(true);
+    expect(isHtmlDocPath('页面.html')).toBe(true);
+    expect(isHtmlDocPath('页面.HTM')).toBe(true);
+
+    expect(isManageableDocPath('a.md')).toBe(true);
+    expect(isManageableDocPath('a.pdf')).toBe(true);
+    expect(isManageableDocPath('a.html')).toBe(true);
+    expect(isManageableDocPath('a.htm')).toBe(true);
+
+    // 元数据、空目录占位、docs 内资源与非受管后缀都不进入目录索引
+    expect(isManageableDocPath('meta.json')).toBe(false);
+    expect(isManageableDocPath(`dir/${DOC_DIR_PLACEHOLDER_NAME}`)).toBe(false);
+    expect(isManageableDocPath('img/local.png')).toBe(false);
+    expect(isManageableDocPath('a.md.bak')).toBe(false);
+    expect(isManageableDocPath('')).toBe(false);
+  });
+
+  it('DOC_DIR_PLACEHOLDER_NAME 为点开头的 .keep（PC 端扫描忽略但保留目录）', () => {
+    expect(DOC_DIR_PLACEHOLDER_NAME).toBe('.keep');
+    expect(DOC_DIR_PLACEHOLDER_NAME.startsWith('.')).toBe(true);
+    expect(isMarkdownDocPath(DOC_DIR_PLACEHOLDER_NAME)).toBe(false);
   });
 });

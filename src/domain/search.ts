@@ -238,3 +238,58 @@ export function searchWorkspace(
 
   return mergeBucketsWithQuota(buckets, limit);
 }
+
+/** 移动端知识库文档检索候选：目录索引 + 已缓存正文（离线可搜） */
+export interface DocSearchCandidate {
+  relPath: string;
+  name: string;
+  isDir: boolean;
+  /** 已缓存正文（未缓存时为空串，仅按标题/路径命中） */
+  content?: string;
+}
+
+/** 知识库文档命中结果 */
+export interface DocSearchHit {
+  relPath: string;
+  title: string;
+  /** 命中位置说明（路径 / 正文片段） */
+  subtitle: string;
+}
+
+/**
+ * 在知识库文档中检索：匹配文档名、路径与已缓存正文片段。
+ * 独立于 `searchWorkspace`（后者只关心任务 / 项目 / 随手记 / 便签），
+ * 结果按标题命中优先、正文命中其次排序，命中正文时截取上下文片段。
+ */
+export function searchDocs(
+  candidates: DocSearchCandidate[],
+  rawQuery: string,
+  limit = 12,
+): DocSearchHit[] {
+  const q = rawQuery.trim().toLowerCase();
+  if (!q) return [];
+  const hits: Array<DocSearchHit & { rank: number }> = [];
+  for (const item of candidates) {
+    if (item.isDir) continue;
+    const baseName = item.name.replace(/\.(?:md|markdown|pdf|html?)$/i, '');
+    const titleHit = baseName.toLowerCase().includes(q);
+    const pathHit = item.relPath.toLowerCase().includes(q);
+    const plain = item.content ? markdownToPlainText(item.content) : '';
+    const contentIdx = plain ? plain.toLowerCase().indexOf(q) : -1;
+    if (!titleHit && !pathHit && contentIdx < 0) continue;
+    let subtitle = item.relPath;
+    if (contentIdx >= 0) {
+      const start = Math.max(0, contentIdx - 18);
+      const raw = plain.slice(start, contentIdx + q.length + 34).replace(/\s+/g, ' ').trim();
+      subtitle = `${start > 0 ? '…' : ''}${raw}${start + q.length + 34 < plain.length ? '…' : ''}`;
+    }
+    hits.push({
+      relPath: item.relPath,
+      title: baseName || item.name,
+      subtitle,
+      rank: titleHit ? 0 : contentIdx >= 0 ? 1 : 2,
+    });
+  }
+  hits.sort((a, b) => a.rank - b.rank || a.relPath.localeCompare(b.relPath));
+  return hits.slice(0, limit).map(({ relPath, title, subtitle }) => ({ relPath, title, subtitle }));
+}

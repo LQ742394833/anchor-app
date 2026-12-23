@@ -6,10 +6,11 @@ import type { SyncConfig, UiPrefs } from '@/app-types';
 /**
  * IndexedDB 本地存储层（离线优先的核心）。
  *
- * 数据库结构（anchor-mobile-db v2）：
- * - `kv`     : 单例键值存储，保存工作区快照、知识库目录树、同步配置、同步状态、界面偏好
- * - `docs`   : 知识库 Markdown 正文缓存（按需拉取后写入，键为 relPath）
- * - `assets` : 附件二进制缓存（图片等，键为 relPath，值为 Blob + sha）
+ * 数据库结构（anchor-mobile-db v3）：
+ * - `kv`       : 单例键值存储，保存工作区快照、知识库目录树、同步配置、同步状态、界面偏好、收藏置顶列表
+ * - `docs`     : 知识库 Markdown / HTML 正文缓存（按需拉取后写入，键为 relPath）
+ * - `assets`   : 附件二进制缓存（图片等，键为 relPath，值为 Blob + sha）
+ * - `docBlobs` : 知识库 PDF 等二进制文档缓存（按需拉取后写入，键为 relPath，值为 Blob + sha）
  *
  * 协作对象：
  * - `store/workbench.ts` 负责读写工作区与偏好、文档/附件缓存
@@ -17,7 +18,7 @@ import type { SyncConfig, UiPrefs } from '@/app-types';
  */
 
 const DB_NAME = 'anchor-mobile-db';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 /** 知识库文档本地缓存条目（含未推送编辑状态） */
 export interface CachedDoc {
@@ -167,6 +168,10 @@ function getDb(): Promise<IDBPDatabase> {
         if (!db.objectStoreNames.contains('assets')) {
           db.createObjectStore('assets');
         }
+        // v3 新增：PDF 等二进制文档正文缓存（与图片附件缓存分离，避免混用解析口径）
+        if (!db.objectStoreNames.contains('docBlobs')) {
+          db.createObjectStore('docBlobs');
+        }
       },
     });
   }
@@ -260,6 +265,51 @@ export async function setCachedAsset(entry: CachedAsset): Promise<void> {
 export async function deleteCachedAsset(relPath: string): Promise<void> {
   const db = await getDb();
   await db.delete('assets', relPath);
+}
+
+/** 知识库二进制文档缓存条目（PDF 预览用） */
+export interface CachedDocBlob {
+  relPath: string;
+  blob: Blob;
+  /** 对应远端 blob sha（用于判断缓存是否过期） */
+  sha?: string;
+  updatedAt: number;
+}
+
+/** 读取单个二进制文档缓存 */
+export async function getCachedDocBlob(relPath: string): Promise<CachedDocBlob | undefined> {
+  const db = await getDb();
+  return (await db.get('docBlobs', relPath)) as CachedDocBlob | undefined;
+}
+
+/** 写入或覆盖二进制文档缓存 */
+export async function setCachedDocBlob(entry: CachedDocBlob): Promise<void> {
+  const db = await getDb();
+  await db.put('docBlobs', entry, entry.relPath);
+}
+
+/** 删除单个二进制文档缓存 */
+export async function deleteCachedDocBlob(relPath: string): Promise<void> {
+  const db = await getDb();
+  await db.delete('docBlobs', relPath);
+}
+
+/** 读取全部二进制文档缓存（知识库移动/删除时同步迁移或清理缓存键） */
+export async function getAllCachedDocBlobs(): Promise<CachedDocBlob[]> {
+  const db = await getDb();
+  return (await db.getAll('docBlobs')) as CachedDocBlob[];
+}
+
+/** 读取收藏置顶的知识库文档 relPath 列表（本地偏好，不入 Git） */
+export async function getPinnedDocs(): Promise<string[]> {
+  const list = await kvGet<string[]>('pinnedDocs');
+  return Array.isArray(list) ? list.filter((p) => typeof p === 'string' && p.length > 0) : [];
+}
+
+/** 保存收藏置顶的知识库文档 relPath 列表（本地偏好，不入 Git，与 PC config.json 同口径） */
+export async function savePinnedDocs(list: string[]): Promise<void> {
+  const unique = Array.from(new Set(list.filter((p) => typeof p === 'string' && p.length > 0)));
+  await kvSet('pinnedDocs', unique);
 }
 
 /** 读取 localStorage 中的同步配置镜像（解析失败或结构不合法返回 null） */
@@ -365,7 +415,12 @@ export async function savePrefs(prefs: UiPrefs): Promise<void> {
  */
 export async function clearAllLocalData(): Promise<void> {
   const db = await getDb();
-  await Promise.all([db.clear('kv'), db.clear('docs'), db.clear('assets')]);
+  await Promise.all([
+    db.clear('kv'),
+    db.clear('docs'),
+    db.clear('assets'),
+    db.clear('docBlobs'),
+  ]);
   try {
     localStorage.removeItem(PREFS_STORAGE_KEY);
     // 同步配置镜像也一并清掉，否则下次启动会被当作「丢了配置」而自动回填

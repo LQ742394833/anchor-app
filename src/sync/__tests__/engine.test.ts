@@ -7,7 +7,14 @@ import type { SyncConfig } from '@/app-types';
 import { SyncError } from '@/app-types';
 import { EMPTY_SYNC_STATE, type CachedDoc, type SyncState } from '@/storage/db';
 import { base64ToUtf8, utf8ToBase64, parseRepoPath, normalizeRepoPath } from '../gitee';
-import { formatCommitMessage, runSync, serializeShard, testConnection, type SyncStorageAdapter } from '../engine';
+import {
+  buildDocsIndexFromTree,
+  formatCommitMessage,
+  runSync,
+  serializeShard,
+  testConnection,
+  type SyncStorageAdapter,
+} from '../engine';
 import type { HttpTransport, TransportRequest, TransportResponse } from '../transport';
 
 /** 测试用配置：仓库 owner/repo，分支 main，假令牌 */
@@ -726,5 +733,45 @@ describe('sync/engine 双向同步', () => {
       transport,
     );
     expect(ok).toEqual({ ok: true, branch: 'main', sha: expect.any(String) });
+  });
+});
+
+describe('sync/engine buildDocsIndexFromTree 目录索引合成', () => {
+  it('仅含 .keep 的空目录产出目录节点；受管 Markdown/PDF/HTML 进文件节点；资源与占位文件不入索引', () => {
+    const entries = [
+      { path: 'docs/meta.json', sha: 's1', size: 10, type: 'blob' as const },
+      { path: 'docs/空目录/.keep', sha: 's2', size: 0, type: 'blob' as const },
+      { path: 'docs/方案/a.md', sha: 's3', size: 12, type: 'blob' as const },
+      { path: 'docs/方案/手册.pdf', sha: 's4', size: 99, type: 'blob' as const },
+      { path: 'docs/方案/页面.html', sha: 's5', size: 50, type: 'blob' as const },
+      { path: 'docs/方案/img/local.png', sha: 's6', size: 30, type: 'blob' as const },
+      { path: 'docs/方案', sha: 's7', size: 0, type: 'tree' as const },
+      { path: 'attachments/a.png', sha: 's8', size: 20, type: 'blob' as const },
+    ];
+    const index = buildDocsIndexFromTree(entries);
+    const byPath = new Map(index.map((e) => [e.relPath, e]));
+
+    // 空目录与资源目录都补齐了目录节点，且目录节点标记 isDir
+    expect(byPath.get('空目录')?.isDir).toBe(true);
+    expect(byPath.get('方案')?.isDir).toBe(true);
+    expect(byPath.get('方案/img')?.isDir).toBe(true);
+
+    // 只有受管文档是文件节点
+    const files = index.filter((e) => !e.isDir).map((e) => e.relPath).sort();
+    expect(files).toEqual(['方案/a.md', '方案/手册.pdf', '方案/页面.html'].sort());
+
+    // 非 docs/ 路径、meta.json、`.keep`、资源文件都不成为节点
+    expect(byPath.has('meta.json')).toBe(false);
+    expect(byPath.has('空目录/.keep')).toBe(false);
+    expect(byPath.has('方案/img/local.png')).toBe(false);
+    expect(byPath.has('attachments/a.png')).toBe(false);
+
+    // 按 relPath 升序返回
+    const paths = index.map((e) => e.relPath);
+    expect(paths).toEqual([...paths].sort((a, b) => a.localeCompare(b)));
+  });
+
+  it('空树返回空索引', () => {
+    expect(buildDocsIndexFromTree([])).toEqual([]);
   });
 });

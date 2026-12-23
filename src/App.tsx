@@ -7,10 +7,8 @@ import {
   CheckCircle2,
   Cloud,
   Lightbulb,
-  Moon,
   RefreshCw,
   Search,
-  Sun,
 } from 'lucide-react';
 import type { Note, Task, TaskStatus } from '@/domain/types';
 import type { MobileTab, TaskListFilter, TaskSubView } from '@/app-types';
@@ -98,7 +96,6 @@ export function App() {
   const hydrated = useWorkbench((s) => s.hydrated);
   const loadError = useWorkbench((s) => s.loadError);
   const prefs = useWorkbench((s) => s.prefs);
-  const setTheme = useWorkbench((s) => s.setTheme);
   const syncNow = useWorkbench((s) => s.syncNow);
   const syncing = useWorkbench((s) => s.syncing);
   const showToast = useWorkbench((s) => s.showToast);
@@ -131,6 +128,8 @@ export function App() {
   const [syncOpen, setSyncOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
+  /** 全局搜索选中的知识库文档：切到知识库页后由 KnowledgeTab 打开并自增 seq 复用 */
+  const [docOpenRequest, setDocOpenRequest] = useState<{ relPath: string; seq: number } | null>(null);
   /** Android 原生壳的新版本检查结果（仅 available 时有值） */
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
 
@@ -207,17 +206,6 @@ export function App() {
 
   /* ---------- 顶栏动作 ---------- */
 
-  /** 主题快捷切换：仅动态极性诗境（海月潮生）可直接切换；固定极性诗境提示去设置里换诗境 */
-  const handleToggleTheme = useCallback(() => {
-    if (prefs.uiSkin !== 'nautical') {
-      showToast('当前诗境为固定深浅，请在设置中切换诗境');
-      return;
-    }
-    const next = polarity === 'dark' ? 'light' : 'dark';
-    void setTheme(next);
-    showToast(next === 'dark' ? '已切换深色' : '已切换浅色');
-  }, [prefs.uiSkin, polarity, setTheme, showToast]);
-
   /** 手动刷新：未配置同步时直接打开设置 */
   const handleManualSync = useCallback(async () => {
     if (syncing) return;
@@ -274,6 +262,13 @@ export function App() {
     setTab('tasks');
     setTaskSubView('projects');
     setProjectFilter(id);
+  }, []);
+
+  /** 搜索选中知识库文档：切到知识库页并请求打开阅读抽屉 */
+  const handlePickDoc = useCallback((relPath: string) => {
+    setSearchOpen(false);
+    setTab('knowledge');
+    setDocOpenRequest((prev) => ({ relPath, seq: (prev?.seq ?? 0) + 1 }));
   }, []);
 
   const tabIndex = useMemo(() => Math.max(0, TAB_META.findIndex((t) => t.key === tab)), [tab]);
@@ -378,13 +373,6 @@ export function App() {
               className={syncing ? 'ap-spin' : undefined}
             />
           </HeaderIconButton>
-          <HeaderIconButton label="切换深浅" onClick={handleToggleTheme}>
-            {polarity === 'dark' ? (
-              <Sun size={17} strokeWidth={1.9} />
-            ) : (
-              <Moon size={17} strokeWidth={1.9} />
-            )}
-          </HeaderIconButton>
           <HeaderIconButton
             label="外观与字号"
             onClick={() => setAppearanceOpen((v) => !v)}
@@ -454,7 +442,7 @@ export function App() {
                 onNewTaskOnDate={(ymd) => openNewTask({ due: ymd })}
               />
             )}
-            {tab === 'knowledge' && <KnowledgeTab />}
+            {tab === 'knowledge' && <KnowledgeTab openRequest={docOpenRequest} />}
             {tab === 'notes' && (
               <NotesTab
                 onEditNote={(note) => setNoteEditor({ open: true, note })}
@@ -569,6 +557,7 @@ export function App() {
           setSearchOpen(false);
           openNoteById(id);
         }}
+        onPickDoc={handlePickDoc}
       />
 
       {/* Android 新版本提示条 */}

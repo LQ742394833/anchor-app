@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
@@ -11,6 +11,46 @@ const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 
 };
 const appVersion = process.env.VITE_APP_VERSION || pkg.version || '0.0.0';
 const appVersionCode = process.env.VITE_APP_VERSION_CODE || '0';
+
+/**
+ * 开发态按需响应、构建态静默拷贝 `pdfjs-dist/cmaps` 离线中文字符映射表，零污染源码仓库。
+ * PDF.js 解析中文等 CJK 字体时需要 CMap 文件；不拷贝会退化为乱码，且离线不可用。
+ */
+function pdfCmapsAssetPlugin(): Plugin {
+  const cmapsSrcDir = path.resolve(__dirname, 'node_modules/pdfjs-dist/cmaps');
+  let outDir = path.resolve(__dirname, 'dist');
+  return {
+    name: 'anchor-mobile-pdf-cmaps-assets',
+    configResolved(cfg) {
+      outDir = path.resolve(cfg.root, cfg.build.outDir);
+    },
+    configureServer(server) {
+      server.middlewares.use('/pdf-cmaps', (req, res, next) => {
+        const cleanName = path.basename((req.url || '').split('?')[0] || '');
+        if (!cleanName || !cleanName.endsWith('.bcmap')) {
+          next();
+          return;
+        }
+        const filePath = path.join(cmapsSrcDir, cleanName);
+        if (!fs.existsSync(filePath)) {
+          next();
+          return;
+        }
+        res.setHeader('Content-Type', 'application/octet-stream');
+        fs.createReadStream(filePath).pipe(res);
+      });
+    },
+    closeBundle() {
+      if (!fs.existsSync(cmapsSrcDir)) return;
+      const targetDir = path.join(outDir, 'pdf-cmaps');
+      fs.mkdirSync(targetDir, { recursive: true });
+      for (const name of fs.readdirSync(cmapsSrcDir)) {
+        if (!name.endsWith('.bcmap')) continue;
+        fs.copyFileSync(path.join(cmapsSrcDir, name), path.join(targetDir, name));
+      }
+    },
+  };
+}
 
 /**
  * Anchor 移动端 Vite 构建配置。
@@ -27,6 +67,7 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
+    pdfCmapsAssetPlugin(),
     VitePWA({
       // 自动更新：新版本 Service Worker 就绪后接管，无需用户手动清缓存
       registerType: 'autoUpdate',
@@ -49,8 +90,20 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // 静态资源预缓存，弱网/断网可秒开；/api/* 请求不拦截
+        // 静态资源预缓存，弱网/断网可秒开；/api/* 请求不拦截。
+        // pdf-cmaps 中文 CMap 体积大且仅在打开 PDF 时用到，走运行时缓存（StaleWhileRevalidate）按需拉取
         globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
+        globIgnores: ['pdf-cmaps/**'],
+        runtimeCaching: [
+          {
+            urlPattern: /\/pdf-cmaps\/.*\.bcmap$/,
+            handler: 'StaleWhileRevalidate',
+            options: {
+              cacheName: 'anchor-pdf-cmaps',
+              expiration: { maxEntries: 200, maxAgeSeconds: 60 * 60 * 24 * 30 },
+            },
+          },
+        ],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//],
         cleanupOutdatedCaches: true,

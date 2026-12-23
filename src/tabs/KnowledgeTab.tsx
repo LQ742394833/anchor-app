@@ -4,13 +4,21 @@ import {
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
+  Copy,
+  FileCode2,
   FileText,
   Folder,
   FolderClosed,
   FolderOpen,
+  FolderPlus,
   GripVertical,
+  Link2,
   MoreVertical,
+  Pencil,
+  Plus,
   Search,
+  Star,
+  Trash2,
   X,
 } from 'lucide-react';
 import { useWorkbench } from '@/store/workbench';
@@ -18,7 +26,10 @@ import { formatClock, todayStr } from '@/domain/date';
 import {
   buildDocTree,
   countFolderDocsMap,
+  getBaseName,
   getParentRelPath,
+  isHtmlDocPath,
+  isMarkdownDocFile,
   isPdfDocPath,
   reorderDocSiblings,
   stripDocExtension,
@@ -29,6 +40,7 @@ import {
 import { isMarkdownDocPath } from '@/domain/docSync';
 import { DocReaderDrawer } from '@/components/DocReaderDrawer';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { BottomSheet, SheetHeader } from '@/components/sheet';
 
 /** 长按进入拖拽的等待时长（触屏按住超过该时长才进入拖拽，避免与页面滚动冲突） */
 const LONG_PRESS_MS = 380;
@@ -74,30 +86,57 @@ interface DragState {
   y: number;
 }
 
+/** 知识库输入弹窗（新建文档 / 新建目录 / 重命名） */
+type PromptState =
+  | { kind: 'newDoc'; parentDir: string }
+  | { kind: 'newDir'; parentDir: string }
+  | { kind: 'rename'; entry: DocEntry };
+
 /**
- * 知识库页（Phase 2：目录树 + 按需阅读/编辑；Phase 2.1：长按拖拽排序与跨目录移动）：
+ * 知识库页（Phase 2：目录树 + 按需阅读/编辑；Phase 2.1：长按拖拽排序与跨目录移动；Phase 3：文档管理）：
  * - 随同步把远端 `docs/**` 的目录索引写入本地（`docsTree`），按自定义顺序（`meta.docOrder`）展示目录树；
  * - 支持逐级展开/收起、一键全部展开/收起与按文件名/路径筛选；
  * - 长按（触屏约 380ms）目录或文件进入拖拽：拖到兄弟节点上/下半区调整顺序（写入 `meta.docOrder`），
  *   拖到目录中部或拖到折叠目录上悬停自动展开后放入，即移动文件或整个目录到目标目录
  *   （经 `moveDocEntry` 走 Gitee 内容接口「新路径写入 → 旧路径删除」并重写全库相对链接）；
- * - 点击 Markdown 文档打开阅读/编辑抽屉（正文按需拉取并缓存，冲突由同步引擎生成副本）。
+ * - 行尾 `⋯` 打开操作面板：收藏置顶、重命名、创建副本、复制引用链接、在此新建、删除；
+ * - 头部「＋新建」可在根目录新建文档或目录；收藏置顶文档在顶部单独成区展示；
+ * - 点击 Markdown/PDF/HTML 文档打开阅读抽屉（仅 Markdown 可编辑，HTML 以 sandbox 禁用脚本预览）。
  */
-export function KnowledgeTab() {
+export function KnowledgeTab(props: {
+  /** 外部（全局搜索）请求打开的文档；通过 requestId 允许多次打开同一篇 */
+  openRequest?: { relPath: string; seq: number } | null;
+}) {
   const docsTree = useWorkbench((s) => s.docsTree);
   const workspace = useWorkbench((s) => s.workspace);
   const syncState = useWorkbench((s) => s.syncState);
   const syncConfig = useWorkbench((s) => s.syncConfig);
+  const pinnedDocs = useWorkbench((s) => s.pinnedDocs);
   const showToast = useWorkbench((s) => s.showToast);
   const updateDocOrder = useWorkbench((s) => s.updateDocOrder);
   const moveDocEntry = useWorkbench((s) => s.moveDocEntry);
   const deleteDocEntry = useWorkbench((s) => s.deleteDocEntry);
+  const createDocEntry = useWorkbench((s) => s.createDocEntry);
+  const renameDocEntry = useWorkbench((s) => s.renameDocEntry);
+  const duplicateDocEntry = useWorkbench((s) => s.duplicateDocEntry);
+  const togglePinDoc = useWorkbench((s) => s.togglePinDoc);
+  const copyDocRefLink = useWorkbench((s) => s.copyDocRefLink);
   const [query, setQuery] = useState('');
   /** 当前打开的文档 relPath（null 表示未打开阅读抽屉） */
   const [readingRelPath, setReadingRelPath] = useState<string | null>(null);
-  /** 待删除目标（长按/操作菜单选定后弹确认框） */
+  /** 待删除目标（操作菜单选定后弹确认框） */
   const [deleteTarget, setDeleteTarget] = useState<{ relPath: string; name: string; isDir: boolean; fileCount: number } | null>(null);
   const [deleting, setDeleting] = useState(false);
+  /** 行尾 `⋯` 打开的操作面板目标 */
+  const [actionEntry, setActionEntry] = useState<DocEntry | null>(null);
+  /** 新建 / 重命名输入弹窗 */
+  const [prompt, setPrompt] = useState<PromptState | null>(null);
+  const [promptValue, setPromptValue] = useState('');
+  const [promptBusy, setPromptBusy] = useState(false);
+  /** 「＋新建」二级选择面板 */
+  const [creatorOpen, setCreatorOpen] = useState(false);
+  /** 正在执行副本/重命名等远端写操作 */
+  const [busy, setBusy] = useState(false);
   const [expanded, setExpanded] = useState<Record<string, boolean>>(() => {
     try {
       const raw = window.localStorage.getItem('anchor_kb_expanded_v1');
@@ -207,19 +246,26 @@ export function KnowledgeTab() {
   // 只要本地已有目录索引就展示目录树（未配置同步时也允许浏览已同步的索引）
   const renderEmpty = files.length === 0;
 
-  /** 打开文档：Markdown 进入阅读/编辑抽屉；PDF 留待 Phase 3 */
-  const openDoc = useCallback(
-    (relPath: string) => {
-      if (isMarkdownDocPath(relPath)) {
-        setReadingRelPath(relPath);
-        return;
-      }
-      if (isPdfDocPath(relPath)) {
-        showToast('PDF 预览将在 Phase 3 接入');
-      }
-    },
-    [showToast],
-  );
+  /** 打开文档：Markdown / PDF / HTML 统一进入阅读抽屉（PDF/HTML 只读预览，HTML 禁用脚本） */
+  const openDoc = useCallback((relPath: string) => {
+    if (isMarkdownDocPath(relPath) || isPdfDocPath(relPath) || isHtmlDocPath(relPath)) {
+      setReadingRelPath(relPath);
+      return;
+    }
+    showToast('暂不支持预览该类型文件', 'err');
+  }, [showToast]);
+
+  /** 外部请求打开文档（全局搜索跳转）：定位到该文档并展开其祖先目录 */
+  const openRequestSeq = props.openRequest?.seq ?? 0;
+  const openRequestPath = props.openRequest?.relPath ?? '';
+  useEffect(() => {
+    if (!openRequestSeq || !openRequestPath) return;
+    const parent = getParentRelPath(openRequestPath);
+    if (parent) expandAncestors(parent);
+    setQuery('');
+    setReadingRelPath(openRequestPath);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅随外部请求序号变化触发
+  }, [openRequestSeq]);
 
   /** 同目录内调整顺序（拖到兄弟节点前/后） */
   const applyReorder = useCallback(
@@ -618,6 +664,134 @@ export function KnowledgeTab() {
     }
   }, [deleteDocEntry, deleteTarget, deleting, showToast]);
 
+  /** 收藏置顶分区：仅展示仍存在于目录索引中的文档（按收藏顺序） */
+  const pinnedEntries = useMemo(() => {
+    if (pinnedDocs.length === 0) return [];
+    const byRel = new Map(files.map((f) => [f.relPath, f]));
+    return pinnedDocs
+      .map((p) => byRel.get(p))
+      .filter((e): e is DocEntry => !!e && !e.isDir);
+  }, [pinnedDocs, files]);
+
+  /** 打开操作面板（行尾 `⋯`） */
+  const draggingRef = useRef(false);
+  draggingRef.current = !!drag;
+  const openActions = useCallback((entry: DocEntry) => {
+    if (movingRef.current || draggingRef.current) return;
+    setActionEntry(entry);
+  }, []);
+
+  /** 打开输入弹窗（新建文档 / 新建目录 / 重命名） */
+  const openPrompt = useCallback((next: PromptState) => {
+    setActionEntry(null);
+    setCreatorOpen(false);
+    setPrompt(next);
+    if (next.kind === 'rename') {
+      const e = next.entry;
+      setPromptValue(e.isDir ? e.name : stripDocExtension(e.name));
+    } else {
+      setPromptValue('');
+    }
+  }, []);
+
+  /** 提交输入弹窗：新建文档 / 新建目录 / 重命名 */
+  const submitPrompt = useCallback(async () => {
+    const target = prompt;
+    if (!target || promptBusy) return;
+    const raw = promptValue.trim();
+    if (!raw) {
+      showToast('请输入名称', 'err');
+      return;
+    }
+    setPromptBusy(true);
+    try {
+      if (target.kind === 'rename') {
+        const entry = target.entry;
+        const res = await renameDocEntry(entry.relPath, raw);
+        if (!res.ok) {
+          showToast(`重命名失败：${res.error ?? '未知错误'}`, 'err');
+          return;
+        }
+        const parent = getParentRelPath(res.newRelPath);
+        if (parent) expandAncestors(parent);
+        setReadingRelPath((prev) => {
+          if (!prev) return prev;
+          if (prev === entry.relPath) return res.newRelPath;
+          if (entry.isDir && prev.startsWith(`${entry.relPath}/`)) {
+            return `${res.newRelPath}/${prev.slice(entry.relPath.length + 1)}`;
+          }
+          return prev;
+        });
+        setPrompt(null);
+        showToast(`已重命名为「${stripDocExtension(getBaseName(res.newRelPath))}」`);
+        return;
+      }
+      const kind = target.kind === 'newDoc' ? 'doc' : 'dir';
+      const res = await createDocEntry(target.parentDir, raw, kind);
+      if (!res.ok) {
+        showToast(`新建失败：${res.error ?? '未知错误'}`, 'err');
+        return;
+      }
+      if (target.parentDir) expandAncestors(target.parentDir);
+      setPrompt(null);
+      if (kind === 'doc') {
+        setReadingRelPath(res.relPath);
+        showToast(`已新建文档「${stripDocExtension(getBaseName(res.relPath))}」`);
+      } else {
+        showToast(`已新建目录「${getBaseName(res.relPath)}」`);
+      }
+    } finally {
+      setPromptBusy(false);
+    }
+  }, [createDocEntry, expandAncestors, prompt, promptBusy, promptValue, renameDocEntry, showToast]);
+
+  /** 创建副本（仅 Markdown） */
+  const requestDuplicate = useCallback(
+    async (entry: DocEntry) => {
+      if (busy) return;
+      setActionEntry(null);
+      setBusy(true);
+      try {
+        const res = await duplicateDocEntry(entry.relPath);
+        if (!res.ok) {
+          showToast(`创建副本失败：${res.error ?? '未知错误'}`, 'err');
+          return;
+        }
+        const parent = getParentRelPath(res.newRelPath);
+        if (parent) expandAncestors(parent);
+        showToast(`已创建副本「${stripDocExtension(getBaseName(res.newRelPath))}」`);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [busy, duplicateDocEntry, expandAncestors, showToast],
+  );
+
+  /** 复制引用链接 */
+  const requestCopyRefLink = useCallback(
+    async (entry: DocEntry) => {
+      setActionEntry(null);
+      // 当前正在阅读且非同一文档时，链接相对当前文档生成，粘贴后可直接跳转
+      const base = readingRelPath && readingRelPath !== entry.relPath ? readingRelPath : '';
+      const res = await copyDocRefLink(entry.relPath, base);
+      if (!res.ok && !res.link) {
+        showToast('生成引用链接失败', 'err');
+      }
+    },
+    [copyDocRefLink, readingRelPath, showToast],
+  );
+
+  /** 切换收藏（提示文案按切换前的状态决定） */
+  const requestTogglePin = useCallback(
+    async (entry: DocEntry) => {
+      const wasPinned = pinnedDocs.includes(entry.relPath);
+      setActionEntry(null);
+      await togglePinDoc(entry.relPath);
+      showToast(wasPinned ? '已取消收藏' : '已收藏并置顶');
+    },
+    [pinnedDocs, showToast, togglePinDoc],
+  );
+
   /** 行样式：拖拽落点高亮（插入线 / 移入高亮）与拖起源半透明 */
   const rowDragStyle = useCallback(
     (relPath: string): React.CSSProperties => {
@@ -656,47 +830,74 @@ export function KnowledgeTab() {
           flexShrink: 0,
         }}
       >
-        <div style={{ position: 'relative' }}>
-          <span
-            style={{
-              position: 'absolute',
-              left: 12,
-              top: '50%',
-              transform: 'translateY(-50%)',
-              color: 'var(--text-3)',
-              display: 'flex',
-            }}
-          >
-            <Search size={16} strokeWidth={2} />
-          </span>
-          <input
-            className="ap-input"
-            style={{ paddingLeft: 36, paddingRight: 32, paddingTop: 8, paddingBottom: 8, width: '100%' }}
-            placeholder="筛选知识库文档（文件名 / 路径）…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            aria-label="筛选知识库目录"
-          />
-          {query && (
-            <button
-              type="button"
-              onClick={() => setQuery('')}
-              aria-label="清空筛选"
+        {/* 搜索筛选 + ＋新建：新建按钮固定在右侧，窄屏下只压缩输入框 */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
+            <span
               style={{
                 position: 'absolute',
-                right: 10,
+                left: 12,
                 top: '50%',
                 transform: 'translateY(-50%)',
-                border: 0,
-                background: 'transparent',
                 color: 'var(--text-3)',
                 display: 'flex',
-                cursor: 'pointer',
               }}
             >
-              <X size={15} strokeWidth={2} />
-            </button>
-          )}
+              <Search size={16} strokeWidth={2} />
+            </span>
+            <input
+              className="ap-input"
+              style={{ paddingLeft: 36, paddingRight: 32, paddingTop: 8, paddingBottom: 8, width: '100%' }}
+              placeholder="筛选知识库文档（文件名 / 路径）…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              aria-label="筛选知识库目录"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                aria-label="清空筛选"
+                style={{
+                  position: 'absolute',
+                  right: 10,
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  border: 0,
+                  background: 'transparent',
+                  color: 'var(--text-3)',
+                  display: 'flex',
+                  cursor: 'pointer',
+                }}
+              >
+                <X size={15} strokeWidth={2} />
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setCreatorOpen(true)}
+            aria-label="新建文档或目录"
+            className="ap-tap"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 3,
+              flexShrink: 0,
+              padding: '9px 12px',
+              borderRadius: 10,
+              border: 0,
+              background: 'var(--accent)',
+              color: 'var(--accent-ink)',
+              fontSize: 'calc(12.5px * var(--fs))',
+              fontWeight: 600,
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <Plus size={15} strokeWidth={2.4} />
+            新建
+          </button>
         </div>
         <div
           style={{
@@ -797,7 +998,8 @@ export function KnowledgeTab() {
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {filtered.map((d) => {
-                const isMd = d.name.toLowerCase().endsWith('.md');
+                const isMd = isMarkdownDocFile(d.name);
+                const isHtml = isHtmlDocPath(d.name);
                 return (
                   <button
                     key={d.relPath}
@@ -822,11 +1024,23 @@ export function KnowledgeTab() {
                         display: 'grid',
                         placeItems: 'center',
                         flexShrink: 0,
-                        background: isMd ? 'var(--accent-soft)' : 'var(--status-green-soft)',
-                        color: isMd ? 'var(--accent)' : 'var(--status-green)',
+                        background: isMd
+                          ? 'var(--accent-soft)'
+                          : isHtml
+                            ? 'var(--status-orange-soft)'
+                            : 'var(--status-green-soft)',
+                        color: isMd
+                          ? 'var(--accent)'
+                          : isHtml
+                            ? 'var(--status-orange)'
+                            : 'var(--status-green)',
                       }}
                     >
-                      <FileText size={18} strokeWidth={1.8} />
+                      {isHtml ? (
+                        <FileCode2 size={18} strokeWidth={1.8} />
+                      ) : (
+                        <FileText size={18} strokeWidth={1.8} />
+                      )}
                     </span>
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div
@@ -852,7 +1066,7 @@ export function KnowledgeTab() {
                           color: 'var(--text-3)',
                         }}
                       >
-                        {d.relPath} · 正文按需拉取
+                        {d.relPath} · {isMd ? '可编辑' : '只读预览'}
                       </div>
                     </div>
                   </button>
@@ -861,24 +1075,113 @@ export function KnowledgeTab() {
             </div>
           )
         ) : (
-          <div
-            className="ap-card"
-            style={{
-              padding: '2px 0',
-              border: rootDropActive ? '1px dashed var(--accent)' : '0.5px solid var(--line)',
-              background: rootDropActive ? 'var(--accent-soft)' : undefined,
-              display: 'flex',
-              flexDirection: 'column',
-            }}
-          >
-            {visibleRows.map(({ node, depth }) => {
-              const e = node.entry;
-              const hasChildren = e.isDir && node.children.length > 0;
-              const isOpen = !!expanded[e.relPath];
-              const isMd = e.name.toLowerCase().endsWith('.md');
-              const indent = 10 + Math.min(depth, 6) * 13;
-              const dragStyle = rowDragStyle(e.relPath);
-              if (e.isDir) {
+          <>
+            {/* 收藏置顶分区：收藏的 Markdown 文档置顶展示，点击直达阅读，行尾 `⋯` 可取消收藏 */}
+            {pinnedEntries.length > 0 && (
+              <div
+                className="ap-card"
+                style={{
+                  padding: '4px 0 2px',
+                  border: '0.5px solid var(--line)',
+                  marginBottom: 10,
+                  display: 'flex',
+                  flexDirection: 'column',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 5,
+                    padding: '2px 8px 4px 10px',
+                    fontSize: 'calc(11px * var(--fs))',
+                    fontWeight: 600,
+                    color: 'var(--text-3)',
+                  }}
+                >
+                  <Star size={12} strokeWidth={2.2} style={{ color: 'var(--status-orange)', flexShrink: 0 }} />
+                  <span>收藏置顶</span>
+                  <span className="ap-din" style={{ color: 'var(--text-4)', fontWeight: 500 }}>
+                    {pinnedEntries.length}
+                  </span>
+                </div>
+                {pinnedEntries.map((e) => (
+                  <div
+                    key={`pin:${e.relPath}`}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => handleRowClick(() => openDoc(e.relPath))}
+                    onKeyDown={(ev) => {
+                      if (ev.key === 'Enter' || ev.key === ' ') {
+                        ev.preventDefault();
+                        handleRowClick(() => openDoc(e.relPath));
+                      }
+                    }}
+                    style={{
+                      width: '100%',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      padding: '6px 2px 6px 10px',
+                      color: 'var(--text-1)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <span style={{ display: 'flex', flexShrink: 0, color: 'var(--accent)' }}>
+                      <FileText size={16} strokeWidth={1.8} />
+                    </span>
+                    <span
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        fontSize: 'calc(13.5px * var(--fs))',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {stripDocExtension(e.name)}
+                    </span>
+                    <span
+                      className="ap-din"
+                      style={{
+                        fontSize: 'calc(10.5px * var(--fs))',
+                        color: 'var(--text-4)',
+                        flexShrink: 0,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                        maxWidth: 110,
+                      }}
+                    >
+                      {getParentRelPath(e.relPath) || '根目录'}
+                    </span>
+                    <RowActionButton label={`操作 ${e.name}`} onActivate={() => openActions(e)} />
+                  </div>
+                ))}
+              </div>
+            )}
+            <div
+              className="ap-card"
+              style={{
+                padding: '2px 0',
+                border: rootDropActive ? '1px dashed var(--accent)' : '0.5px solid var(--line)',
+                background: rootDropActive ? 'var(--accent-soft)' : undefined,
+                display: 'flex',
+                flexDirection: 'column',
+              }}
+            >
+              {visibleRows.map(({ node, depth }) => {
+                const e = node.entry;
+                const hasChildren = e.isDir && node.children.length > 0;
+                const isOpen = !!expanded[e.relPath];
+                const isMd = isMarkdownDocFile(e.name);
+                const isPdf = isPdfDocPath(e.name);
+                const isHtml = isHtmlDocPath(e.name);
+                const isPinned = !e.isDir && pinnedDocs.includes(e.relPath);
+                const indent = 10 + Math.min(depth, 6) * 13;
+                const dragStyle = rowDragStyle(e.relPath);
+                if (e.isDir) {
                 return (
                   <div
                     key={e.relPath}
@@ -968,8 +1271,8 @@ export function KnowledgeTab() {
                       {folderCounts.get(e.relPath) ?? node.children.length}
                     </span>
                     <RowActionButton
-                      label={`删除目录 ${e.name}`}
-                      onActivate={() => requestDelete(e)}
+                      label={`操作目录 ${e.name}`}
+                      onActivate={() => openActions(e)}
                     />
                   </div>
                 );
@@ -1010,10 +1313,14 @@ export function KnowledgeTab() {
                     style={{
                       display: 'flex',
                       flexShrink: 0,
-                      color: isMd ? 'var(--accent)' : 'var(--status-green)',
+                      color: isMd ? 'var(--accent)' : isPdf ? 'var(--status-green)' : 'var(--status-orange)',
                     }}
                   >
-                    <FileText size={16} strokeWidth={1.8} />
+                    {isHtml ? (
+                      <FileCode2 size={16} strokeWidth={1.8} />
+                    ) : (
+                      <FileText size={16} strokeWidth={1.8} />
+                    )}
                   </span>
                   <span
                     style={{
@@ -1027,26 +1334,35 @@ export function KnowledgeTab() {
                   >
                     {stripDocExtension(e.name)}
                   </span>
+                  {isPinned && (
+                    <Star
+                      size={12}
+                      strokeWidth={2.2}
+                      style={{ color: 'var(--status-orange)', flexShrink: 0 }}
+                      aria-hidden="true"
+                    />
+                  )}
                   {!isMd && (
                     <span
                       className="ap-din"
                       style={{
                         fontSize: 'calc(10.5px * var(--fs))',
-                        color: 'var(--status-green)',
+                        color: isPdf ? 'var(--status-green)' : 'var(--status-orange)',
                         flexShrink: 0,
                       }}
                     >
-                      PDF
+                      {isPdf ? 'PDF' : 'HTML'}
                     </span>
                   )}
                   <RowActionButton
-                    label={`删除文档 ${e.name}`}
-                    onActivate={() => requestDelete(e)}
+                    label={`操作文档 ${e.name}`}
+                    onActivate={() => openActions(e)}
                   />
                 </div>
               );
             })}
-          </div>
+            </div>
+          </>
         )}
       </div>
 
@@ -1118,6 +1434,254 @@ export function KnowledgeTab() {
         </div>
       )}
 
+      {/* 新建选择面板：新建文档 / 新建目录（默认建在根目录） */}
+      <BottomSheet open={creatorOpen} onClose={() => setCreatorOpen(false)} compact label="新建">
+        <SheetHeader title="新建" onCancel={() => setCreatorOpen(false)} cancelText="取消" />
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '12px 14px 20px' }}>
+          <ActionRow
+            icon={<FileText size={18} strokeWidth={1.9} />}
+            color="var(--accent)"
+            bg="var(--accent-soft)"
+            title="新建文档"
+            desc="在根目录创建 Markdown 文档"
+            onSelect={() => openPrompt({ kind: 'newDoc', parentDir: '' })}
+          />
+          <ActionRow
+            icon={<FolderPlus size={18} strokeWidth={1.9} />}
+            color="var(--accent)"
+            bg="var(--accent-soft)"
+            title="新建目录"
+            desc="在根目录创建文件夹（空目录以占位文件保留）"
+            onSelect={() => openPrompt({ kind: 'newDir', parentDir: '' })}
+          />
+        </div>
+      </BottomSheet>
+
+      {/* 行尾 `⋯` 操作面板 */}
+      <BottomSheet
+        open={!!actionEntry}
+        onClose={() => setActionEntry(null)}
+        compact
+        label="文档操作"
+      >
+        <SheetHeader
+          title={
+            actionEntry
+              ? actionEntry.isDir
+                ? `目录 · ${actionEntry.name}`
+                : `文档 · ${stripDocExtension(actionEntry.name)}`
+              : ''
+          }
+          onCancel={() => setActionEntry(null)}
+          cancelText="取消"
+        />
+        {actionEntry && (
+          <div
+            className="m-scroll"
+            style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '12px 14px 20px', overflowY: 'auto' }}
+          >
+            {!actionEntry.isDir && (
+              <ActionRow
+                icon={
+                  <Star
+                    size={18}
+                    strokeWidth={1.9}
+                    fill={pinnedDocs.includes(actionEntry.relPath) ? 'var(--status-orange)' : 'none'}
+                    color="var(--status-orange)"
+                  />
+                }
+                color="var(--status-orange)"
+                bg="var(--status-orange-soft)"
+                title={pinnedDocs.includes(actionEntry.relPath) ? '取消收藏' : '收藏置顶'}
+                desc={pinnedDocs.includes(actionEntry.relPath) ? '从收藏置顶分区移除' : '在知识库顶部单独展示，快速打开'}
+                onSelect={() => void requestTogglePin(actionEntry)}
+              />
+            )}
+            <ActionRow
+              icon={<Pencil size={18} strokeWidth={1.9} />}
+              color="var(--accent)"
+              bg="var(--accent-soft)"
+              title="重命名"
+              desc="同目录内改名，自动更新指向它的文档链接"
+              onSelect={() => openPrompt({ kind: 'rename', entry: actionEntry })}
+            />
+            {!actionEntry.isDir && isMarkdownDocFile(actionEntry.relPath) && (
+              <ActionRow
+                icon={<Copy size={18} strokeWidth={1.9} />}
+                color="var(--accent)"
+                bg="var(--accent-soft)"
+                title="创建副本"
+                desc="在同目录生成「副本」文档（仅 Markdown）"
+                onSelect={() => void requestDuplicate(actionEntry)}
+              />
+            )}
+            {!actionEntry.isDir && (
+              <ActionRow
+                icon={<Link2 size={18} strokeWidth={1.9} />}
+                color="var(--accent)"
+                bg="var(--accent-soft)"
+                title="复制引用链接"
+                desc="复制 Markdown 相对引用链接，可粘贴到其它文档"
+                onSelect={() => void requestCopyRefLink(actionEntry)}
+              />
+            )}
+            {actionEntry.isDir && (
+              <>
+                <ActionRow
+                  icon={<FileText size={18} strokeWidth={1.9} />}
+                  color="var(--accent)"
+                  bg="var(--accent-soft)"
+                  title="在此新建文档"
+                  desc={`新建到「${actionEntry.name}」目录`}
+                  onSelect={() => openPrompt({ kind: 'newDoc', parentDir: actionEntry.relPath })}
+                />
+                <ActionRow
+                  icon={<FolderPlus size={18} strokeWidth={1.9} />}
+                  color="var(--accent)"
+                  bg="var(--accent-soft)"
+                  title="在此新建目录"
+                  desc={`在「${actionEntry.name}」下创建子目录`}
+                  onSelect={() => openPrompt({ kind: 'newDir', parentDir: actionEntry.relPath })}
+                />
+              </>
+            )}
+            <ActionRow
+              icon={<Trash2 size={18} strokeWidth={1.9} />}
+              color="var(--status-red)"
+              bg="var(--status-red-soft)"
+              title={actionEntry.isDir ? '删除目录' : '删除文档'}
+              desc="远端仓库同步删除，不可恢复"
+              onSelect={() => {
+                const entry = actionEntry;
+                setActionEntry(null);
+                requestDelete(entry);
+              }}
+            />
+          </div>
+        )}
+      </BottomSheet>
+
+      {/* 新建 / 重命名输入弹窗（覆盖在页面之上，与 ConfirmDialog 同风格） */}
+      {prompt && (
+        <div
+          className="ap-fade-in"
+          onClick={() => {
+            if (!promptBusy) setPrompt(null);
+          }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 76,
+            display: 'grid',
+            placeItems: 'center',
+            padding: '0 24px',
+            background: 'var(--backdrop-mask)',
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="输入名称"
+            onClick={(e) => e.stopPropagation()}
+            className="ap-lg ap-lg-thick"
+            style={{
+              width: '100%',
+              maxWidth: 330,
+              borderRadius: 18,
+              padding: '18px 18px 14px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+            }}
+          >
+            <div style={{ fontSize: 'calc(15.5px * var(--fs))', fontWeight: 700, color: 'var(--text-1)' }}>
+              {prompt.kind === 'newDoc'
+                ? '新建文档'
+                : prompt.kind === 'newDir'
+                  ? '新建目录'
+                  : prompt.entry.isDir
+                    ? '重命名目录'
+                    : '重命名文档'}
+            </div>
+            <div style={{ fontSize: 'calc(12px * var(--fs))', color: 'var(--text-3)', lineHeight: 1.5 }}>
+              {prompt.kind === 'newDoc'
+                ? `位置：${prompt.parentDir || '根目录'} · 自动补 .md 后缀`
+                : prompt.kind === 'newDir'
+                  ? `位置：${prompt.parentDir || '根目录'}`
+                  : `位置：${getParentRelPath(prompt.entry.relPath) || '根目录'}${prompt.entry.isDir ? '' : ' · 保留原文件后缀'}`}
+            </div>
+            <input
+              className="ap-input"
+              autoFocus
+              value={promptValue}
+              onChange={(e) => setPromptValue(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void submitPrompt();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  if (!promptBusy) setPrompt(null);
+                }
+              }}
+              placeholder={
+                prompt.kind === 'newDoc'
+                  ? '文档名称'
+                  : prompt.kind === 'newDir'
+                    ? '目录名称'
+                    : prompt.entry.isDir
+                      ? '新目录名称'
+                      : '新文档名称（无需后缀）'
+              }
+              style={{ padding: '10px 12px', fontSize: 'calc(14px * var(--fs))' }}
+            />
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 4 }}>
+              <button
+                type="button"
+                className="ap-btn"
+                disabled={promptBusy}
+                onClick={() => setPrompt(null)}
+                style={{
+                  border: 0,
+                  padding: '10px 0',
+                  borderRadius: 10,
+                  fontSize: 'calc(13.5px * var(--fs))',
+                  fontWeight: 600,
+                  background: 'var(--bg-subtle)',
+                  color: 'var(--text-1)',
+                  cursor: promptBusy ? 'default' : 'pointer',
+                }}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={() => void submitPrompt()}
+                disabled={promptBusy || !promptValue.trim()}
+                className="ap-btn-primary"
+                style={{
+                  border: 0,
+                  padding: '10px 0',
+                  borderRadius: 10,
+                  fontSize: 'calc(13.5px * var(--fs))',
+                  fontWeight: 600,
+                  cursor: promptBusy || !promptValue.trim() ? 'default' : 'pointer',
+                  opacity: promptBusy || !promptValue.trim() ? 0.55 : 1,
+                }}
+              >
+                {promptBusy
+                  ? prompt.kind === 'rename'
+                    ? '重命名中…'
+                    : '创建中…'
+                  : prompt.kind === 'rename'
+                    ? '重命名'
+                    : '创建'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* 删除确认弹窗 */}
       <ConfirmDialog
         open={!!deleteTarget}
@@ -1139,6 +1703,68 @@ export function KnowledgeTab() {
       {/* 文档阅读 / 编辑抽屉 */}
       <DocReaderDrawer relPath={readingRelPath} onClose={() => setReadingRelPath(null)} />
     </div>
+  );
+}
+
+/** 操作面板中的单行选项：图标 + 标题 + 说明 */
+function ActionRow(props: {
+  icon: React.ReactNode;
+  color: string;
+  bg: string;
+  title: string;
+  desc?: string;
+  onSelect: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={props.onSelect}
+      style={{
+        width: '100%',
+        display: 'flex',
+        alignItems: 'center',
+        gap: 12,
+        padding: '10px 12px',
+        borderRadius: 12,
+        border: '0.5px solid var(--line)',
+        background: 'var(--surface)',
+        textAlign: 'left',
+        cursor: 'pointer',
+      }}
+    >
+      <span
+        style={{
+          width: 36,
+          height: 36,
+          borderRadius: 10,
+          display: 'grid',
+          placeItems: 'center',
+          flexShrink: 0,
+          background: props.bg,
+          color: props.color,
+        }}
+      >
+        {props.icon}
+      </span>
+      <span style={{ minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column', gap: 2 }}>
+        <span style={{ fontSize: 'calc(14px * var(--fs))', fontWeight: 600, color: 'var(--text-1)' }}>
+          {props.title}
+        </span>
+        {props.desc && (
+          <span
+            style={{
+              fontSize: 'calc(11.5px * var(--fs))',
+              color: 'var(--text-3)',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {props.desc}
+          </span>
+        )}
+      </span>
+    </button>
   );
 }
 

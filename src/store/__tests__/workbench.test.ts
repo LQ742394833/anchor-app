@@ -6,12 +6,14 @@ import {
   EMPTY_SYNC_STATE,
   clearAllLocalData,
   getCachedDoc,
+  getPinnedDocs,
   getPrefs,
   getSyncConfig,
   getSyncState,
   saveLocalWorkspace,
   saveSyncConfig,
   setCachedDoc,
+  setCachedDocBlob,
 } from '@/storage/db';
 import { createEmptyWorkspace } from '@/domain/merge';
 import { shiftDate, todayStr } from '@/domain/date';
@@ -29,6 +31,19 @@ const fakeGitee = vi.hoisted(() => {
   let failDeleteStatus: number | null = null;
   let forceDelete404 = false;
   const ok = (data: unknown, status = 200) => ({ status, ok: status >= 200 && status < 300, data });
+  /** 明文 → base64（与真实 Gitee contents 接口 content 字段同格式，验证解码链路） */
+  const toBase64 = (text: string): string => {
+    const bytes = new TextEncoder().encode(text);
+    let bin = '';
+    for (const b of bytes) bin += String.fromCharCode(b);
+    return btoa(bin);
+  };
+  const fromBase64 = (b64: string): string => {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  };
   return {
     files,
     requests,
@@ -72,23 +87,60 @@ const fakeGitee = vi.hoisted(() => {
           }));
           return ok({ tree, truncated: false });
         }
+        // git blobs：返回 base64 内容（getBlobText / getBlobBytes 共用）
+        const blobMatch = /\/git\/blobs\/(.+)$/.exec(req.path);
+        if (blobMatch && req.method === 'GET') {
+          const target = [...files.entries()].find(([, f]) => f.sha === blobMatch[1]);
+          if (!target) return { status: 404, ok: false, data: { message: 'blob not found' } };
+          return ok({ sha: target[1].sha, content: toBase64(target[1].text), encoding: 'base64' });
+        }
         const contentMatch = /\/contents\/(.+)$/.exec(req.path);
-        if (contentMatch && req.method === 'DELETE') {
+        if (contentMatch) {
           const filePath = contentMatch[1]
             .split('/')
             .map((seg) => decodeURIComponent(seg))
             .join('/');
-          if (failDeleteStatus !== null) {
-            return { status: failDeleteStatus, ok: false, data: { message: 'injected failure' } };
+          if (req.method === 'GET') {
+            const existing = files.get(filePath);
+            if (!existing) return { status: 404, ok: false, data: { message: 'not found' } };
+            return ok({
+              content: toBase64(existing.text),
+              encoding: 'base64',
+              sha: existing.sha,
+              type: 'file',
+            });
           }
-          if (forceDelete404) return { status: 404, ok: false, data: { message: 'not found' } };
-          const existing = files.get(filePath);
-          if (!existing) return { status: 404, ok: false, data: { message: 'not found' } };
-          if (existing.sha !== req.query?.sha) {
-            return { status: 422, ok: false, data: { message: 'sha mismatch' } };
+          if (req.method === 'DELETE') {
+            if (failDeleteStatus !== null) {
+              return { status: failDeleteStatus, ok: false, data: { message: 'injected failure' } };
+            }
+            if (forceDelete404) return { status: 404, ok: false, data: { message: 'not found' } };
+            const existing = files.get(filePath);
+            if (!existing) return { status: 404, ok: false, data: { message: 'not found' } };
+            if (existing.sha !== req.query?.sha) {
+              return { status: 422, ok: false, data: { message: 'sha mismatch' } };
+            }
+            files.delete(filePath);
+            return ok({ content: null });
           }
-          files.delete(filePath);
-          return ok({ content: null });
+          if (req.method === 'POST' || req.method === 'PUT') {
+            const body = (req.body ?? {}) as { content?: string; sha?: string };
+            const existing = files.get(filePath);
+            if (req.method === 'PUT') {
+              if (!existing) return { status: 404, ok: false, data: { message: 'not found' } };
+              if (existing.sha !== body.sha) {
+                return { status: 422, ok: false, data: { message: 'sha mismatch' } };
+              }
+            } else if (existing) {
+              // POST 已存在同名文件 → 409（与 Gitee 行为一致）
+              return { status: 409, ok: false, data: { message: 'file exists' } };
+            }
+            const text = body.content ? fromBase64(body.content) : '';
+            seq += 1;
+            const sha = `sha${seq}`;
+            files.set(filePath, { sha, text });
+            return ok({ content: { sha, path: filePath } }, req.method === 'POST' ? 201 : 200);
+          }
         }
         return { status: 404, ok: false, data: { message: `unhandled ${req.method} ${req.path}` } };
       },
@@ -447,7 +499,7 @@ describe('storage/db 偏好迁移（与 PC 默认皮肤对齐）', () => {
   it('旧版默认皮肤（海月潮生/黄铜）迁移为满船星河/航标绿', async () => {
     // 直接写一条无 prefsVersion 的旧偏好
     const { openDB } = await import('idb');
-    const db = await openDB('anchor-mobile-db', 2);
+    const db = await openDB('anchor-mobile-db', 3);
     await db.put('kv', { theme: 'dark', uiSkin: 'nautical', uiAccent: 'brass', lang: 'zh', fontScale: 'lg' }, 'prefs');
     db.close();
 
@@ -465,7 +517,7 @@ describe('storage/db 偏好迁移（与 PC 默认皮肤对齐）', () => {
     const { POETIC_THEMES } = await import('@/domain/poeticThemes');
     const otherSkin = POETIC_THEMES.find((p) => p.id !== 'frost-night' && p.id !== 'nautical')!;
     const { openDB } = await import('idb');
-    const db = await openDB('anchor-mobile-db', 2);
+    const db = await openDB('anchor-mobile-db', 3);
     await db.put(
       'kv',
       { theme: 'light', uiSkin: otherSkin.id, uiAccent: 'blue', lang: 'zh', fontScale: 'md' },
@@ -483,7 +535,7 @@ describe('storage/db 偏好迁移（与 PC 默认皮肤对齐）', () => {
 describe('storage/db 同步状态默认值', () => {
   it('getSyncState 为旧数据补齐 pendingDeletes 与 docUpdatedAt', async () => {
     const { openDB } = await import('idb');
-    const db = await openDB('anchor-mobile-db', 2);
+    const db = await openDB('anchor-mobile-db', 3);
     await db.put('kv', { lastSyncAt: null, lastSyncedShas: {}, docsBaseShas: {}, dirty: false, dirtyShards: [], dirtyDocs: [] }, 'syncState');
     db.close();
 
@@ -536,7 +588,7 @@ describe('storage/db 同步配置本地镜像兜底（升级/存储回收后免�
 
     // 模拟浏览器/WebView 回收 IndexedDB：清空 kv 存储
     const { openDB } = await import('idb');
-    const db = await openDB('anchor-mobile-db', 2);
+    const db = await openDB('anchor-mobile-db', 3);
     await db.clear('kv');
     db.close();
 
@@ -547,7 +599,7 @@ describe('storage/db 同步配置本地镜像兜底（升级/存储回收后免�
     expect(restored.branch).toBe('main');
 
     // 并写回了 IndexedDB，后续读取不再依赖镜像
-    const db2 = await openDB('anchor-mobile-db', 2);
+    const db2 = await openDB('anchor-mobile-db', 3);
     const stored = (await db2.get('kv', 'syncConfig')) as { token?: string } | undefined;
     db2.close();
     expect(stored?.token).toBe('tok-abc-123');
@@ -574,5 +626,308 @@ describe('storage/db 同步配置本地镜像兜底（升级/存储回收后免�
     const afterWipe = await getSyncConfig();
     expect(afterWipe.repo).toBe('');
     expect(afterWipe.token).toBe('');
+  });
+});
+
+describe('store/workbench 知识库新建 / 重命名 / 副本 / 收藏 / 引用链接', () => {
+  beforeEach(async () => {
+    fakeGitee.reset();
+    await resetWorkbench();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('createDocEntry 未配置 / 同步中 / 父目录不存在 / 重名时拒绝，不触碰远端', async () => {
+    useWorkbench.setState({ docsTree: [makeDocEntry('dir', true)] });
+
+    const notConfigured = await useWorkbench.getState().createDocEntry('', '方案', 'doc');
+    expect(notConfigured).toMatchObject({ ok: false, error: expect.stringContaining('Gitee') });
+
+    setSyncConfigured();
+    useWorkbench.setState({ syncing: true });
+    const syncing = await useWorkbench.getState().createDocEntry('', '方案', 'doc');
+    expect(syncing).toMatchObject({ ok: false, error: expect.stringContaining('同步进行中') });
+    useWorkbench.setState({ syncing: false });
+
+    const missingParent = await useWorkbench.getState().createDocEntry('ghost', '方案', 'doc');
+    expect(missingParent).toMatchObject({ ok: false, error: expect.stringContaining('目标目录不存在') });
+
+    // 同名冲突（大小写不敏感）
+    useWorkbench.setState({ docsTree: [makeDocEntry('dir', true), makeDocEntry('dir/', false)] });
+    const conflictDoc = await useWorkbench.getState().createDocEntry('', 'README', 'doc');
+    expect(conflictDoc.ok).toBe(true);
+    const caseConflict = await useWorkbench.getState().createDocEntry('', 'readme', 'doc');
+    expect(caseConflict.ok).toBe(false);
+    expect(fakeGitee.requests.filter((r) => r.method === 'POST')).toHaveLength(1);
+    expect(fakeGitee.requests.some((r) => r.method === 'POST')).toBe(true);
+  });
+
+  it('createDocEntry 新建 Markdown 文档：写入 `# 标题\\n\\n`，并更新本地索引 / 基线 / 缓存', async () => {
+    setSyncConfigured();
+    const result = await useWorkbench.getState().createDocEntry('', '方案设计', 'doc');
+    expect(result.ok).toBe(true);
+    expect(result.relPath).toBe('方案设计.md');
+
+    const remote = fakeGitee.files.get('docs/方案设计.md');
+    expect(remote?.text).toBe('# 方案设计\n\n');
+
+    const postReq = fakeGitee.requests.find((r) => r.method === 'POST');
+    expect(postReq?.path).toContain('/contents/docs/');
+
+    const state = useWorkbench.getState();
+    expect(state.docsTree.map((e) => e.relPath)).toContain('方案设计.md');
+    expect(state.syncState.docsBaseShas['方案设计.md']).toBe(remote?.sha);
+    expect(state.syncState.docUpdatedAt['方案设计.md']).toBeGreaterThan(0);
+    expect(state.syncState.linkIndex?.['方案设计.md']).toEqual([]);
+
+    const cached = await getCachedDoc('方案设计.md');
+    expect(cached).toMatchObject({ content: '# 方案设计\n\n', dirty: false, sha: remote?.sha, baseSha: remote?.sha });
+  });
+
+  it('createDocEntry 在已有目录下新建文档：补齐父子目录节点并写入正确路径', async () => {
+    setSyncConfigured();
+    const shaDir = fakeGitee.putRemote('docs/项目/.keep', '');
+    useWorkbench.setState({
+      docsTree: [makeDocEntry('项目', true)],
+      syncState: { ...EMPTY_SYNC_STATE, docsBaseShas: {} },
+    });
+    expect(shaDir).toMatch(/^sha/);
+
+    const result = await useWorkbench.getState().createDocEntry('项目', '子目录/备忘', 'doc');
+    // 名称含 `/` 会被清洗为 `-`（不允许嵌套创建）
+    expect(result.ok).toBe(true);
+    expect(result.relPath).toBe('项目/子目录-备忘.md');
+    expect(fakeGitee.files.get('docs/项目/子目录-备忘.md')?.text).toBe('# 子目录-备忘\n\n');
+    expect(useWorkbench.getState().docsTree.map((e) => e.relPath)).toEqual(
+      ['项目', '项目/子目录-备忘.md'].sort((a, b) => a.localeCompare(b)),
+    );
+  });
+
+  it('createDocEntry 新建目录：写入 `.keep` 占位文件，目录节点进入索引且无基线', async () => {
+    setSyncConfigured();
+    const result = await useWorkbench.getState().createDocEntry('', '空目录', 'dir');
+    expect(result).toMatchObject({ ok: true, relPath: '空目录' });
+    expect(fakeGitee.files.has('docs/空目录/.keep')).toBe(true);
+    expect(fakeGitee.files.get('docs/空目录/.keep')?.text).toBe('');
+
+    const state = useWorkbench.getState();
+    const node = state.docsTree.find((e) => e.relPath === '空目录');
+    expect(node).toMatchObject({ isDir: true, name: '空目录' });
+    // 占位文件不是文档，不进入基线、不上缓存
+    expect(state.syncState.docsBaseShas['空目录']).toBeUndefined();
+    expect(await getCachedDoc('空目录')).toBeUndefined();
+  });
+
+  it('createDocEntry 拦截保留名 meta.json 与非法空名称', async () => {
+    setSyncConfigured();
+    const reservedDir = await useWorkbench.getState().createDocEntry('', 'meta.json', 'dir');
+    expect(reservedDir).toMatchObject({ ok: false, error: expect.stringContaining('保留') });
+
+    const emptyDoc = await useWorkbench.getState().createDocEntry('', '   ', 'doc');
+    // 空名称回退为「未命名文档.md」，属于受管文档，允许创建
+    expect(emptyDoc).toMatchObject({ ok: true, relPath: '未命名文档.md' });
+  });
+
+  it('renameDocEntry 文档改名保留原后缀（md/pdf/html）并迁移索引与缓存', async () => {
+    setSyncConfigured();
+    const sha = fakeGitee.putRemote('docs/旧名.md', '[旧名内容](./other.md)');
+    fakeGitee.putRemote('docs/other.md', '# 其他');
+    await setCachedDoc({ relPath: '旧名.md', content: '[旧名内容](./other.md)', updatedAt: 1 });
+    useWorkbench.setState({
+      docsTree: [makeDocEntry('旧名.md'), makeDocEntry('other.md')],
+      syncState: {
+        ...EMPTY_SYNC_STATE,
+        docsBaseShas: { '旧名.md': sha, 'other.md': 'x' },
+        linkIndex: { '旧名.md': ['other.md'], 'other.md': [] },
+      },
+      pinnedDocs: ['旧名.md'],
+    });
+
+    const result = await useWorkbench.getState().renameDocEntry('旧名.md', '新名字');
+    expect(result).toMatchObject({ ok: true, newRelPath: '新名字.md' });
+    expect(fakeGitee.files.has('docs/新名字.md')).toBe(true);
+    expect(fakeGitee.files.has('docs/旧名.md')).toBe(false);
+
+    const state = useWorkbench.getState();
+    expect(state.docsTree.map((e) => e.relPath).sort()).toEqual(['other.md', '新名字.md'].sort());
+    expect(state.syncState.docsBaseShas['旧名.md']).toBeUndefined();
+    expect(state.syncState.docsBaseShas['新名字.md']).toBe(
+      fakeGitee.files.get('docs/新名字.md')?.sha,
+    );
+    expect(state.pinnedDocs).toEqual(['新名字.md']);
+    expect(await getCachedDoc('旧名.md')).toBeUndefined();
+    expect((await getCachedDoc('新名字.md'))?.content).toContain('旧名内容');
+  });
+
+  it('renameDocEntry 名称未变、同名冲突、目标不存在时短路或拒绝', async () => {
+    setSyncConfigured();
+    const sha = fakeGitee.putRemote('docs/a.md', '# a');
+    fakeGitee.putRemote('docs/b.md', '# b');
+    useWorkbench.setState({
+      docsTree: [makeDocEntry('a.md'), makeDocEntry('b.md')],
+      syncState: { ...EMPTY_SYNC_STATE, docsBaseShas: { 'a.md': sha, 'b.md': 'x' } },
+    });
+
+    await expect(useWorkbench.getState().renameDocEntry('a.md', 'a.md')).resolves.toEqual({
+      ok: true,
+      newRelPath: 'a.md',
+    });
+    const conflict = await useWorkbench.getState().renameDocEntry('a.md', 'b');
+    expect(conflict).toMatchObject({ ok: false, error: expect.stringContaining('同名') });
+    const missing = await useWorkbench.getState().renameDocEntry('ghost.md', 'x');
+    expect(missing).toMatchObject({ ok: false, error: expect.stringContaining('不存在') });
+  });
+
+  it('renameDocEntry PDF / HTML 保留原扩展名', async () => {
+    setSyncConfigured();
+    const shaPdf = fakeGitee.putRemote('docs/手册.pdf', 'PDFDATA');
+    const shaHtml = fakeGitee.putRemote('docs/页面.html', '<h1>x</h1>');
+    useWorkbench.setState({
+      docsTree: [makeDocEntry('手册.pdf'), makeDocEntry('页面.html')],
+      syncState: { ...EMPTY_SYNC_STATE, docsBaseShas: { '手册.pdf': shaPdf, '页面.html': shaHtml } },
+    });
+
+    const pdfRes = await useWorkbench.getState().renameDocEntry('手册.pdf', '最新手册');
+    expect(pdfRes).toMatchObject({ ok: true, newRelPath: '最新手册.pdf' });
+    expect(fakeGitee.files.has('docs/最新手册.pdf')).toBe(true);
+
+    const htmlRes = await useWorkbench.getState().renameDocEntry('页面.html', '演示页');
+    expect(htmlRes).toMatchObject({ ok: true, newRelPath: '演示页.html' });
+    expect(fakeGitee.files.get('docs/演示页.html')?.text).toBe('<h1>x</h1>');
+  });
+
+  it('renameDocEntry 目录改名迁移子树文档与 `.keep` 占位文件', async () => {
+    setSyncConfigured();
+    const shaDoc = fakeGitee.putRemote('docs/旧目录/a.md', '# a');
+    const shaKeep = fakeGitee.putRemote('docs/旧目录/.keep', '');
+    useWorkbench.setState({
+      docsTree: [makeDocEntry('旧目录', true), makeDocEntry('旧目录/a.md')],
+      syncState: { ...EMPTY_SYNC_STATE, docsBaseShas: { '旧目录/a.md': shaDoc } },
+      pinnedDocs: ['旧目录/a.md'],
+    });
+
+    const result = await useWorkbench.getState().renameDocEntry('旧目录', '新目录');
+    expect(result).toMatchObject({ ok: true, newRelPath: '新目录' });
+    expect(fakeGitee.files.has('docs/新目录/a.md')).toBe(true);
+    expect(fakeGitee.files.has('docs/旧目录/a.md')).toBe(false);
+    // `.keep` 占位文件一并迁移到新目录并清理旧目录
+    expect(fakeGitee.files.has('docs/新目录/.keep')).toBe(true);
+    expect(fakeGitee.files.has('docs/旧目录/.keep')).toBe(false);
+    expect(shaKeep).toMatch(/^sha/);
+
+    const state = useWorkbench.getState();
+    expect(state.docsTree.map((e) => e.relPath).sort()).toEqual(['新目录', '新目录/a.md'].sort());
+    expect(state.pinnedDocs).toEqual(['新目录/a.md']);
+  });
+
+  it('duplicateDocEntry 仅支持 Markdown；同目录按「副本 / 副本 2」递进命名', async () => {
+    setSyncConfigured();
+    const sha = fakeGitee.putRemote('docs/方案.md', '# 方案\n\n正文');
+    await setCachedDoc({ relPath: '方案.md', content: '# 方案\n\n正文', updatedAt: 1 });
+    useWorkbench.setState({
+      docsTree: [makeDocEntry('方案.md'), makeDocEntry('手册.pdf')],
+      syncState: { ...EMPTY_SYNC_STATE, docsBaseShas: { '方案.md': sha, '手册.pdf': 'p' } },
+    });
+
+    const pdfRes = await useWorkbench.getState().duplicateDocEntry('手册.pdf');
+    expect(pdfRes).toMatchObject({ ok: false, error: expect.stringContaining('Markdown') });
+
+    const first = await useWorkbench.getState().duplicateDocEntry('方案.md');
+    expect(first).toMatchObject({ ok: true, newRelPath: '方案 副本.md' });
+    expect(fakeGitee.files.get('docs/方案 副本.md')?.text).toBe('# 方案\n\n正文');
+
+    const second = await useWorkbench.getState().duplicateDocEntry('方案.md');
+    expect(second).toMatchObject({ ok: true, newRelPath: '方案 副本 2.md' });
+
+    const state = useWorkbench.getState();
+    expect(state.docsTree.map((e) => e.relPath)).toContain('方案 副本 2.md');
+    expect(await getCachedDoc('方案 副本.md')).toMatchObject({ content: '# 方案\n\n正文' });
+  });
+
+  it('togglePinDoc 对非目录文档切换收藏并落盘，目录与不存在项被忽略', async () => {
+    useWorkbench.setState({
+      docsTree: [makeDocEntry('dir', true), makeDocEntry('a.md'), makeDocEntry('手册.pdf')],
+      pinnedDocs: [],
+    });
+
+    await useWorkbench.getState().togglePinDoc('dir');
+    await useWorkbench.getState().togglePinDoc('ghost.md');
+    expect(useWorkbench.getState().pinnedDocs).toEqual([]);
+
+    await useWorkbench.getState().togglePinDoc('a.md');
+    await useWorkbench.getState().togglePinDoc('手册.pdf');
+    expect(useWorkbench.getState().pinnedDocs).toEqual(['a.md', '手册.pdf']);
+    expect(await getPinnedDocs()).toEqual(['a.md', '手册.pdf']);
+
+    await useWorkbench.getState().togglePinDoc('a.md');
+    expect(useWorkbench.getState().pinnedDocs).toEqual(['手册.pdf']);
+  });
+
+  it('copyDocRefLink 生成相对引用链接并写入剪贴板；跨根场景返回失败', async () => {
+    const copied: string[] = [];
+    vi.stubGlobal('navigator', {
+      clipboard: { writeText: async (text: string) => { copied.push(text); } },
+    });
+    vi.stubGlobal('window', { isSecureContext: true });
+
+    const res = await useWorkbench.getState().copyDocRefLink('方案/架构.md', '索引.md');
+    expect(res).toEqual({ ok: true, link: '[架构](./方案/架构.md)' });
+    expect(copied).toEqual(['[架构](./方案/架构.md)']);
+
+    const fromRoot = await useWorkbench.getState().copyDocRefLink('方案/架构.md');
+    expect(fromRoot.link).toBe('[架构](./方案/架构.md)');
+
+    // 跨根（外部挂载根 `.ext/<rootId>/...` vs 工作区根）无法生成相对链接
+    const crossRoot = await useWorkbench.getState().copyDocRefLink('方案/架构.md', '.ext/other/note.md');
+    expect(crossRoot).toEqual({ ok: false, link: '' });
+  });
+
+  it('readHtmlDocContent 仅接受 HTML 文档；缓存命中直接返回，未缓存时经 contents 拉取并回写缓存', async () => {
+    const wrongType = await useWorkbench.getState().readHtmlDocContent('a.md');
+    expect(wrongType).toEqual({ error: '仅支持 HTML 文档预览' });
+
+    // 未配置同步 + 有缓存 → 直接读缓存
+    await setCachedDoc({ relPath: 'p.html', content: '<h1>缓存</h1>', updatedAt: 1 });
+    const cachedRes = await useWorkbench.getState().readHtmlDocContent('p.html');
+    expect(cachedRes).toEqual({ content: '<h1>缓存</h1>', fromCache: true });
+
+    // 未配置同步且无缓存 → 明确报错
+    const noCacheNoConfig = await useWorkbench.getState().readHtmlDocContent('q.html');
+    expect(noCacheNoConfig).toEqual({ error: expect.stringContaining('Gitee') });
+
+    // 已配置同步，远端拉取并写入缓存
+    setSyncConfigured();
+    const sha = fakeGitee.putRemote('docs/q.html', '<p>远端</p>');
+    useWorkbench.setState({
+      syncState: { ...EMPTY_SYNC_STATE, docsBaseShas: { 'q.html': sha } },
+    });
+    const remoteRes = await useWorkbench.getState().readHtmlDocContent('q.html');
+    expect(remoteRes).toEqual({ content: '<p>远端</p>', fromCache: false });
+    expect(await getCachedDoc('q.html')).toMatchObject({ content: '<p>远端</p>', dirty: false });
+  });
+
+  it('readDocBlob 缓存命中直接返回；未缓存时按基线 sha 拉取二进制并缓存', async () => {
+    // 未配置且无缓存 → 抛错
+    await expect(useWorkbench.getState().readDocBlob('手册.pdf')).rejects.toThrow('Gitee');
+
+    // 预置缓存 → 直接命中
+    const cachedBlob = new Blob([new Uint8Array([1, 2, 3])], { type: 'application/pdf' });
+    await setCachedDocBlob({ relPath: '手册.pdf', blob: cachedBlob, sha: 's-cached', updatedAt: 1 });
+    const hit = await useWorkbench.getState().readDocBlob('手册.pdf');
+    expect(hit.fromCache).toBe(true);
+    expect(hit.blob.size).toBe(3);
+
+    // 未缓存 → 经 git blobs 拉取并缓存
+    setSyncConfigured();
+    const sha = fakeGitee.putRemote('docs/远端.pdf', 'PDF-BYTES');
+    useWorkbench.setState({
+      syncState: { ...EMPTY_SYNC_STATE, docsBaseShas: { '远端.pdf': sha } },
+    });
+    const fetched = await useWorkbench.getState().readDocBlob('远端.pdf');
+    expect(fetched.fromCache).toBe(false);
+    expect(fetched.blob.type).toBe('application/pdf');
+    expect(await fetched.blob.text()).toBe('PDF-BYTES');
   });
 });
