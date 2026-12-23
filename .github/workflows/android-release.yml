@@ -75,8 +75,26 @@ jobs:
           java-version: '21'
           cache: gradle
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      # runner 已预装 Android SDK：直接复用，缺失 platform 35 时再补装（不依赖第三方 action）
+      - name: Prepare Android SDK
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK" ]; then
+            echo "::error::找不到预装 Android SDK: $SDK"
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "SDK=$SDK"
+          ls "$SDK/platforms" || true
+          if [ ! -d "$SDK/platforms/android-35" ]; then
+            SDKMGR="$SDK/cmdline-tools/latest/bin/sdkmanager"
+            if [ ! -x "$SDKMGR" ]; then
+              SDKMGR=$(ls "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)
+            fi
+            yes | "$SDKMGR" "platforms;android-35" "build-tools;35.0.0"
+          fi
 
       - name: Sync Capacitor Android
         run: npx cap sync android
