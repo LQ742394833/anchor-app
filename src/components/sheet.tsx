@@ -16,11 +16,16 @@ export function BottomSheet(props: {
   maxHeight?: string;
   /** 是否使用满屏搜索样式（内边距更小、圆角 20） */
   compact?: boolean;
+  /**
+   * 配合 compact 使用：面板高度随内容自适应，不撑满屏幕。
+   * 适合「新建 / 操作菜单」这类只有几行动作的面板；满屏列表（如搜索）保持 false。
+   */
+  autoHeight?: boolean;
   /** 无障碍标题 */
   label: string;
   children: ReactNode;
 }) {
-  const { open, onClose, maxHeight = '92%', compact = false, label, children } = props;
+  const { open, onClose, maxHeight = '92%', compact = false, autoHeight = false, label, children } = props;
   if (!open) return null;
   return createPortal(
     <div
@@ -52,7 +57,9 @@ export function BottomSheet(props: {
           borderBottom: compact ? undefined : 0,
           borderLeft: compact ? undefined : 0,
           borderRight: compact ? undefined : 0,
-          ...(compact ? { flex: 1, maxHeight: '100%' } : {}),
+          // 满屏列表撑满剩余高度；autoHeight 时按内容收缩，避免出现大片空白
+          ...(compact ? (autoHeight ? { flex: '0 0 auto' } : { flex: 1, maxHeight: '100%' }) : {}),
+          ...(compact && autoHeight ? { maxHeight } : {}),
         }}
       >
         {children}

@@ -1435,7 +1435,7 @@ export function KnowledgeTab(props: {
       )}
 
       {/* 新建选择面板：新建文档 / 新建目录（默认建在根目录） */}
-      <BottomSheet open={creatorOpen} onClose={() => setCreatorOpen(false)} compact label="新建">
+      <BottomSheet open={creatorOpen} onClose={() => setCreatorOpen(false)} compact autoHeight label="新建">
         <SheetHeader title="新建" onCancel={() => setCreatorOpen(false)} cancelText="取消" />
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '12px 14px 20px' }}>
           <ActionRow
@@ -1462,6 +1462,7 @@ export function KnowledgeTab(props: {
         open={!!actionEntry}
         onClose={() => setActionEntry(null)}
         compact
+        autoHeight
         label="文档操作"
       >
         <SheetHeader
