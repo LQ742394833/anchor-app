@@ -9,7 +9,7 @@ import {
   FolderClosed,
   FolderOpen,
   GripVertical,
-  MoreHorizontal,
+  MoreVertical,
   Search,
   X,
 } from 'lucide-react';
@@ -40,6 +40,17 @@ const MOUSE_DRAG_PX = 5;
 const AUTO_EXPAND_MS = 550;
 /** 拖拽时自动滚动的边缘感应高度 */
 const AUTOSCROLL_EDGE_PX = 64;
+/** 拖拽幽灵估算高度（px）：用于把幽灵纵向钳制在视口内，避免拖到屏幕上下边缘时被裁掉 */
+const GHOST_ESTIMATED_HEIGHT = 44;
+/** 拖拽幽灵距视口上下边缘的最小留白（px） */
+const GHOST_VIEWPORT_MARGIN = 8;
+
+/** 把幽灵的纵向位置钳制在视口内（顶部留出安全区，底部不超出屏幕） */
+function clampGhostTop(rawTop: number): number {
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const maxTop = Math.max(GHOST_VIEWPORT_MARGIN, vh - GHOST_ESTIMATED_HEIGHT - GHOST_VIEWPORT_MARGIN);
+  return Math.max(GHOST_VIEWPORT_MARGIN, Math.min(rawTop, maxTop));
+}
 
 /** 拖拽落点意图：移入目录内部，或插入到兄弟节点前/后 */
 type DropIntent =
@@ -51,7 +62,15 @@ interface DragState {
   srcRelPath: string;
   srcName: string;
   srcIsDir: boolean;
-  x: number;
+  /** 幽灵元素固定的横向位置（px，视口坐标）：拖起时取原行左边缘，拖拽全程不再左右移动 */
+  left: number;
+  /** 幽灵宽度（px）：与原行一致，拖起时正压在原始行上 */
+  width: number;
+  /** 幽灵左内边距（px）：沿用原行缩进，使图标与文字和原行对齐 */
+  padLeft: number;
+  /** 手指/指针相对幽灵顶部的抓取偏移（px）：拖动时保持恒定，仅随上下移动 */
+  grabOffsetY: number;
+  /** 指针当前纵坐标 */
   y: number;
 }
 
@@ -345,6 +364,8 @@ export function KnowledgeTab() {
       const startX = e.clientX;
       const startY = e.clientY;
       const isMouse = e.pointerType === 'mouse';
+      // 记录被按下的行元素：拖起时据此确定幽灵的横向位置与宽度，让幽灵贴住原行而不是偏到手指右侧
+      const rowEl = e.currentTarget as HTMLElement;
       let activated = false;
       let latestIntent: DropIntent | null = null;
       let longPressTimer: ReturnType<typeof setTimeout> | null = null;
@@ -408,7 +429,7 @@ export function KnowledgeTab() {
         rafId = requestAnimationFrame(autoScrollTick);
       };
 
-      const activate = (x: number, y: number) => {
+      const activate = (y: number) => {
         activated = true;
         if (longPressTimer) {
           clearTimeout(longPressTimer);
@@ -424,11 +445,18 @@ export function KnowledgeTab() {
         document.addEventListener('touchmove', touchMoveBlocker, { passive: false });
         window.addEventListener('contextmenu', onContextMenu, { passive: false });
         window.addEventListener('keydown', onKeyDown);
+        const rect = rowEl.getBoundingClientRect();
+        const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
+        const ghostWidth = Math.min(rect.width, vw - 16);
+        const rowPadLeft = parseFloat(getComputedStyle(rowEl).paddingLeft) || 12;
         setDrag({
           srcRelPath: entry.relPath,
           srcName: entry.isDir ? entry.name : stripDocExtension(entry.name),
           srcIsDir: entry.isDir,
-          x,
+          left: Math.max(8, Math.min(rect.left, vw - ghostWidth - 8)),
+          width: ghostWidth,
+          padLeft: rowPadLeft,
+          grabOffsetY: Math.max(0, Math.min(y - rect.top, rect.height)),
           y,
         });
         rafId = requestAnimationFrame(autoScrollTick);
@@ -472,7 +500,7 @@ export function KnowledgeTab() {
               clearTimeout(longPressTimer);
               longPressTimer = null;
             }
-            activate(ev.clientX, ev.clientY);
+            activate(ev.clientY);
           } else {
             // 触屏：等待长按期间手指移动即视为滚动，取消本次拖拽
             if (dist > TOUCH_CANCEL_PX) cleanup();
@@ -481,7 +509,8 @@ export function KnowledgeTab() {
         }
         pointerRef.x = ev.clientX;
         pointerRef.y = ev.clientY;
-        setDrag((prev) => (prev ? { ...prev, x: ev.clientX, y: ev.clientY } : prev));
+        // 幽灵横向固定，只跟随手指上下移动
+        setDrag((prev) => (prev ? { ...prev, y: ev.clientY } : prev));
         const intent = computeIntent(ev.clientX, ev.clientY, entry);
         latestIntent = intent;
         setDropIntent(intent);
@@ -526,7 +555,7 @@ export function KnowledgeTab() {
       window.addEventListener('keydown', onKeyDown);
 
       if (!isMouse) {
-        longPressTimer = setTimeout(() => activate(startX, startY), LONG_PRESS_MS);
+        longPressTimer = setTimeout(() => activate(startY), LONG_PRESS_MS);
       }
     },
     [applyMove, applyReorder, computeIntent, drag, searching],
@@ -1021,22 +1050,22 @@ export function KnowledgeTab() {
         )}
       </div>
 
-      {/* 拖拽幽灵：跟随手指/指针显示当前拖起的条目（宽度加大、明显化，手指按住时能看清位置） */}
+      {/* 拖拽幽灵：横向固定在原行位置（与行同宽），只随手指上下移动，保证视觉上「抓住的是这一行」 */}
       {drag && (
         <div
           style={{
             position: 'fixed',
-            left: Math.min(drag.x + 14, (typeof window !== 'undefined' ? window.innerWidth : 390) - 190),
-            top: Math.max(12, drag.y - 34),
+            left: drag.left,
+            width: drag.width,
+            top: clampGhostTop(drag.y - drag.grabOffsetY),
             zIndex: 90,
             pointerEvents: 'none',
-            display: 'inline-flex',
+            display: 'flex',
             alignItems: 'center',
             gap: 8,
-            padding: '11px 16px',
-            minWidth: 172,
-            maxWidth: '78vw',
-            borderRadius: 12,
+            padding: `9px 10px 9px ${drag.padLeft}px`,
+            boxSizing: 'border-box',
+            borderRadius: 10,
             background: 'var(--surface)',
             border: '1.5px solid var(--accent)',
             boxShadow: '0 10px 26px rgba(0,0,0,0.32)',
@@ -1044,7 +1073,6 @@ export function KnowledgeTab() {
             fontSize: 'calc(14px * var(--fs))',
             fontWeight: 600,
             overflow: 'hidden',
-            textOverflow: 'ellipsis',
             whiteSpace: 'nowrap',
           }}
         >
@@ -1143,7 +1171,7 @@ function RowActionButton(props: { label: string; onActivate: () => void }) {
         padding: 0,
       }}
     >
-      <MoreHorizontal size={17} strokeWidth={2} />
+      <MoreVertical size={18} strokeWidth={2.1} />
     </button>
   );
 }
