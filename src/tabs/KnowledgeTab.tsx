@@ -41,7 +41,7 @@ const AUTO_EXPAND_MS = 550;
 /** 拖拽时自动滚动的边缘感应高度 */
 const AUTOSCROLL_EDGE_PX = 64;
 /** 拖拽幽灵估算高度（px）：用于把幽灵纵向钳制在视口内，避免拖到屏幕上下边缘时被裁掉 */
-const GHOST_ESTIMATED_HEIGHT = 44;
+const GHOST_ESTIMATED_HEIGHT = 38;
 /** 拖拽幽灵距视口上下边缘的最小留白（px） */
 const GHOST_VIEWPORT_MARGIN = 8;
 
@@ -864,7 +864,7 @@ export function KnowledgeTab() {
           <div
             className="ap-card"
             style={{
-              padding: '4px 0',
+              padding: '2px 0',
               border: rootDropActive ? '1px dashed var(--accent)' : '0.5px solid var(--line)',
               background: rootDropActive ? 'var(--accent-soft)' : undefined,
               display: 'flex',
@@ -876,7 +876,7 @@ export function KnowledgeTab() {
               const hasChildren = e.isDir && node.children.length > 0;
               const isOpen = !!expanded[e.relPath];
               const isMd = e.name.toLowerCase().endsWith('.md');
-              const indent = 10 + Math.min(depth, 6) * 15;
+              const indent = 10 + Math.min(depth, 6) * 13;
               const dragStyle = rowDragStyle(e.relPath);
               if (e.isDir) {
                 return (
@@ -905,8 +905,8 @@ export function KnowledgeTab() {
                       width: '100%',
                       display: 'flex',
                       alignItems: 'center',
-                      gap: 6,
-                      padding: '9px 2px 9px ' + `${indent}px`,
+                      gap: 5,
+                      padding: '6px 2px 6px ' + `${indent}px`,
                       border: 0,
                       background: 'transparent',
                       textAlign: 'left',
@@ -993,8 +993,8 @@ export function KnowledgeTab() {
                     width: '100%',
                     display: 'flex',
                     alignItems: 'center',
-                    gap: 6,
-                    padding: '9px 2px 9px ' + `${indent + 21}px`,
+                    gap: 5,
+                    padding: '6px 2px 6px ' + `${indent + 20}px`,
                     border: 0,
                     background: 'transparent',
                     textAlign: 'left',

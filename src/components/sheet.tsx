@@ -83,18 +83,38 @@ export function SheetHeader(props: {
         borderBottom: '1px solid var(--hairline-soft)',
       }}
     >
-      {left ?? (
-        <button
-          type="button"
-          onClick={onCancel}
-          className="ap-tap"
-          style={{ padding: '4px 8px', fontSize: 'calc(14px * var(--fs))', color: 'var(--text-2)' }}
-        >
-          {cancelText}
-        </button>
-      )}
-      <span style={{ fontSize: 'calc(15px * var(--fs))', fontWeight: 600, color: 'var(--text-1)' }}>{title}</span>
-      {right ?? <span style={{ minWidth: 44 }} />}
+      {/* 左右按钮组不参与压缩（flexShrink:0），标题过长时只压缩标题并单行省略，避免按钮被挤扁 */}
+      <div style={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+        {left ?? (
+          <button
+            type="button"
+            onClick={onCancel}
+            className="ap-tap"
+            style={{ padding: '4px 8px', fontSize: 'calc(14px * var(--fs))', color: 'var(--text-2)' }}
+          >
+            {cancelText}
+          </button>
+        )}
+      </div>
+      <span
+        title={title}
+        style={{
+          flex: '1 1 auto',
+          minWidth: 0,
+          textAlign: 'center',
+          fontSize: 'calc(15px * var(--fs))',
+          fontWeight: 600,
+          color: 'var(--text-1)',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap',
+        }}
+      >
+        {title}
+      </span>
+      <div style={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+        {right ?? <span style={{ minWidth: 44 }} />}
+      </div>
     </div>
   );
 }
