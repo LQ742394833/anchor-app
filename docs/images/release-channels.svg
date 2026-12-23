@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="640" viewBox="0 0 1180 640" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Source Han Sans SC', sans-serif">
+  <defs>
+    <marker id="arr3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#7C8FA1"/>
+    </marker>
+    <marker id="arrG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#1F9D63"/>
+    </marker>
+    <filter id="shadow3" x="-5%" y="-5%" width="110%" height="115%">
+      <feDropShadow dx="0" dy="3" stdDeviation="7" flood-color="#0F232B" flood-opacity="0.07"/>
+    </filter>
+  </defs>
+
+  <rect width="1180" height="640" fill="#F4F7FA"/>
+
+  <text x="48" y="50" font-size="25" font-weight="700" fill="#16212B">两种分发通道 · 从源码到手机</text>
+  <text x="48" y="78" font-size="13.5" fill="#5A6B78">同一份 React 源码，同时交付 PWA 与 Android APK；两条链路互相独立，可并行发布</text>
+
+  <!-- 源 -->
+  <rect x="48" y="150" width="250" height="150" rx="14" fill="#FFFFFF" stroke="#DCE4EA" stroke-width="1.4" filter="url(#shadow3)"/>
+  <text x="70" y="184" font-size="15" font-weight="700" fill="#16212B">anchor-app 源码</text>
+  <line x1="70" y1="197" x2="276" y2="197" stroke="#E8EEF2" stroke-width="1"/>
+  <text x="70" y="222" font-size="12" fill="#33475A">React + TypeScript 前端</text>
+  <text x="70" y="244" font-size="12" fill="#33475A">server.mjs 静态托管 + 代理</text>
+  <text x="70" y="266" font-size="12" fill="#33475A">android/ Capacitor 原生工程</text>
+  <text x="70" y="288" font-size="11" fill="#81969E">GitHub: LQ742394833/anchor-app</text>
+
+  <!-- 分叉箭头 -->
+  <path d="M 298 225 C 340 225 340 170 382 170" fill="none" stroke="#7C8FA1" stroke-width="1.7" marker-end="url(#arr3)"/>
+  <path d="M 298 225 C 340 225 340 440 382 440" fill="none" stroke="#7C8FA1" stroke-width="1.7" marker-end="url(#arr3)"/>
+
+  <!-- 上分支：PWA -->
+  <rect x="386" y="104" width="360" height="196" rx="14" fill="#FFFFFF" stroke="#DCE4EA" stroke-width="1.4" filter="url(#shadow3)"/>
+  <rect x="386" y="104" width="360" height="40" rx="14" fill="#EAF6EF"/>
+  <rect x="386" y="130" width="360" height="14" fill="#EAF6EF"/>
+  <text x="406" y="130" font-size="14" font-weight="700" fill="#1F6E48">通道 A · PWA（iOS + Android 通用）</text>
+  <text x="406" y="170" font-size="12" fill="#33475A">① npm run build → dist/（PWA 静态产物）</text>
+  <text x="406" y="194" font-size="12" fill="#33475A">② 托管到云平台，自动运行 server.mjs</text>
+  <text x="406" y="218" font-size="12" fill="#33475A">③ 手机浏览器打开链接 → 添加到主屏幕</text>
+  <text x="406" y="242" font-size="11" fill="#81969E">/api/gitee/* 由 server.mjs 或边缘函数转发</text>
+  <text x="406" y="264" font-size="11" fill="#81969E">Service Worker 预缓存，离线秒开</text>
+  <text x="406" y="286" font-size="11" fill="#81969E">更新：打开自动检查新 SW 并接管</text>
+
+  <!-- 下分支：APK -->
+  <rect x="386" y="344" width="360" height="232" rx="14" fill="#FFFFFF" stroke="#DCE4EA" stroke-width="1.4" filter="url(#shadow3)"/>
+  <rect x="386" y="344" width="360" height="40" rx="14" fill="#FDF3E7"/>
+  <rect x="386" y="370" width="360" height="14" fill="#FDF3E7"/>
+  <text x="406" y="370" font-size="14" font-weight="700" fill="#8A5A16">通道 B · Android APK（GitHub Actions）</text>
+  <text x="406" y="410" font-size="12" fill="#33475A">① 打 tag vX.Y.Z → 触发 Release 工作流</text>
+  <text x="406" y="434" font-size="12" fill="#33475A">② 注入版本号 → 构建 Web → cap sync</text>
+  <text x="406" y="458" font-size="12" fill="#33475A">③ Gradle 签名（Secrets 还原 keystore）</text>
+  <text x="406" y="482" font-size="12" fill="#33475A">④ 产出 anchor-mobile-v*.apk + apk.sha256</text>
+  <text x="406" y="506" font-size="12" fill="#33475A">⑤ 自动发布到 GitHub Releases</text>
+  <text x="406" y="530" font-size="11" fill="#81969E">versionCode = X*10000 + Y*100 + Z</text>
+  <text x="406" y="552" font-size="11" fill="#81969E">原生壳内置更新检查（见下方 App 更新）</text>
+
+  <!-- 汇聚：用户 -->
+  <rect x="820" y="104" width="312" height="196" rx="14" fill="#FFFFFF" stroke="#DCE4EA" stroke-width="1.4" filter="url(#shadow3)"/>
+  <text x="840" y="138" font-size="15" font-weight="700" fill="#16212B">用户设备</text>
+  <line x1="840" y1="151" x2="1112" y2="151" stroke="#E8EEF2" stroke-width="1"/>
+  <text x="840" y="178" font-size="12" fill="#33475A"><tspan font-weight="700">iOS Safari：</tspan>打开链接 → 分享 → 添加到主屏幕</text>
+  <text x="840" y="202" font-size="12" fill="#33475A"><tspan font-weight="700">Android 浏览器：</tspan>同上，PWA 离线可用</text>
+  <text x="840" y="230" font-size="12" fill="#33475A"><tspan font-weight="700">Android 安装 APK：</tspan>从 Releases 下载安装</text>
+  <text x="840" y="258" font-size="11" fill="#81969E">PWA 与 APK 本地数据各自独立存储，</text>
+  <text x="840" y="278" font-size="11" fill="#81969E">通过同一个 Gitee 仓库同步汇总。</text>
+
+  <rect x="820" y="344" width="312" height="232" rx="14" fill="#FFFFFF" stroke="#DCE4EA" stroke-width="1.4" filter="url(#shadow3)"/>
+  <text x="840" y="378" font-size="15" font-weight="700" fill="#16212B">APK 应用内更新</text>
+  <line x1="840" y1="391" x2="1112" y2="391" stroke="#E8EEF2" stroke-width="1"/>
+  <text x="840" y="420" font-size="12" fill="#33475A">① 启动静默请求 Releases latest 接口</text>
+  <text x="840" y="444" font-size="12" fill="#33475A">② semver 比较当前版本与最新版本</text>
+  <text x="840" y="468" font-size="12" fill="#33475A">③ 有新版本：底部提示条「去下载 / 忽略」</text>
+  <text x="840" y="492" font-size="12" fill="#33475A">④ 去下载：Custom Tab 打开下载直链</text>
+  <text x="840" y="516" font-size="12" fill="#33475A">⑤ 系统下载完成后由系统安装器覆盖安装</text>
+  <text x="840" y="546" font-size="11" fill="#81969E">同一签名 keystore 保证可覆盖升级；</text>
+  <text x="840" y="566" font-size="11" fill="#81969E">也可在「外观与字号」底部手动检查更新。</text>
+
+  <!-- 通道箭头 -->
+  <line x1="748" y1="202" x2="816" y2="202" stroke="#1F9D63" stroke-width="1.7" marker-end="url(#arrG)"/>
+  <line x1="748" y1="460" x2="816" y2="460" stroke="#1F9D63" stroke-width="1.7" marker-end="url(#arrG)"/>
+
+  <text x="48" y="612" font-size="11.5" fill="#8C9BA8">说明：PWA 改动随构建发布自动生效；APK 版本由 Git tag 驱动，二者共用同一套前端代码与同步引擎。</text>
+</svg>

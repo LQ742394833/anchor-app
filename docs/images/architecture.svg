@@ -1,0 +1,164 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="900" viewBox="0 0 1180 900" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Source Han Sans SC', sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#7C8FA1"/>
+    </marker>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#2B7FA8"/>
+    </marker>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="115%">
+      <feDropShadow dx="0" dy="3" stdDeviation="8" flood-color="#0F232B" flood-opacity="0.07"/>
+    </filter>
+  </defs>
+
+  <rect width="1180" height="900" fill="#F4F7FA"/>
+
+  <!-- 标题 -->
+  <text x="48" y="46" font-size="26" font-weight="700" fill="#16212B">锚点 Anchor Mobile · 整体架构与双端关系</text>
+  <text x="48" y="72" font-size="14" fill="#5A6B78">一套 React 代码、两种分发形态（PWA / Android APK），与 Anchor PC 端共享同一份 Gitee 私有仓库数据契约</text>
+
+  <!-- ================= 左列 ================= -->
+  <!-- 卡片 A：应用层 -->
+  <rect x="48" y="118" width="340" height="196" rx="14" fill="#FFFFFF" stroke="#DCE4EA" stroke-width="1.4" filter="url(#shadow)"/>
+  <text x="68" y="150" font-size="15.5" font-weight="700" fill="#16212B">应用层 · 移动端外壳</text>
+  <line x1="68" y1="163" x2="368" y2="163" stroke="#E8EEF2" stroke-width="1"/>
+  <g font-size="12.5" fill="#33475A">
+    <rect x="68" y="176" width="52" height="27" rx="8" fill="#EAF2F7"/>
+    <text x="94" y="194" text-anchor="middle">待办</text>
+    <rect x="127" y="176" width="52" height="27" rx="8" fill="#EAF2F7"/>
+    <text x="153" y="194" text-anchor="middle">日程</text>
+    <rect x="186" y="176" width="60" height="27" rx="8" fill="#EAF2F7"/>
+    <text x="216" y="194" text-anchor="middle">知识库</text>
+    <rect x="253" y="176" width="60" height="27" rx="8" fill="#EAF2F7"/>
+    <text x="283" y="194" text-anchor="middle">随手记</text>
+  </g>
+  <rect x="320" y="176" width="48" height="27" rx="8" fill="#EAF2F7"/>
+  <text x="344" y="194" text-anchor="middle" font-size="12.5" fill="#33475A">复盘</text>
+  <text x="68" y="232" font-size="11.5" fill="#4A616A">顶栏：全局搜索 · 同步刷新 · 深浅切换 · 外观字号 · 同步设置</text>
+  <text x="68" y="256" font-size="11.5" fill="#4A616A">浮层：待办编辑 / 随手记编辑 / 文档阅读 / 搜索 / 外观 / 同步</text>
+  <text x="68" y="290" font-size="11" fill="#81969E">React 19 · TypeScript · Vite · Zustand · lucide-react · idb</text>
+
+  <!-- 卡片 B：本地存储 -->
+  <rect x="48" y="316" width="340" height="222" rx="14" fill="#FFFFFF" stroke="#DCE4EA" stroke-width="1.4" filter="url(#shadow)"/>
+  <text x="68" y="348" font-size="15.5" font-weight="700" fill="#16212B">本地存储 · 离线优先</text>
+  <line x1="68" y1="361" x2="368" y2="361" stroke="#E8EEF2" stroke-width="1"/>
+  <g font-size="11.5">
+    <circle cx="74" cy="388" r="3.5" fill="#2B7FA8"/>
+    <text x="86" y="392" fill="#33475A"><tspan font-weight="700">kv</tspan> — 工作区快照、偏好、同步状态与配置</text>
+    <circle cx="74" cy="416" r="3.5" fill="#2B7FA8"/>
+    <text x="86" y="420" fill="#33475A"><tspan font-weight="700">docs</tspan> — 按需拉取的 Markdown 正文与基线 SHA</text>
+    <circle cx="74" cy="444" r="3.5" fill="#2B7FA8"/>
+    <text x="86" y="448" fill="#33475A"><tspan font-weight="700">assets</tspan> — 图片附件与文档资源的 Blob 缓存</text>
+  </g>
+  <text x="68" y="482" font-size="11" fill="#81969E">IndexedDB「anchor-mobile-db v2」</text>
+  <text x="68" y="503" font-size="11" fill="#81969E">localStorage 偏好首帧缓存 + 同步配置镜像</text>
+  <text x="68" y="524" font-size="11" fill="#81969E">申请持久化存储，断网也能秒开并继续编辑</text>
+
+  <!-- 卡片 C：分发形态 -->
+  <rect x="48" y="554" width="340" height="170" rx="14" fill="#FFFFFF" stroke="#DCE4EA" stroke-width="1.4" filter="url(#shadow)"/>
+  <text x="68" y="586" font-size="15.5" font-weight="700" fill="#16212B">分发形态 · 同一份前端产物</text>
+  <line x1="68" y1="599" x2="368" y2="599" stroke="#E8EEF2" stroke-width="1"/>
+  <text x="68" y="626" font-size="12" font-weight="700" fill="#1F9D63">PWA</text>
+  <text x="104" y="626" font-size="11.5" fill="#33475A">iOS / Android 添加到主屏幕，永久免签名</text>
+  <text x="104" y="646" font-size="11" fill="#81969E">Service Worker 自动更新</text>
+  <text x="68" y="676" font-size="12" font-weight="700" fill="#B7791F">APK</text>
+  <text x="104" y="676" font-size="11.5" fill="#33475A">Android 原生壳（Capacitor 7）</text>
+  <text x="104" y="696" font-size="11" fill="#81969E">GitHub Actions 签名构建，Releases 分发</text>
+
+  <!-- ================= 中列 ================= -->
+  <!-- 卡片 D：通道抽象 -->
+  <rect x="416" y="118" width="348" height="250" rx="14" fill="#FFFFFF" stroke="#DCE4EA" stroke-width="1.4" filter="url(#shadow)"/>
+  <text x="436" y="150" font-size="15.5" font-weight="700" fill="#16212B">SyncTransport · 同步通道</text>
+  <line x1="436" y1="163" x2="744" y2="163" stroke="#E8EEF2" stroke-width="1"/>
+  <rect x="436" y="176" width="308" height="78" rx="10" fill="#F1F8FC" stroke="#CFE2EE" stroke-width="1"/>
+  <text x="450" y="200" font-size="12" font-weight="700" fill="#1E5E7E">PWA / 浏览器</text>
+  <text x="450" y="219" font-size="11" fill="#33475A">同源 /api/gitee/* → 边缘函数 / server.mjs</text>
+  <text x="450" y="237" font-size="11" fill="#7A8B99">转发至 gitee.com/api/v5/（防 SSRF、不打日志）</text>
+  <rect x="436" y="264" width="308" height="78" rx="10" fill="#FFF8EC" stroke="#F0DFC0" stroke-width="1"/>
+  <text x="450" y="288" font-size="12" font-weight="700" fill="#8A6218">Android 原生壳</text>
+  <text x="450" y="307" font-size="11" fill="#33475A">CapacitorHttp 直连 gitee.com/api/v5/</text>
+  <text x="450" y="325" font-size="11" fill="#7A8B99">不经任何代理，不受浏览器 CORS 限制</text>
+
+  <!-- 卡片 E：同步引擎 -->
+  <rect x="416" y="370" width="348" height="226" rx="14" fill="#FFFFFF" stroke="#DCE4EA" stroke-width="1.4" filter="url(#shadow)"/>
+  <text x="436" y="402" font-size="15.5" font-weight="700" fill="#16212B">GiteeSyncEngine · 同步引擎</text>
+  <line x1="436" y1="415" x2="744" y2="415" stroke="#E8EEF2" stroke-width="1"/>
+  <g font-size="11.5" fill="#33475A">
+    <circle cx="442" cy="440" r="3.5" fill="#9A7330"/>
+    <text x="454" y="444">Pull → Merge → Push 三段式同步</text>
+    <circle cx="442" cy="466" r="3.5" fill="#9A7330"/>
+    <text x="454" y="470">LWW 合并（id + updatedAt）+ 3 天墓碑清理</text>
+    <circle cx="442" cy="492" r="3.5" fill="#9A7330"/>
+    <text x="454" y="496">按远端 SHA 增量：未变分片不下载、不提交</text>
+    <circle cx="442" cy="518" r="3.5" fill="#9A7330"/>
+    <text x="454" y="522">409 / 422 冲突自动整轮重试（最多 2 次）</text>
+  </g>
+  <rect x="436" y="542" width="308" height="36" rx="9" fill="#FDF3E7" stroke="#F0D9BC" stroke-width="1"/>
+  <text x="590" y="565" text-anchor="middle" font-size="11" fill="#8A5A16" font-weight="600">Markdown 两端同改 → 自动生成冲突副本，不覆盖任何一方</text>
+
+  <!-- 卡片 F：更新通道 -->
+  <rect x="416" y="612" width="348" height="112" rx="14" fill="#FFFFFF" stroke="#DCE4EA" stroke-width="1.4" filter="url(#shadow)"/>
+  <text x="436" y="644" font-size="15.5" font-weight="700" fill="#16212B">版本更新通道</text>
+  <line x1="436" y1="657" x2="744" y2="657" stroke="#E8EEF2" stroke-width="1"/>
+  <text x="436" y="682" font-size="11.5" fill="#33475A">PWA：Service Worker 自动更新，打开即最新</text>
+  <text x="436" y="704" font-size="11.5" fill="#33475A">APK：启动查 GitHub Releases → 提示条 / 手动检查</text>
+
+  <!-- ================= 右列 ================= -->
+  <!-- 卡片 G：仓库数据契约 -->
+  <rect x="792" y="118" width="340" height="330" rx="14" fill="#FFFFFF" stroke="#DCE4EA" stroke-width="1.4" filter="url(#shadow)"/>
+  <text x="812" y="150" font-size="15.5" font-weight="700" fill="#16212B">Gitee 私有仓库 · 数据契约</text>
+  <line x1="812" y1="163" x2="1112" y2="163" stroke="#E8EEF2" stroke-width="1"/>
+
+  <rect x="812" y="178" width="4" height="15" rx="2" fill="#1F9D63"/>
+  <text x="824" y="190" font-size="12" font-weight="700" fill="#1F6E48">读 / 写</text>
+  <text x="876" y="190" font-size="11.5" fill="#33475A">tasks · projects · notes · meta（四个 JSON）</text>
+
+  <rect x="812" y="210" width="4" height="15" rx="2" fill="#2B7FA8"/>
+  <text x="824" y="222" font-size="12" font-weight="700" fill="#1E5E7E">按需读写</text>
+  <text x="888" y="222" font-size="11.5" fill="#33475A">docs/**（Markdown 阅读编辑、整理）</text>
+
+  <rect x="812" y="242" width="4" height="15" rx="2" fill="#B7791F"/>
+  <text x="824" y="254" font-size="12" font-weight="700" fill="#8A5A16">只增不删</text>
+  <text x="888" y="254" font-size="11.5" fill="#33475A">attachments/**（压缩上传，不删孤儿）</text>
+
+  <rect x="812" y="274" width="4" height="15" rx="2" fill="#D43F3C"/>
+  <text x="824" y="286" font-size="12" font-weight="700" fill="#A8322F">严禁触碰</text>
+  <text x="888" y="286" font-size="11.5" fill="#33475A">stickies · members · assignments</text>
+  <text x="888" y="306" font-size="11.5" fill="#33475A">daily/*.json · .gitignore（PC 维护）</text>
+
+  <line x1="812" y1="330" x2="1112" y2="330" stroke="#E8EEF2" stroke-width="1"/>
+  <text x="812" y="356" font-size="11" fill="#81969E">落盘：UTF-8 · LF 换行 · 2 空格缩进 · 末尾换行</text>
+  <text x="812" y="378" font-size="11" fill="#81969E">软删除：写 deletedAt + updatedAt，不物理删除</text>
+  <text x="812" y="400" font-size="11" fill="#81969E">提交：sync(anchor-mobile): YYYY-MM-DD HH:mm</text>
+  <text x="812" y="422" font-size="11" fill="#81969E">PC 与移动端读写同一仓库，合并语义一致</text>
+
+  <!-- 卡片 H：PC 端 -->
+  <rect x="792" y="450" width="340" height="274" rx="14" fill="#FFFFFF" stroke="#DCE4EA" stroke-width="1.4" filter="url(#shadow)"/>
+  <text x="812" y="482" font-size="15.5" font-weight="700" fill="#16212B">Anchor PC 端 · Tauri 桌面应用</text>
+  <line x1="812" y1="495" x2="1112" y2="495" stroke="#E8EEF2" stroke-width="1"/>
+  <g font-size="11.5" fill="#33475A">
+    <circle cx="818" cy="518" r="3.5" fill="#7C8FA1"/>
+    <text x="830" y="522">本地优先工作台 v1.8.x，数据保存在本机</text>
+    <circle cx="818" cy="546" r="3.5" fill="#7C8FA1"/>
+    <text x="830" y="550">通过 git pull / push 与仓库双向同步</text>
+    <circle cx="818" cy="574" r="3.5" fill="#7C8FA1"/>
+    <text x="830" y="578">移动端移植其 domain 纯函数，口径同源</text>
+    <circle cx="818" cy="602" r="3.5" fill="#7C8FA1"/>
+    <text x="830" y="606">PC 代码零改动，严格共享同一份数据契约</text>
+  </g>
+  <rect x="812" y="626" width="300" height="54" rx="9" fill="#F6F8FA" stroke="#E3E9EE" stroke-width="1"/>
+  <text x="824" y="648" font-size="10.5" fill="#5A6B78">桌面专属、移动端不做：MCP 智能体 · 截图 OCR ·</text>
+  <text x="824" y="667" font-size="10.5" fill="#5A6B78">剪贴板历史 · 悬浮便签 · 外部挂载知识库目录</text>
+  <text x="812" y="700" font-size="10.5" fill="#81969E">视觉同源：11 套古典诗境 · 液态玻璃 · 等深线底纹</text>
+
+  <!-- ================= 连接箭头 ================= -->
+  <line x1="388" y1="216" x2="412" y2="216" stroke="#7C8FA1" stroke-width="1.7" marker-end="url(#arrow)"/>
+  <line x1="388" y1="427" x2="412" y2="427" stroke="#7C8FA1" stroke-width="1.7" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <line x1="590" y1="370" x2="590" y2="358" stroke="#7C8FA1" stroke-width="1.7" marker-end="url(#arrow)"/>
+  <line x1="764" y1="216" x2="788" y2="216" stroke="#2B7FA8" stroke-width="1.7" marker-end="url(#arrowBlue)"/>
+  <line x1="962" y1="434" x2="962" y2="446" stroke="#7C8FA1" stroke-width="1.7" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <text x="974" y="444" font-size="10.5" fill="#7C8FA1">git pull / push</text>
+
+  <!-- 底部图例 -->
+  <text x="48" y="884" font-size="11.5" fill="#8C9BA8">图例：单向箭头 = 请求 / 调用方向 · 双向箭头 = 双向读写 · Gitee 仓库是 PC 与移动端唯一的数据汇合点</text>
+</svg>
