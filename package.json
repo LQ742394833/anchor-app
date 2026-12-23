@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@capacitor/android": "^7.6.11",
+    "@capacitor/browser": "^7.0.5",
     "@capacitor/cli": "^7.6.11",
     "@capacitor/core": "^7.6.11",
     "highlight.js": "^11.13.0",

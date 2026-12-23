@@ -3,6 +3,14 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import path from 'node:path';
+import fs from 'node:fs';
+
+// 构建期版本号注入：优先读 CI / 环境变量，缺省回退 package.json 的 version
+const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')) as {
+  version?: string;
+};
+const appVersion = process.env.VITE_APP_VERSION || pkg.version || '0.0.0';
+const appVersionCode = process.env.VITE_APP_VERSION_CODE || '0';
 
 /**
  * Anchor 移动端 Vite 构建配置。
@@ -11,6 +19,11 @@ import path from 'node:path';
  */
 export default defineConfig({
   base: process.env.VITE_BASE_PATH || '/',
+  // 注入版本号到前端：Android 更新检查据此与 GitHub Release 比较
+  define: {
+    'import.meta.env.VITE_APP_VERSION': JSON.stringify(appVersion),
+    'import.meta.env.VITE_APP_VERSION_CODE': JSON.stringify(appVersionCode),
+  },
   plugins: [
     react(),
     tailwindcss(),

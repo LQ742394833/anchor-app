@@ -37,45 +37,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build web assets
-        run: npm run build
-
-      - name: Sync Capacitor Android
-        run: npx cap sync android
-
-      - name: Setup JDK 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-          cache: gradle
-
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      # 从 Secrets 还原发布签名密钥（base64 编码后存 ANDROID_KEYSTORE_BASE64）
-      - name: Restore keystore
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          if [ -z "${KEYSTORE_BASE64}" ]; then
-            echo "::error::缺少 Secrets.ANDROID_KEYSTORE_BASE64，无法生成已签名的 Release APK"
-            exit 1
-          fi
-          printf '%s' "${KEYSTORE_BASE64}" | base64 -d > android/anchor-release.jks
-          # 用 printf 逐行写属性文件，避免密码中的特殊字符被 shell 二次解析
-          {
-            printf 'storeFile=anchor-release.jks\n'
-            printf 'storePassword=%s\n' "${KEYSTORE_PASSWORD}"
-            printf 'keyAlias=%s\n' "${KEY_ALIAS}"
-            printf 'keyPassword=%s\n' "${KEY_PASSWORD}"
-          } > android/keystore.properties
-
       # 版本号：tag 形如 v1.2.3；手动触发时按 run_number 递增
+      # 先于 Web 构建执行：VITE_APP_VERSION 会被注入前端用于更新检查
       - name: Compute version
         id: ver
         run: |
@@ -98,6 +61,47 @@ jobs:
           echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
           echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
           echo "versionName=${VERSION_NAME} versionCode=${VERSION_CODE}"
+
+      - name: Build web assets
+        env:
+          VITE_APP_VERSION: ${{ steps.ver.outputs.version_name }}
+          VITE_APP_VERSION_CODE: ${{ steps.ver.outputs.version_code }}
+        run: npm run build
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Sync Capacitor Android
+        run: npx cap sync android
+
+      # 从 Secrets 还原发布签名密钥（base64 编码后存 ANDROID_KEYSTORE_BASE64）
+      - name: Restore keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_BASE64}" ]; then
+            echo "::error::缺少 Secrets.ANDROID_KEYSTORE_BASE64，无法生成已签名的 Release APK"
+            exit 1
+          fi
+          printf '%s' "${KEYSTORE_BASE64}" | base64 -d > android/anchor-release.jks
+          # 用 printf 逐行写属性文件，避免密码中的特殊字符被 shell 二次解析
+          {
+            printf 'storeFile=anchor-release.jks\n'
+            printf 'storePassword=%s\n' "${KEYSTORE_PASSWORD}"
+            printf 'keyAlias=%s\n' "${KEY_ALIAS}"
+            printf 'keyPassword=%s\n' "${KEY_PASSWORD}"
+          } > android/keystore.properties
 
       - name: Grant gradlew execute permission
         run: chmod +x android/gradlew

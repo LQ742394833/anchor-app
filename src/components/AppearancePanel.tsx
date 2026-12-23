@@ -1,10 +1,17 @@
-import { useEffect, useRef } from 'react';
-import { Check } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Check, RefreshCw } from 'lucide-react';
 import type { AccentColor, PoeticSkinId, ThemeMode } from '@/domain/types';
 import type { FontScale } from '@/app-types';
 import { FONT_SCALE_LABEL } from '@/app-types';
 import { POETIC_THEMES } from '@/domain/poeticThemes';
 import { useWorkbench } from '@/store/workbench';
+import {
+  checkForAppUpdate,
+  formatCurrentVersion,
+  isNativeShell,
+  openDownloadUrl,
+  shouldShowUpdatePrompt,
+} from '@/services/updater';
 
 /** 字号档位顺序（小 → 超大） */
 const FONT_SCALES: ReadonlyArray<FontScale> = ['sm', 'md', 'lg', 'xl'];
@@ -44,7 +51,31 @@ export function AppearancePanel(props: {
   const { open, onClose, polarity } = props;
   const prefs = useWorkbench((s) => s.prefs);
   const updatePrefs = useWorkbench((s) => s.updatePrefs);
+  const showToast = useWorkbench((s) => s.showToast);
   const panelRef = useRef<HTMLDivElement | null>(null);
+  /** 手动检查更新状态：仅 Android 原生壳可用 */
+  const [checking, setChecking] = useState(false);
+  const native = isNativeShell();
+
+  /** 手动检查更新：有新版直接跳转下载，无新版给出提示 */
+  const handleCheckUpdate = async () => {
+    if (checking) return;
+    setChecking(true);
+    try {
+      const res = await checkForAppUpdate();
+      if (!shouldShowUpdatePrompt({ available: res.available, version: res.version })) {
+        showToast('当前已是最新版本');
+        return;
+      }
+      const url = res.downloadUrl || res.htmlUrl;
+      showToast(`发现新版本 v${res.version}，正在打开下载…`);
+      await openDownloadUrl(url);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '检查更新失败', 'err');
+    } finally {
+      setChecking(false);
+    }
+  };
 
   // 点击外部区域关闭
   useEffect(() => {
@@ -308,6 +339,46 @@ export function AppearancePanel(props: {
         </div>
       </div>
 
+      {/* 版本与更新：原生壳可手动检查 GitHub Release，PWA 由 Service Worker 自动更新 */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 8,
+          fontSize: 'calc(11.5px * var(--fs))',
+          color: 'var(--text-3)',
+          borderTop: '0.5px solid var(--hairline-soft)',
+          paddingTop: 10,
+        }}
+      >
+        <span>当前版本 {formatCurrentVersion()}</span>
+        {native && (
+          <button
+            type="button"
+            onClick={() => void handleCheckUpdate()}
+            disabled={checking}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              border: '0.5px solid var(--hairline)',
+              background: 'transparent',
+              borderRadius: 9,
+              padding: '4px 8px',
+              fontSize: 'calc(11.5px * var(--fs))',
+              fontWeight: 600,
+              color: 'var(--text-2)',
+              cursor: checking ? 'default' : 'pointer',
+              opacity: checking ? 0.6 : 1,
+            }}
+          >
+            <RefreshCw size={12} strokeWidth={2} className={checking ? 'ap-spin' : undefined} />
+            {checking ? '检查中' : '检查更新'}
+          </button>
+        )}
+      </div>
+
       <div
         style={{
           display: 'flex',
@@ -316,8 +387,6 @@ export function AppearancePanel(props: {
           fontSize: 'calc(11.5px * var(--fs))',
           color: 'var(--text-3)',
           lineHeight: 1.55,
-          borderTop: '0.5px solid var(--hairline-soft)',
-          paddingTop: 10,
         }}
       >
         <Check size={13} strokeWidth={2} style={{ flexShrink: 0, color: 'var(--accent)' }} />

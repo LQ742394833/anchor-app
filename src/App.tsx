@@ -29,6 +29,15 @@ import { SyncSheet } from '@/components/SyncSheet';
 import { SearchSheet } from '@/components/SearchSheet';
 import { AppearancePanel } from '@/components/AppearancePanel';
 import { Toast } from '@/components/Toast';
+import { UpdateBanner } from '@/components/UpdateBanner';
+import {
+  checkForAppUpdate,
+  isNativeShell,
+  readIgnoredUpdateVersion,
+  shouldShowUpdatePrompt,
+  writeIgnoredUpdateVersion,
+  type UpdateCheckResult,
+} from '@/services/updater';
 
 /** 底部导航页签元数据（图标与 PC 端一致） */
 const TAB_META: ReadonlyArray<{
@@ -143,6 +152,8 @@ export function App() {
   const [syncOpen, setSyncOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
+  /** Android 原生壳的新版本检查结果（仅 available 时有值） */
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
 
   /* ---------- 首屏加载 ---------- */
   const bootedRef = useRef(false);
@@ -178,6 +189,28 @@ export function App() {
   useEffect(() => {
     const dispose = installAutoSyncListeners();
     return dispose;
+  }, []);
+
+  /* ---------- Android 原生壳：启动后静默检查 GitHub Release 新版本 ---------- */
+  useEffect(() => {
+    // PWA / 浏览器由 Service Worker 自动更新，不弹整包更新提示
+    if (!isNativeShell()) return;
+    let cancelled = false;
+    void checkForAppUpdate()
+      .then((res) => {
+        if (cancelled) return;
+        const ignored = readIgnoredUpdateVersion();
+        if (!shouldShowUpdatePrompt({ available: res.available, version: res.version, ignoredVersion: ignored })) {
+          return;
+        }
+        setUpdateInfo(res);
+      })
+      .catch(() => {
+        // 启动静默检查失败不打扰用户（无网 / API 限流），下次启动会重试
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   /* ---------- 跨午夜刷新 today ---------- */
@@ -556,6 +589,18 @@ export function App() {
           openNoteById(id);
         }}
       />
+
+      {/* Android 新版本提示条 */}
+      {updateInfo && (
+        <UpdateBanner
+          info={updateInfo}
+          onDismiss={() => setUpdateInfo(null)}
+          onSkip={(version) => {
+            writeIgnoredUpdateVersion(version);
+            setUpdateInfo(null);
+          }}
+        />
+      )}
 
       {/* Toast */}
       <Toast />
