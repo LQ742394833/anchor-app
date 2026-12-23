@@ -1,7 +1,16 @@
 import 'fake-indexeddb/auto';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useWorkbench } from '@/store/workbench';
-import { EMPTY_SYNC_CONFIG, EMPTY_SYNC_STATE, getPrefs, getSyncState, saveLocalWorkspace } from '@/storage/db';
+import {
+  EMPTY_SYNC_CONFIG,
+  EMPTY_SYNC_STATE,
+  clearAllLocalData,
+  getPrefs,
+  getSyncConfig,
+  getSyncState,
+  saveLocalWorkspace,
+  saveSyncConfig,
+} from '@/storage/db';
 import { createEmptyWorkspace } from '@/domain/merge';
 import { shiftDate, todayStr } from '@/domain/date';
 import type { Task } from '@/domain/types';
@@ -134,5 +143,88 @@ describe('storage/db 同步状态默认值', () => {
     expect(state.pendingDeletes).toEqual([]);
     expect(state.docUpdatedAt).toEqual({});
     expect(state.assetShas).toEqual({});
+  });
+});
+
+/** 简易 localStorage 替代实现（vitest node 环境没有 localStorage） */
+function installLocalStorageStub(): Map<string, string> {
+  const store = new Map<string, string>();
+  const stub = {
+    getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+    setItem: (k: string, v: string) => {
+      store.set(k, String(v));
+    },
+    removeItem: (k: string) => {
+      store.delete(k);
+    },
+    clear: () => store.clear(),
+    key: (i: number) => Array.from(store.keys())[i] ?? null,
+    get length() {
+      return store.size;
+    },
+  };
+  vi.stubGlobal('localStorage', stub);
+  return store;
+}
+
+describe('storage/db 同步配置本地镜像兜底（升级/存储回收后免重配）', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('IndexedDB 被清空后，可从 localStorage 镜像自动回填同步配置并写回 IndexedDB', async () => {
+    const store = installLocalStorageStub();
+    const cfg = {
+      ...EMPTY_SYNC_CONFIG,
+      repo: 'xiaoaijun/my-daily-report',
+      branch: 'main',
+      token: 'tok-abc-123',
+      autoPull: true,
+      autoPush: false,
+    };
+    await saveSyncConfig(cfg);
+    // 配置应同时落到 localStorage 镜像
+    expect(store.get('anchor_mobile_sync_v1')).toContain('tok-abc-123');
+
+    // 模拟浏览器/WebView 回收 IndexedDB：清空 kv 存储
+    const { openDB } = await import('idb');
+    const db = await openDB('anchor-mobile-db', 2);
+    await db.clear('kv');
+    db.close();
+
+    // 读取时自动回填
+    const restored = await getSyncConfig();
+    expect(restored.repo).toBe('xiaoaijun/my-daily-report');
+    expect(restored.token).toBe('tok-abc-123');
+    expect(restored.branch).toBe('main');
+
+    // 并写回了 IndexedDB，后续读取不再依赖镜像
+    const db2 = await openDB('anchor-mobile-db', 2);
+    const stored = (await db2.get('kv', 'syncConfig')) as { token?: string } | undefined;
+    db2.close();
+    expect(stored?.token).toBe('tok-abc-123');
+  });
+
+  it('用户主动清空配置或清除全部本地数据时，镜像同步清空，不会复活旧令牌', async () => {
+    installLocalStorageStub();
+    await saveSyncConfig({
+      ...EMPTY_SYNC_CONFIG,
+      repo: 'xiaoaijun/my-daily-report',
+      token: 'tok-abc-123',
+    });
+    // 用户主动保存空令牌（清空配置）
+    await saveSyncConfig({ ...EMPTY_SYNC_CONFIG });
+    expect((await getSyncConfig()).token).toBe('');
+
+    // 再次写入后执行「清除本地令牌与全部本地数据」
+    await saveSyncConfig({
+      ...EMPTY_SYNC_CONFIG,
+      repo: 'xiaoaijun/my-daily-report',
+      token: 'tok-abc-123',
+    });
+    await clearAllLocalData();
+    const afterWipe = await getSyncConfig();
+    expect(afterWipe.repo).toBe('');
+    expect(afterWipe.token).toBe('');
   });
 });

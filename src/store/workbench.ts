@@ -43,6 +43,7 @@ import {
   clearAllLocalData,
   deleteCachedAsset,
   deleteCachedDoc,
+  ensurePersistentStorage,
   getAllCachedAssets,
   getAllCachedDocs,
   getCachedAsset,
@@ -313,6 +314,8 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
 
     async hydrate() {
       try {
+        // 启动即申请持久化存储，降低浏览器回收 IndexedDB 导致本地配置丢失的概率
+        ensurePersistentStorage();
         const [prefs, syncConfig, syncState, stored, docsTree] = await Promise.all([
           getPrefs(),
           getSyncConfig(),

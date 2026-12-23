@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, Loader2, RefreshCw, XCircle } from 'lucide-react';
+import { CheckCircle2, Eye, EyeOff, Loader2, RefreshCw, XCircle } from 'lucide-react';
 import { BottomSheet, SheetHeader } from '@/components/sheet';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { useWorkbench } from '@/store/workbench';
@@ -38,15 +38,18 @@ export function SyncSheet(props: { open: boolean; onClose: () => void; onWiped: 
   const [testState, setTestState] = useState<TestState>({ kind: 'idle' });
   const [confirmWipe, setConfirmWipe] = useState(false);
   const [saving, setSaving] = useState(false);
+  // 令牌明文显示开关：对齐 PC 端「眼睛图标」，移动端复制粘贴令牌更友好；每次打开抽屉默认掩码
+  const [showToken, setShowToken] = useState(false);
 
-  // 每次打开用当前已保存配置重置表单
+  // 每次打开用当前已保存配置重置表单；同步配置在 hydrate 后才就绪，
+  // 因此依赖 syncConfig 以覆盖「打开抽屉时本地存储还没读完」的时序。
   useEffect(() => {
     if (!open) return;
     setForm(syncConfig);
     setTestState({ kind: 'idle' });
     setConfirmWipe(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+    setShowToken(false);
+  }, [open, syncConfig]);
 
   function patch(p: Partial<SyncConfig>) {
     setForm((prev) => ({ ...prev, ...p }));
@@ -73,7 +76,10 @@ export function SyncSheet(props: { open: boolean; onClose: () => void; onWiped: 
     const res = await testSync(normalized);
     if (res.ok) {
       setForm((prev) => ({ ...prev, repo: normalized.repo }));
-      setTestState({ kind: 'ok', message: `连接成功：分支 ${res.branch}` });
+      // 连接成功即自动保存配置：避免用户「测试通过后直接关闭抽屉」导致没落盘、下次打开又要重配
+      await saveSyncSettings(normalized);
+      setForm(normalized);
+      setTestState({ kind: 'ok', message: `连接成功：分支 ${res.branch}（配置已保存）` });
     } else {
       setTestState({ kind: 'err', message: res.message });
     }
@@ -266,18 +272,47 @@ export function SyncSheet(props: { open: boolean; onClose: () => void; onWiped: 
             <label htmlFor="sync-token" style={{ fontSize: 'calc(12px * var(--fs))', fontWeight: 600, color: 'var(--text-2)' }}>
               Gitee 私人令牌 (Private Token)
             </label>
-            <input
-              id="sync-token"
-              className="ap-input"
-              type="password"
-              value={form.token}
-              onChange={(e) => patch({ token: e.target.value })}
-              placeholder="令牌仅保存在本机 IndexedDB"
-              autoComplete="new-password"
-              spellCheck={false}
-            />
+            <div style={{ position: 'relative' }}>
+              <input
+                id="sync-token"
+                className="ap-input"
+                type={showToken ? 'text' : 'password'}
+                value={form.token}
+                onChange={(e) => patch({ token: e.target.value })}
+                placeholder="令牌仅保存在本机 IndexedDB"
+                autoComplete={showToken ? 'off' : 'new-password'}
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
+                style={{ paddingRight: 42 }}
+              />
+              <button
+                type="button"
+                onClick={() => setShowToken((v) => !v)}
+                aria-label={showToken ? '隐藏访问令牌' : '显示访问令牌'}
+                title={showToken ? '隐藏访问令牌' : '显示访问令牌'}
+                style={{
+                  position: 'absolute',
+                  right: 6,
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  width: 32,
+                  height: 32,
+                  borderRadius: 8,
+                  border: 0,
+                  background: 'transparent',
+                  color: showToken ? 'var(--accent)' : 'var(--text-3)',
+                  cursor: 'pointer',
+                }}
+              >
+                {showToken ? <EyeOff size={16} strokeWidth={2} /> : <Eye size={16} strokeWidth={2} />}
+              </button>
+            </div>
             <div style={{ fontSize: 'calc(11.5px * var(--fs))', color: 'var(--text-3)', lineHeight: 1.6 }}>
-              令牌只存在本机 IndexedDB，不随同步写入仓库；只读场景需要 projects 权限，编辑文档需要额外权限。
+              令牌只存在本机（IndexedDB + 本地镜像），不随同步写入仓库；只读场景需要 projects 权限，编辑文档需要额外权限。
             </div>
           </div>
 

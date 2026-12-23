@@ -99,6 +99,33 @@ function normalizeFontScale(value: unknown): UiPrefs['fontScale'] {
 /** 供首帧脚本读取的 localStorage 偏好键（与 index.html 首帧脚本保持一致） */
 export const PREFS_STORAGE_KEY = 'anchor_mobile_prefs_v1';
 
+/**
+ * 同步配置的 localStorage 镜像键：
+ * 部分浏览器/WebView 在服务升级、标签页回收或存储压力下可能回收 IndexedDB，
+ * 这里额外写一份轻量镜像作为兜底；读取时若 IndexedDB 为空会自动用镜像回填。
+ */
+export const SYNC_CONFIG_STORAGE_KEY = 'anchor_mobile_sync_v1';
+
+/** 是否已有可用同步配置（仓库与令牌均非空） */
+function hasSyncCredentials(config: Pick<SyncConfig, 'repo' | 'token'>): boolean {
+  return !!config.repo.trim() && !!config.token.trim();
+}
+
+/**
+ * 申请持久化存储配额：降低浏览器在低存储/长时间未访问时自动回收 IndexedDB 的概率，
+ * 避免重装/升级后本地同步配置与缓存被清空需要重配。不支持或隐私模式时静默忽略。
+ */
+export function ensurePersistentStorage(): void {
+  try {
+    const storage = navigator.storage;
+    if (storage && typeof storage.persist === 'function') {
+      void storage.persist().catch(() => {});
+    }
+  } catch {
+    // 隐私模式或环境不支持时忽略
+  }
+}
+
 let dbPromise: Promise<IDBPDatabase> | null = null;
 
 /** 懒加载打开数据库；不可用时向上抛出，由调用方按业务场景提示用户 */
@@ -210,14 +237,57 @@ export async function deleteCachedAsset(relPath: string): Promise<void> {
   await db.delete('assets', relPath);
 }
 
-/** 读取同步配置 */
-export async function getSyncConfig(): Promise<SyncConfig> {
-  return { ...EMPTY_SYNC_CONFIG, ...((await kvGet<SyncConfig>('syncConfig')) ?? {}) };
+/** 读取 localStorage 中的同步配置镜像（解析失败或结构不合法返回 null） */
+function readSyncConfigMirror(): SyncConfig | null {
+  try {
+    const raw = localStorage.getItem(SYNC_CONFIG_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SyncConfig> | null;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return {
+      ...EMPTY_SYNC_CONFIG,
+      repo: typeof parsed.repo === 'string' ? parsed.repo : '',
+      branch: typeof parsed.branch === 'string' && parsed.branch.trim() ? parsed.branch : 'main',
+      token: typeof parsed.token === 'string' ? parsed.token : '',
+      autoPull: parsed.autoPull !== false,
+      autoPush: parsed.autoPush === true,
+    };
+  } catch {
+    return null;
+  }
 }
 
-/** 保存同步配置 */
+/** 写入 localStorage 同步配置镜像（失败时静默忽略，IndexedDB 仍是主存储） */
+function writeSyncConfigMirror(config: SyncConfig): void {
+  try {
+    localStorage.setItem(SYNC_CONFIG_STORAGE_KEY, JSON.stringify(config));
+  } catch {
+    // 隐私模式或存储受限时忽略
+  }
+}
+
+/**
+ * 读取同步配置：
+ * - 主存储为 IndexedDB；若其中没有有效仓库/令牌（例如升级或存储回收后被清空），
+ *   自动回退到 localStorage 镜像并回填 IndexedDB，避免用户重配；
+ * - 用户在界面主动清空配置时，镜像会同步清空，不会复活旧值。
+ */
+export async function getSyncConfig(): Promise<SyncConfig> {
+  const stored: SyncConfig = { ...EMPTY_SYNC_CONFIG, ...((await kvGet<SyncConfig>('syncConfig')) ?? {}) };
+  if (hasSyncCredentials(stored)) return stored;
+  const mirror = readSyncConfigMirror();
+  if (mirror && hasSyncCredentials(mirror)) {
+    await kvSet('syncConfig', mirror);
+    return mirror;
+  }
+  return stored;
+}
+
+/** 保存同步配置（同时写 IndexedDB 与 localStorage 镜像，并申请持久化存储） */
 export async function saveSyncConfig(config: SyncConfig): Promise<void> {
   await kvSet('syncConfig', config);
+  writeSyncConfigMirror(config);
+  if (hasSyncCredentials(config)) ensurePersistentStorage();
 }
 
 /** 读取同步状态 */
@@ -273,6 +343,8 @@ export async function clearAllLocalData(): Promise<void> {
   await Promise.all([db.clear('kv'), db.clear('docs'), db.clear('assets')]);
   try {
     localStorage.removeItem(PREFS_STORAGE_KEY);
+    // 同步配置镜像也一并清掉，否则下次启动会被当作「丢了配置」而自动回填
+    localStorage.removeItem(SYNC_CONFIG_STORAGE_KEY);
   } catch {
     // 忽略 localStorage 清理失败
   }
