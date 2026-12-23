@@ -17,7 +17,7 @@ export default defineConfig({
     VitePWA({
       // 自动更新：新版本 Service Worker 就绪后接管，无需用户手动清缓存
       registerType: 'autoUpdate',
-      includeAssets: ['app-icon.png'],
+      includeAssets: ['app-icon.png', 'apple-touch-icon.png', 'apple-touch-icon-precomposed.png'],
       manifest: {
         name: '锚点 Anchor',
         short_name: '锚点',
@@ -27,11 +27,12 @@ export default defineConfig({
         scope: '/',
         display: 'standalone',
         orientation: 'portrait',
-        background_color: '#E9F0F1',
+        background_color: '#0E0E14',
         theme_color: '#9A7330',
         icons: [
-          { src: 'app-icon.png', sizes: '256x256', type: 'image/png', purpose: 'any' },
-          { src: 'app-icon.png', sizes: '256x256', type: 'image/png', purpose: 'maskable' },
+          { src: 'icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: 'icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
       workbox: {
