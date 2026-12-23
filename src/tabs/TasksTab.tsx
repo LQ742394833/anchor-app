@@ -69,7 +69,7 @@ function matchesListFilter(
 
 /**
  * 待办页（业务口径对齐 PC 桌面 TasksView + PC 移动端 MobileTasksTab）：
- * 头部「今日锚点」展开态罗盘 + 今日/逾期/完成 + 顺延逾期按钮；
+ * 头部「今日锚点」展开态罗盘（含今日完成 done/total，不再重复展示今日/完成计数）+ 顺延逾期按钮；
  * 三段玻璃分段控件（列表 / 状态看板 / 项目）+ 行内新建待办快建条 +
  * 搜索 + 6 分段筛选（今日/逾期/本周/本月/全部/已完成，均带计数）+ 项目药丸 +
  * 任务行 + FAB。
@@ -628,56 +628,6 @@ export function TasksTab(props: {
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
             <TodayGaugeExpanded today={today} done={doneTodayCount} total={todayTotal} />
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'baseline',
-                gap: 8,
-                fontSize: 'calc(12px * var(--fs))',
-                flexWrap: 'wrap',
-                minWidth: 0,
-              }}
-            >
-              <span style={{ color: 'var(--text-2)' }}>
-                <span
-                  className="ap-din"
-                  style={{
-                    fontSize: 'calc(15px * var(--fs))',
-                    fontWeight: 700,
-                    color: 'var(--text-1)',
-                    marginRight: 2,
-                  }}
-                >
-                  {counts.todayOpen}
-                </span>
-                今日
-              </span>
-              {counts.overdue > 0 && (
-                <span style={{ color: 'var(--status-red)' }}>
-                  <span
-                    className="ap-din"
-                    style={{ fontSize: 'calc(15px * var(--fs))', fontWeight: 700, marginRight: 2 }}
-                  >
-                    {counts.overdue}
-                  </span>
-                  逾期
-                </span>
-              )}
-              <span style={{ color: 'var(--text-3)' }}>
-                <span
-                  className="ap-din"
-                  style={{
-                    fontSize: 'calc(15px * var(--fs))',
-                    fontWeight: 700,
-                    color: 'var(--text-2)',
-                    marginRight: 2,
-                  }}
-                >
-                  {doneTodayCount}
-                </span>
-                完成
-              </span>
-            </div>
           </div>
           {counts.overdue > 0 && (
             <button

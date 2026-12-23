@@ -9,6 +9,7 @@ import {
   FolderClosed,
   FolderOpen,
   GripVertical,
+  MoreHorizontal,
   Search,
   X,
 } from 'lucide-react';
@@ -27,6 +28,7 @@ import {
 } from '@/domain/docs';
 import { isMarkdownDocPath } from '@/domain/docSync';
 import { DocReaderDrawer } from '@/components/DocReaderDrawer';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 
 /** 长按进入拖拽的等待时长（触屏按住超过该时长才进入拖拽，避免与页面滚动冲突） */
 const LONG_PRESS_MS = 380;
@@ -70,9 +72,13 @@ export function KnowledgeTab() {
   const showToast = useWorkbench((s) => s.showToast);
   const updateDocOrder = useWorkbench((s) => s.updateDocOrder);
   const moveDocEntry = useWorkbench((s) => s.moveDocEntry);
+  const deleteDocEntry = useWorkbench((s) => s.deleteDocEntry);
   const [query, setQuery] = useState('');
   /** 当前打开的文档 relPath（null 表示未打开阅读抽屉） */
   const [readingRelPath, setReadingRelPath] = useState<string | null>(null);
+  /** 待删除目标（长按/操作菜单选定后弹确认框） */
+  const [deleteTarget, setDeleteTarget] = useState<{ relPath: string; name: string; isDir: boolean; fileCount: number } | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [expanded, setExpanded] = useState<Record<string, boolean>>(() => {
     try {
       const raw = window.localStorage.getItem('anchor_kb_expanded_v1');
@@ -532,6 +538,57 @@ export function KnowledgeTab() {
     action();
   }, []);
 
+  /** 计算删除目标的影响范围（文件数）并弹出确认框 */
+  const requestDelete = useCallback(
+    (entry: DocEntry) => {
+      if (movingRef.current || deleting) return;
+      const fileCount = entry.isDir
+        ? docsTreeRef.current.filter(
+            (d) => !d.isDir && d.relPath.startsWith(`${entry.relPath}/`),
+          ).length
+        : 1;
+      setDeleteTarget({
+        relPath: entry.relPath,
+        name: entry.isDir ? entry.name : stripDocExtension(entry.name),
+        isDir: entry.isDir,
+        fileCount,
+      });
+    },
+    [deleting],
+  );
+
+  /** 确认删除：调用 store 删除远端与本地索引，成功后就地提示 */
+  const confirmDelete = useCallback(async () => {
+    const target = deleteTarget;
+    if (!target || deleting) return;
+    setDeleteTarget(null);
+    setDeleting(true);
+    try {
+      const res = await deleteDocEntry(target.relPath, target.isDir);
+      if (!res.ok) {
+        showToast(`删除失败：${res.error ?? '未知错误'}`, 'err');
+        return;
+      }
+      setReadingRelPath((prev) => {
+        if (!prev) return prev;
+        if (prev === target.relPath) return null;
+        if (target.isDir && prev.startsWith(`${target.relPath}/`)) return null;
+        return prev;
+      });
+      if (res.cleanupFailed > 0 || res.error) {
+        showToast(res.error ?? `已删除，但有 ${res.cleanupFailed} 个旧路径暂未清理`, 'err');
+      } else {
+        showToast(
+          target.isDir
+            ? `已删除目录「${target.name}」（${res.deletedCount} 篇文档）`
+            : `已删除「${target.name}」`,
+        );
+      }
+    } finally {
+      setDeleting(false);
+    }
+  }, [deleteDocEntry, deleteTarget, deleting, showToast]);
+
   /** 行样式：拖拽落点高亮（插入线 / 移入高亮）与拖起源半透明 */
   const rowDragStyle = useCallback(
     (relPath: string): React.CSSProperties => {
@@ -794,9 +851,10 @@ export function KnowledgeTab() {
               const dragStyle = rowDragStyle(e.relPath);
               if (e.isDir) {
                 return (
-                  <button
+                  <div
                     key={e.relPath}
-                    type="button"
+                    role="button"
+                    tabIndex={0}
                     data-doc-row-path={e.relPath}
                     data-doc-row-dir="1"
                     aria-expanded={hasChildren ? isOpen : false}
@@ -806,12 +864,20 @@ export function KnowledgeTab() {
                         if (hasChildren) toggleDir(e.relPath);
                       })
                     }
+                    onKeyDown={(ev) => {
+                      if (ev.key === 'Enter' || ev.key === ' ') {
+                        ev.preventDefault();
+                        handleRowClick(() => {
+                          if (hasChildren) toggleDir(e.relPath);
+                        });
+                      }
+                    }}
                     style={{
                       width: '100%',
                       display: 'flex',
                       alignItems: 'center',
                       gap: 6,
-                      padding: '9px 10px 9px ' + `${indent}px`,
+                      padding: '9px 2px 9px ' + `${indent}px`,
                       border: 0,
                       background: 'transparent',
                       textAlign: 'left',
@@ -868,28 +934,38 @@ export function KnowledgeTab() {
                         fontSize: 'calc(11.5px * var(--fs))',
                         color: 'var(--text-3)',
                         flexShrink: 0,
-                        paddingRight: 4,
                       }}
                     >
                       {folderCounts.get(e.relPath) ?? node.children.length}
                     </span>
-                  </button>
+                    <RowActionButton
+                      label={`删除目录 ${e.name}`}
+                      onActivate={() => requestDelete(e)}
+                    />
+                  </div>
                 );
               }
               return (
-                <button
+                <div
                   key={e.relPath}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   data-doc-row-path={e.relPath}
                   data-doc-row-dir="0"
                   onPointerDown={(ev) => handleRowPointerDown(ev, e)}
                   onClick={() => handleRowClick(() => openDoc(e.relPath))}
+                  onKeyDown={(ev) => {
+                    if (ev.key === 'Enter' || ev.key === ' ') {
+                      ev.preventDefault();
+                      handleRowClick(() => openDoc(e.relPath));
+                    }
+                  }}
                   style={{
                     width: '100%',
                     display: 'flex',
                     alignItems: 'center',
                     gap: 6,
-                    padding: '9px 10px 9px ' + `${indent + 21}px`,
+                    padding: '9px 2px 9px ' + `${indent + 21}px`,
                     border: 0,
                     background: 'transparent',
                     textAlign: 'left',
@@ -929,51 +1005,58 @@ export function KnowledgeTab() {
                         fontSize: 'calc(10.5px * var(--fs))',
                         color: 'var(--status-green)',
                         flexShrink: 0,
-                        paddingRight: 4,
                       }}
                     >
                       PDF
                     </span>
                   )}
-                </button>
+                  <RowActionButton
+                    label={`删除文档 ${e.name}`}
+                    onActivate={() => requestDelete(e)}
+                  />
+                </div>
               );
             })}
           </div>
         )}
       </div>
 
-      {/* 拖拽幽灵：跟随手指/指针显示当前拖起的条目 */}
+      {/* 拖拽幽灵：跟随手指/指针显示当前拖起的条目（宽度加大、明显化，手指按住时能看清位置） */}
       {drag && (
         <div
           style={{
             position: 'fixed',
-            left: drag.x + 14,
-            top: drag.y - 22,
+            left: Math.min(drag.x + 14, (typeof window !== 'undefined' ? window.innerWidth : 390) - 190),
+            top: Math.max(12, drag.y - 34),
             zIndex: 90,
             pointerEvents: 'none',
             display: 'inline-flex',
             alignItems: 'center',
-            gap: 6,
-            padding: '7px 12px',
-            borderRadius: 10,
+            gap: 8,
+            padding: '11px 16px',
+            minWidth: 172,
+            maxWidth: '78vw',
+            borderRadius: 12,
             background: 'var(--surface)',
-            border: '1px solid var(--accent)',
-            boxShadow: '0 6px 18px rgba(0,0,0,0.22)',
+            border: '1.5px solid var(--accent)',
+            boxShadow: '0 10px 26px rgba(0,0,0,0.32)',
             color: 'var(--text-1)',
-            fontSize: 'calc(12.5px * var(--fs))',
+            fontSize: 'calc(14px * var(--fs))',
             fontWeight: 600,
-            maxWidth: '70vw',
             overflow: 'hidden',
             textOverflow: 'ellipsis',
             whiteSpace: 'nowrap',
           }}
         >
           {drag.srcIsDir ? (
-            <Folder size={15} strokeWidth={1.8} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+            <Folder size={18} strokeWidth={1.9} style={{ color: 'var(--accent)', flexShrink: 0 }} />
           ) : (
-            <FileText size={14} strokeWidth={1.8} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+            <FileText size={17} strokeWidth={1.9} style={{ color: 'var(--accent)', flexShrink: 0 }} />
           )}
-          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{drag.srcName}</span>
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', flex: 1, minWidth: 0 }}>
+            {drag.srcName}
+          </span>
+          <GripVertical size={15} strokeWidth={2} style={{ color: 'var(--text-3)', flexShrink: 0, opacity: 0.8 }} />
         </div>
       )}
 
@@ -1007,8 +1090,60 @@ export function KnowledgeTab() {
         </div>
       )}
 
+      {/* 删除确认弹窗 */}
+      <ConfirmDialog
+        open={!!deleteTarget}
+        title={deleteTarget ? (deleteTarget.isDir ? '删除目录' : '删除文档') : ''}
+        message={
+          deleteTarget
+            ? deleteTarget.isDir
+              ? `将删除目录「${deleteTarget.name}」及其中的 ${deleteTarget.fileCount} 篇文档（远端仓库同步删除，不可恢复）。`
+              : `将删除文档「${deleteTarget.name}」（远端仓库同步删除，不可恢复）。`
+            : ''
+        }
+        confirmText={deleting ? '删除中…' : '删除'}
+        cancelText="取消"
+        danger
+        onConfirm={() => void confirmDelete()}
+        onCancel={() => setDeleteTarget(null)}
+      />
+
       {/* 文档阅读 / 编辑抽屉 */}
       <DocReaderDrawer relPath={readingRelPath} onClose={() => setReadingRelPath(null)} />
     </div>
+  );
+}
+
+/**
+ * 行尾操作按钮（删除）：
+ * 用 `onPointerDown` 阻止冒泡，避免触发行的长按拖拽与点击（打开文档/展开目录）。
+ */
+function RowActionButton(props: { label: string; onActivate: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={props.label}
+      title={props.label}
+      onPointerDown={(ev) => ev.stopPropagation()}
+      onClick={(ev) => {
+        ev.stopPropagation();
+        props.onActivate();
+      }}
+      style={{
+        width: 32,
+        height: 32,
+        flexShrink: 0,
+        display: 'grid',
+        placeItems: 'center',
+        border: 0,
+        background: 'transparent',
+        color: 'var(--text-3)',
+        borderRadius: 8,
+        cursor: 'pointer',
+        padding: 0,
+      }}
+    >
+      <MoreHorizontal size={17} strokeWidth={2} />
+    </button>
   );
 }

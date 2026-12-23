@@ -1,4 +1,4 @@
-import { normalizeDocRelPath } from '@/domain/docs';
+import { getParentRelPath, normalizeDocRelPath } from '@/domain/docs';
 
 /**
  * 知识库文档/目录移动时的正文相对路径重写（移植自 PC 端 `src-tauri/src/docs.rs`）：
@@ -387,15 +387,12 @@ export function isRelPathUnder(relPath: string, dirRelPath: string): boolean {
 }
 
 /**
- * 移动/重命名文档或目录时，判断一篇「未被移动的其它文档」是否需要拉取正文做链接改写。
+ * 移动/重命名文档或目录时，判断一篇「未被移动的其它文档」是否位于移动相关的邻近目录：
+ * 只有同目录、祖先链目录、移动子树内的文档才可能用相对路径引用被移动路径，
+ * 其余文档的引用情况交给本地 `linkIndex` 精确命中和 `pendingLinkCheck` 兜底。
  *
- * 移动端无法像 PC 端那样零成本扫描全库正文（Gitee 无批量全文检索，逐篇拉取 300+ 篇代价过高），
- * 因此按路径邻近度预先筛选候选：相对链接绝大多数发生在同目录 / 同顶层目录内（实测 255 条中 254 条）。
- * 命中以下任一条件即进入候选并拉取正文做精确改写：
- * - 文档位于源目录子树或目标目录子树内；
- * - 文档所在目录是源/目标目录的祖先目录或同级兄弟目录；
- * - 文档与源/目标同属一个顶层目录（或位于知识库根目录）。
- * 跨顶层目录的链接（极少数）不在候选内，移动后不会自动改写，需用户手动核对。
+ * 收紧后一次普通移动通常只需检查个位数文档（而非全库 300+ 篇），
+ * 大幅降低移动时逐篇拉取 Gitee 正文的网络开销。
  */
 export function shouldInspectDocForLinkRewrite(
   docRelPath: string,
@@ -406,17 +403,95 @@ export function shouldInspectDocForLinkRewrite(
   const norm = normalizeDocRelPath(docRelPath);
   const src = normalizeDocRelPath(srcNorm);
   const dst = normalizeDocRelPath(dstNorm);
-  const srcTop = src.includes('/') ? src.slice(0, src.indexOf('/')) : '';
-  const dstTop = dst.includes('/') ? dst.slice(0, dst.indexOf('/')) : '';
-  const docTop = norm.includes('/') ? norm.slice(0, norm.indexOf('/')) : '';
-  // 根目录文档一律候选（数量少，且可能用相对路径引用任意子目录）
-  if (!docTop) return true;
-  // 源/目标目录子树内
-  if (isDir && norm.startsWith(`${src}/`)) return true;
-  if (dstTop && (norm.startsWith(`${src}/`) || norm.startsWith(`${dst}/`))) return true;
-  // 同顶层目录（覆盖同目录、兄弟目录、祖先目录）
-  if (docTop === srcTop || (dstTop && docTop === dstTop)) return true;
-  // 源或目标位于根层：其直接子文档/子目录文档
-  if (!srcTop || !dstTop) return true;
+  const docDir = getParentRelPath(norm);
+  const srcParent = getParentRelPath(src);
+  const dstParent = getParentRelPath(dst);
+  // 同目录（被移动项的父目录 / 目标父目录）
+  if (docDir === srcParent || docDir === dstParent) return true;
+  // 祖先目录链（含知识库根目录 ''）：祖先目录里的文档常用 `../` 相对路径引用下层文档
+  const isAncestorOrSelf = (dir: string, target: string): boolean =>
+    dir === '' || dir === target || target.startsWith(`${dir}/`);
+  if (isAncestorOrSelf(docDir, srcParent) || isAncestorOrSelf(docDir, dstParent)) return true;
+  // 目录移动时，被子树整体搬迁的文档（或目标子树内已有文档）也需要检查外部相对链接
+  if (isDir && (isRelPathUnder(norm, src) || isRelPathUnder(norm, dst))) return true;
   return false;
+}
+
+/**
+ * 提取一篇 Markdown 正文中所有指向 `.md`/`.pdf` 的相对链接目标（`docs/` 内规范相对路径、去重）。
+ * 扫描规则与 `rewriteMdLinksInContent` 完全一致：跳过围栏代码块、行内代码与图片语法。
+ * 用于建立本地链接索引（`SyncState.linkIndex`），移动时据此精确筛选需要拉取正文的文档。
+ */
+export function extractRelativeMdLinkTargets(fromDocRel: string, content: string): string[] {
+  const targets = new Set<string>();
+  let inFence: { ch: string; len: number } | null = null;
+  for (const line of content.split('\n')) {
+    const trimmed = line.trimStart();
+    if (inFence) {
+      const markerLen = countLeadingChar(trimmed, inFence.ch);
+      if (markerLen >= inFence.len && trimmed.slice(markerLen).trim() === '') inFence = null;
+      continue;
+    }
+    if (trimmed.startsWith('```') || trimmed.startsWith('~~~')) {
+      const fChar = trimmed[0];
+      const fLen = countLeadingChar(trimmed, fChar);
+      const infoRest = trimmed.slice(fLen);
+      if (fLen >= 3 && !(fChar === '`' && infoRest.includes('`'))) {
+        inFence = { ch: fChar, len: fLen };
+        continue;
+      }
+    }
+    let cursor = 0;
+    while (cursor < line.length) {
+      if (line[cursor] === '`') {
+        let tickCount = 0;
+        while (cursor + tickCount < line.length && line[cursor + tickCount] === '`') tickCount += 1;
+        let search = cursor + tickCount;
+        let foundEnd = -1;
+        while (search < line.length) {
+          if (line[search] === '`') {
+            let closeTicks = 0;
+            while (search + closeTicks < line.length && line[search + closeTicks] === '`') closeTicks += 1;
+            if (closeTicks === tickCount) {
+              foundEnd = search + closeTicks;
+              break;
+            }
+            search += closeTicks;
+            continue;
+          }
+          search += 1;
+        }
+        cursor = foundEnd === -1 ? cursor + tickCount : foundEnd;
+        continue;
+      }
+      if (line[cursor] === ']' && cursor + 1 < line.length && line[cursor + 1] === '(') {
+        const prefix = line.slice(0, cursor);
+        const openIdx = prefix.lastIndexOf('[');
+        const isImg = openIdx > 0 && line[openIdx - 1] === '!';
+        if (!isImg) {
+          const closeRel = findMdLinkCloseParen(line.slice(cursor + 2));
+          if (closeRel !== null) {
+            const rawInside = line.slice(cursor + 2, cursor + 2 + closeRel);
+            const { target: inner } = splitMdLinkTargetAndTitle(rawInside.trim());
+            const hashIdx = inner.indexOf('#');
+            const pathPart = hashIdx === -1 ? inner : inner.slice(0, hashIdx);
+            const resolved = resolveRelativeMdTarget(fromDocRel, pathPart);
+            if (resolved) targets.add(resolved);
+            cursor += 2 + closeRel + 1;
+            continue;
+          }
+        }
+      }
+      cursor += 1;
+    }
+  }
+  return Array.from(targets);
+}
+
+/** 相对链接目标是否落在被移动/重命名的路径上（大小写不敏感；目录按前缀匹配） */
+export function isLinkTargetAffected(target: string, srcNorm: string, isDir: boolean): boolean {
+  const t = target.toLowerCase();
+  const s = srcNorm.toLowerCase();
+  if (!isDir) return t === s;
+  return t === s || t.startsWith(`${s}/`);
 }

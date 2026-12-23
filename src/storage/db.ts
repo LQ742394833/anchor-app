@@ -32,6 +32,18 @@ export interface CachedDoc {
   dirty?: boolean;
 }
 
+/** 待补校验链接的文档记录（缺少本地索引时延后校验） */
+export interface PendingLinkCheck {
+  /** 待校验的未移动文档 relPath */
+  relPath: string;
+  /** 被移动/重命名的源路径（规范化） */
+  oldNorm: string;
+  /** 移动后的新路径（规范化） */
+  newNorm: string;
+  /** 被移动项是否为目录 */
+  isDir: boolean;
+}
+
 /** 同步状态持久化结构 */
 export interface SyncState {
   /** 上次成功同步的 Unix 毫秒时间戳，从未同步为 null */
@@ -52,6 +64,17 @@ export interface SyncState {
   dirtyDocs: string[];
   /** 移动/重命名后待清理的旧远端路径（仓库相对路径，如 `docs/旧.md`），下次同步自动删除 */
   pendingDeletes?: string[];
+  /**
+   * 本地相对链接索引（relPath -> 该文档正文指向的其它 .md/.pdf 目标列表）：
+   * 移动时据此精确筛选需要拉取正文做链接改写的文档，避免扫描整个知识库。
+   */
+  linkIndex?: Record<string, string[]>;
+  /**
+   * 因缺少链接索引而暂未校验的文档（记录文档路径与本次移动的源/目标映射）：
+   * 这些文档在移动发生时没有索引、且不位于关键目录，留待下次打开阅读时本地补校验并改写，
+   * 真有链接需要改写则标记为脏文档由同步写回，避免漏改。
+   */
+  pendingLinkCheck?: PendingLinkCheck[];
   /** 上次同步对应的远端提交/分支 HEAD sha */
   lastHeadSha: string | null;
 }
@@ -67,6 +90,8 @@ export const EMPTY_SYNC_STATE: SyncState = {
   dirtyShards: [],
   dirtyDocs: [],
   pendingDeletes: [],
+  linkIndex: {},
+  pendingLinkCheck: [],
   lastHeadSha: null,
 };
 

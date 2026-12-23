@@ -678,6 +678,43 @@ describe('sync/engine 双向同步', () => {
     expect(oldSha).toBeTruthy();
   });
 
+  it('同步末尾：用已缓存正文重算 linkIndex，并清理指向已删文档的 pendingLinkCheck', async () => {
+    const transport = new FakeGitee();
+    transport.putRemote('docs/index.md', '见 [方案](./sub/方案.md) 与 [外链](https://x.com/a.md)');
+    transport.putRemote('docs/sub/方案.md', '# 方案');
+    const storage = new MemoryStorage();
+    storage.workspace = makeWorkspace();
+    // 预置缓存正文（应进入索引）与已不存在文档的待补校验记录（应被清理）
+    storage.docs.set('index.md', {
+      relPath: 'index.md',
+      content: '见 [方案](./sub/方案.md)',
+      updatedAt: Date.now(),
+    });
+    storage.docs.set('ghost.md', {
+      relPath: 'ghost.md',
+      content: '[x](./y.md)',
+      updatedAt: Date.now(),
+    });
+    storage.syncState = {
+      ...EMPTY_SYNC_STATE,
+      lastSyncedShas: {},
+      docsBaseShas: {},
+      pendingLinkCheck: [
+        { relPath: 'ghost.md', oldNorm: 'old.md', newNorm: 'new.md', isDir: false },
+        { relPath: 'index.md', oldNorm: 'old.md', newNorm: 'new.md', isDir: false },
+      ],
+    };
+
+    const result = await runSync(CONFIG, storage, transport);
+
+    // 仅保留远端仍存在且已缓存的 markdown 文档
+    expect(result.syncState.linkIndex?.['index.md']).toEqual(['sub/方案.md']);
+    expect(result.syncState.linkIndex?.['ghost.md']).toBeUndefined();
+    expect(result.syncState.pendingLinkCheck).toEqual([
+      { relPath: 'index.md', oldNorm: 'old.md', newNorm: 'new.md', isDir: false },
+    ]);
+  });
+
   it('testConnection 在分支不存在时返回 not_found 错误', async () => {
     const transport = new FakeGitee();
     await expect(

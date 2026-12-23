@@ -66,6 +66,19 @@ input[type='time'] {
   min-width: 0;
 }
 
+/*
+ * iOS Safari/WebView 聚焦字号小于 16px 的输入控件时会自动放大页面，且收起键盘后不会缩回，
+ * 表现为打开 Gitee 配置抽屉/全局搜索后整页「没有自适应分辨率」、右侧内容被裁切。
+ * 统一在 iOS WebKit 上把可输入控件字号强制为 16px（视觉上略大，但彻底杜绝自动缩放）。
+ */
+@supports (-webkit-touch-callout: none) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']),
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}
+
 /* 触控按钮去除系统高亮与默认外观 */
 .ap-tap {
   border: 0;

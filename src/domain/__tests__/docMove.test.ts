@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   computeRelativeMdPath,
   encodeMdLinkSegment,
+  extractRelativeMdLinkTargets,
   findMdLinkCloseParen,
+  isLinkTargetAffected,
   mapRenamedDocRel,
   percentDecodeUtf8,
   resolveRelativeMdTarget,
@@ -161,5 +163,67 @@ describe('shouldInspectDocForLinkRewrite', () => {
 
   it('excludes docs in unrelated top-level folders', () => {
     expect(shouldInspectDocForLinkRewrite('personal/a.md', 'project/x.md', 'archive/x.md', false)).toBe(false);
+  });
+
+  it('仅保留同父目录、祖先目录链与目录子树，其余同顶层目录文档不再扫描', () => {
+    // 同父目录（源/目标）必查
+    expect(shouldInspectDocForLinkRewrite('document/a.md', 'document/x.md', 'archive/2026/x.md', false)).toBe(true);
+    expect(shouldInspectDocForLinkRewrite('archive/2026/b.md', 'document/x.md', 'archive/2026/x.md', false)).toBe(true);
+    // 祖先目录链：document/ 的兄弟目录文档不在链上，不查
+    expect(shouldInspectDocForLinkRewrite('document/other/a.md', 'document/x.md', 'archive/2026/x.md', false)).toBe(false);
+    expect(shouldInspectDocForLinkRewrite('document/sub/a.md', 'document/x.md', 'archive/x.md', false)).toBe(false);
+    // 根目录文档始终在祖先链上
+    expect(shouldInspectDocForLinkRewrite('a.md', 'document/x.md', 'archive/x.md', false)).toBe(true);
+    // 目录移动时源子树与目标子树内的文档都要查
+    expect(shouldInspectDocForLinkRewrite('src/deep/a.md', 'src', 'dst', true)).toBe(true);
+    expect(shouldInspectDocForLinkRewrite('src/a.md', 'src', 'dst', true)).toBe(true);
+    expect(shouldInspectDocForLinkRewrite('dst/a.md', 'src', 'dst', true)).toBe(true);
+    // 目录移动时，仅同顶层但既不在父子链也不在子树里的文档被排除
+    expect(shouldInspectDocForLinkRewrite('document/other/a.md', 'document/x', 'archive/2026/x', true)).toBe(false);
+  });
+});
+
+describe('extractRelativeMdLinkTargets', () => {
+  it('提取相对 .md / .pdf 链接目标并去重，跳过外链与锚点', () => {
+    const content = [
+      '# 索引',
+      '[方案](./sub/方案.md) 和 [纪要](./sub/方案.md#二)',
+      '[PDF](./规范/规则.pdf "标题")',
+      '[外链](https://x.com/a.md) [锚点](#x)',
+    ].join('\n');
+    expect(extractRelativeMdLinkTargets('root.md', content).sort()).toEqual(['sub/方案.md', '规范/规则.pdf'].sort());
+  });
+
+  it('跳过围栏代码块、行内代码与图片语法（与 rewrite 同口径）', () => {
+    const content = [
+      '```md',
+      '[示例](./fake/a.md)',
+      '```',
+      '行内 `[示例](./fake/b.md)` 不动',
+      '图片 ![图](./fake/c.png) 与 ![图](./fake/d.md) 不动',
+      '真链接 [真](./real.md)',
+    ].join('\n');
+    expect(extractRelativeMdLinkTargets('root.md', content)).toEqual(['real.md']);
+  });
+
+  it('根目录文档越界的 ../ 链接不会进入索引', () => {
+    expect(extractRelativeMdLinkTargets('a.md', '[越界](../b.md)')).toEqual([]);
+    expect(extractRelativeMdLinkTargets('dir/a.md', '[合法](../b.md)')).toEqual(['b.md']);
+  });
+});
+
+describe('isLinkTargetAffected', () => {
+  it('文件移动按全等匹配，大小写不敏感', () => {
+    expect(isLinkTargetAffected('document/x.md', 'document/x.md', false)).toBe(true);
+    expect(isLinkTargetAffected('Document/X.MD', 'document/x.md', false)).toBe(true);
+    expect(isLinkTargetAffected('document/x.md.bak', 'document/x.md', false)).toBe(false);
+    expect(isLinkTargetAffected('document/other.md', 'document/x.md', false)).toBe(false);
+  });
+
+  it('目录移动按前缀匹配，不误伤同名前缀目录', () => {
+    expect(isLinkTargetAffected('document/x/a.md', 'document/x', true)).toBe(true);
+    expect(isLinkTargetAffected('document/x', 'document/x', true)).toBe(true);
+    expect(isLinkTargetAffected('DOCUMENT/X/Deep/a.md', 'document/x', true)).toBe(true);
+    expect(isLinkTargetAffected('document/xy/a.md', 'document/x', true)).toBe(false);
   });
 });

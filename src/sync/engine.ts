@@ -1,5 +1,6 @@
 import { SyncError, type ShardKey, type SyncConfig, type SyncOutcome } from '@/app-types';
 import { normalizeDocRelPath, type DocEntry } from '@/domain/docs';
+import { extractRelativeMdLinkTargets } from '@/domain/docMove';
 import { buildConflictCopyRelPath, isMarkdownDocPath } from '@/domain/docSync';
 import { createEmptyWorkspace, mergeWorkspaces } from '@/domain/merge';
 import { todayStr } from '@/domain/date';
@@ -352,6 +353,16 @@ async function attemptSync(
   // 目录索引最终版（含本次新增的冲突副本），只在同步末尾落盘一次，保证新引用触发界面重渲染
   await storage.saveDocsTree(docResult.nextTree);
 
+  // 6.2 刷新本地相对链接索引：仅保留仍存在于远端树中的文档，并用已缓存正文重算链接目标
+  const linkIndex: Record<string, string[]> = {};
+  for (const cached of await storage.loadCachedDocs()) {
+    const rel = normalizeDocRelPath(cached.relPath);
+    if (!isMarkdownDocPath(rel) || !docsBaseShas[rel]) continue;
+    linkIndex[rel] = extractRelativeMdLinkTargets(rel, cached.content);
+  }
+  // 清理指向已不存在文档的待补校验记录
+  const pendingLinkCheck = (prevState.pendingLinkCheck ?? []).filter((p) => !!docsBaseShas[p.relPath] && isMarkdownDocPath(p.relPath));
+
   // 6.5 清理移动/重命名后遗留的旧远端路径（失败过的旧路径在这里按当前远端树 sha 自动补删）
   const pendingDeletes = [...(prevState.pendingDeletes ?? [])];
   const stillPendingDeletes: string[] = [];
@@ -388,6 +399,8 @@ async function attemptSync(
     dirtyShards: [],
     dirtyDocs: remainingDirtyDocs,
     pendingDeletes: stillPendingDeletes,
+    linkIndex,
+    pendingLinkCheck,
     lastHeadSha: branch.sha,
   };
   await storage.saveWorkspace(merged);

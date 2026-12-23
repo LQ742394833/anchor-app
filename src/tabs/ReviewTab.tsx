@@ -282,8 +282,8 @@ export function ReviewTab() {
     : review.personal.docs.slice(0, DOCS_PREVIEW_LIMIT);
 
   return (
-    <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-      {/* 头部：5 段颗粒度 + 周期导航 + 复制报告 */}
+    <div style={{ height: '100%', display: 'flex', flexDirection: 'column', position: 'relative' }}>
+      {/* 头部：5 段颗粒度 + 周期导航（复制 Markdown 汇报改为右下角悬浮按钮，避免占用头部高度） */}
       <div
         className="m-glass-bar"
         style={{
@@ -415,28 +415,6 @@ export function ReviewTab() {
             </button>
           </div>
         )}
-
-        <button
-          type="button"
-          onClick={() => void handleCopyMarkdown()}
-          style={{
-            border: 0,
-            padding: '8px 12px',
-            borderRadius: 10,
-            fontSize: 'calc(12.5px * var(--fs))',
-            fontWeight: 600,
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 6,
-            cursor: 'pointer',
-            background: 'var(--accent-soft)',
-            color: 'var(--accent)',
-          }}
-        >
-          <Copy size={14} strokeWidth={2} />
-          复制 Markdown 汇报
-        </button>
       </div>
 
       {/* 主体 */}
@@ -445,7 +423,7 @@ export function ReviewTab() {
         style={{
           flex: 1,
           overflowY: 'auto',
-          padding: '12px 16px 112px',
+          padding: '12px 16px 132px',
           display: 'flex',
           flexDirection: 'column',
           gap: 12,
@@ -485,7 +463,8 @@ export function ReviewTab() {
                     padding: '11px 8px',
                     display: 'flex',
                     flexDirection: 'column',
-                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    textAlign: 'center',
                     minWidth: 0,
                     ...(i > 0 ? { borderLeft: '0.5px solid var(--hairline-soft)' } : {}),
                   }}
@@ -1146,6 +1125,32 @@ export function ReviewTab() {
           </div>
         )}
       </div>
+
+      {/* 复制 Markdown 汇报：右下角悬浮按钮（与待办页 FAB 同规格），避免占用头部宝贵高度 */}
+      <button
+        type="button"
+        onClick={() => void handleCopyMarkdown()}
+        aria-label="复制 Markdown 汇报"
+        title="复制 Markdown 汇报"
+        className="m-fab-bottom ap-ease"
+        style={{
+          position: 'absolute',
+          right: 20,
+          width: 52,
+          height: 52,
+          borderRadius: '50%',
+          border: 0,
+          background: 'var(--accent)',
+          color: 'var(--accent-ink)',
+          display: 'grid',
+          placeItems: 'center',
+          boxShadow: 'var(--shadow-md)',
+          zIndex: 30,
+          cursor: 'pointer',
+        }}
+      >
+        <Copy size={22} strokeWidth={2.1} />
+      </button>
     </div>
   );
 }
