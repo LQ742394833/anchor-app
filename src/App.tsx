@@ -52,27 +52,6 @@ const TAB_META: ReadonlyArray<{
   { key: 'review', label: '复盘', Icon: BarChart3 },
 ];
 
-/** 锚点品牌标记（与 PC 端同款 SVG） */
-function AnchorMark() {
-  return (
-    <svg
-      width={15}
-      height={15}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <circle cx="12" cy="5.5" r="2.2" />
-      <path d="M12 7.7v11.8M8.5 11h7" />
-      <path d="M5.5 14.5C5.5 18 8.4 20 12 20s6.5-2 6.5-5.5" />
-    </svg>
-  );
-}
-
 /** 顶栏图标按钮（40×40 触控区） */
 function HeaderIconButton(props: {
   label: string;
@@ -298,6 +277,8 @@ export function App() {
   }, []);
 
   const tabIndex = useMemo(() => Math.max(0, TAB_META.findIndex((t) => t.key === tab)), [tab]);
+  /** 当前页签对应的图标：顶栏左上角品牌位随底部选中页签同步切换 */
+  const TabIcon = TAB_META[tabIndex]?.Icon ?? CheckCircle2;
   const tabLabel = TAB_META[tabIndex]?.label ?? '待办';
 
   return (
@@ -339,7 +320,7 @@ export function App() {
               flexShrink: 0,
             }}
           >
-            <AnchorMark />
+            <TabIcon size={15} strokeWidth={2.1} aria-hidden="true" />
           </span>
           <span
             style={{
