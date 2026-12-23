@@ -182,7 +182,7 @@ flowchart LR
 | **服务层** | `src/services/updater.ts`、`codeHighlight.ts` | App 内更新检查（GitHub Releases）、按需代码高亮 |
 | **分发层** | `server.mjs`、`functions/`、`.github/workflows/` | 静态托管 + Gitee 边缘代理、Android 签名构建与 Release 发布 |
 
-**技术栈**：React 19 · TypeScript 5.8 · Vite 6 · Tailwind CSS v4 · Zustand 5 · `idb` 8 · `lucide-react` · `highlight.js` / `lowlight` · `vite-plugin-pwa` · Vitest · Capacitor 7（Android + Browser）· `pdfjs-dist`。
+**技术栈**：React 19 · TypeScript 5.8 · Vite 6 · Tailwind CSS v4 · Zustand 5 · `idb` 8 · `lucide-react` · `highlight.js` / `lowlight` · `vite-plugin-pwa` · Vitest · Capacitor 7（Android + Browser）。
 
 ---
 
