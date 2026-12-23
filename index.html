@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="zh-CN" data-skin="nautical" data-theme="light" data-accent="brass" data-font="md">
+<html lang="zh-CN" data-skin="frost-night" data-theme="dark" data-accent="green" data-font="md">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="锚点" />
-    <meta name="theme-color" content="#9A7330" />
+    <meta name="theme-color" content="#212630" />
     <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
     <link rel="icon" type="image/png" href="/app-icon.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
@@ -46,9 +46,9 @@
         try {
           var raw = window.localStorage.getItem('anchor_mobile_prefs_v1');
           var prefs = raw ? JSON.parse(raw) : null;
-          var skin = prefs && typeof prefs.uiSkin === 'string' ? prefs.uiSkin : 'nautical';
+          var skin = prefs && typeof prefs.uiSkin === 'string' ? prefs.uiSkin : 'frost-night';
           var theme = prefs && (prefs.theme === 'light' || prefs.theme === 'dark' || prefs.theme === 'system') ? prefs.theme : 'system';
-          var accent = prefs && typeof prefs.uiAccent === 'string' ? prefs.uiAccent : 'brass';
+          var accent = prefs && typeof prefs.uiAccent === 'string' ? prefs.uiAccent : 'green';
           var font = prefs && (prefs.fontScale === 'sm' || prefs.fontScale === 'md' || prefs.fontScale === 'lg' || prefs.fontScale === 'xl') ? prefs.fontScale : 'md';
           if (skin === 'frost-night') {
             resolved = 'dark';
@@ -66,9 +66,9 @@
           root.dataset.accent = accent;
           root.dataset.font = font;
         } catch (e) {
-          root.dataset.skin = 'nautical';
-          root.dataset.theme = 'light';
-          root.dataset.accent = 'brass';
+          root.dataset.skin = 'frost-night';
+          root.dataset.theme = 'dark';
+          root.dataset.accent = 'green';
           root.dataset.font = 'md';
         }
       })();

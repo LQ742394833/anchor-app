@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   ChevronRight,
@@ -8,6 +8,7 @@ import {
   Folder,
   FolderClosed,
   FolderOpen,
+  GripVertical,
   Search,
   X,
 } from 'lucide-react';
@@ -16,24 +17,59 @@ import { formatClock, todayStr } from '@/domain/date';
 import {
   buildDocTree,
   countFolderDocsMap,
+  getParentRelPath,
   isPdfDocPath,
+  reorderDocSiblings,
   stripDocExtension,
+  type DocEntry,
+  type DocOrderMap,
   type DocTreeNode,
 } from '@/domain/docs';
 import { isMarkdownDocPath } from '@/domain/docSync';
 import { DocReaderDrawer } from '@/components/DocReaderDrawer';
 
+/** 长按进入拖拽的等待时长（触屏按住超过该时长才进入拖拽，避免与页面滚动冲突） */
+const LONG_PRESS_MS = 380;
+/** 触屏在进入拖拽前的移动容差（超过即视为滚动，取消长按） */
+const TOUCH_CANCEL_PX = 8;
+/** 鼠标进入拖拽的移动阈值 */
+const MOUSE_DRAG_PX = 5;
+/** 拖拽悬停在折叠目录上多少毫秒后自动展开 */
+const AUTO_EXPAND_MS = 550;
+/** 拖拽时自动滚动的边缘感应高度 */
+const AUTOSCROLL_EDGE_PX = 64;
+
+/** 拖拽落点意图：移入目录内部，或插入到兄弟节点前/后 */
+type DropIntent =
+  | { kind: 'inside'; dirRelPath: string }
+  | { kind: 'before' | 'after'; targetRelPath: string; parentDir: string };
+
+/** 拖起状态（用于渲染跟随手指的幽灵与高亮） */
+interface DragState {
+  srcRelPath: string;
+  srcName: string;
+  srcIsDir: boolean;
+  x: number;
+  y: number;
+}
+
 /**
- * 知识库页（Phase 2：目录树 + 按需阅读/编辑）：
- * 随同步把远端 `docs/**` 的目录索引写入本地（`docsTree`），按文件夹层级展示目录树，
- * 支持逐级展开/收起、一键全部展开/收起与按文件名/路径筛选；
- * 点击 Markdown 文档打开阅读/编辑抽屉（正文按需拉取并缓存，冲突由同步引擎生成副本）。
+ * 知识库页（Phase 2：目录树 + 按需阅读/编辑；Phase 2.1：长按拖拽排序与跨目录移动）：
+ * - 随同步把远端 `docs/**` 的目录索引写入本地（`docsTree`），按自定义顺序（`meta.docOrder`）展示目录树；
+ * - 支持逐级展开/收起、一键全部展开/收起与按文件名/路径筛选；
+ * - 长按（触屏约 380ms）目录或文件进入拖拽：拖到兄弟节点上/下半区调整顺序（写入 `meta.docOrder`），
+ *   拖到目录中部或拖到折叠目录上悬停自动展开后放入，即移动文件或整个目录到目标目录
+ *   （经 `moveDocEntry` 走 Gitee 内容接口「新路径写入 → 旧路径删除」并重写全库相对链接）；
+ * - 点击 Markdown 文档打开阅读/编辑抽屉（正文按需拉取并缓存，冲突由同步引擎生成副本）。
  */
 export function KnowledgeTab() {
   const docsTree = useWorkbench((s) => s.docsTree);
+  const workspace = useWorkbench((s) => s.workspace);
   const syncState = useWorkbench((s) => s.syncState);
   const syncConfig = useWorkbench((s) => s.syncConfig);
   const showToast = useWorkbench((s) => s.showToast);
+  const updateDocOrder = useWorkbench((s) => s.updateDocOrder);
+  const moveDocEntry = useWorkbench((s) => s.moveDocEntry);
   const [query, setQuery] = useState('');
   /** 当前打开的文档 relPath（null 表示未打开阅读抽屉） */
   const [readingRelPath, setReadingRelPath] = useState<string | null>(null);
@@ -49,6 +85,21 @@ export function KnowledgeTab() {
     }
     return {};
   });
+  const [drag, setDrag] = useState<DragState | null>(null);
+  const [dropIntent, setDropIntent] = useState<DropIntent | null>(null);
+  const [moving, setMoving] = useState(false);
+
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const expandedRef = useRef(expanded);
+  expandedRef.current = expanded;
+  const docsTreeRef = useRef(docsTree);
+  docsTreeRef.current = docsTree;
+  const docOrderRef = useRef<DocOrderMap>(workspace.meta.docOrder ?? {});
+  docOrderRef.current = workspace.meta.docOrder ?? {};
+  /** 拖拽结束后的短时间标记，避免拖拽松手触发行的点击 */
+  const justDraggedRef = useRef(false);
+  const movingRef = useRef(false);
+  movingRef.current = moving;
 
   // 展开状态本地持久化，切 Tab / 刷新后仍保持
   useEffect(() => {
@@ -65,8 +116,11 @@ export function KnowledgeTab() {
   /** 远端目录索引里的真实文件 */
   const files = useMemo(() => docsTree.filter((d) => !d.isDir), [docsTree]);
 
-  /** 目录树（文件夹在前、自然序）与每个文件夹的文档数 */
-  const tree = useMemo(() => buildDocTree(docsTree, 'name'), [docsTree]);
+  /** 目录树（文件夹在前，同层按 docOrder 自定义顺序，未记录的按自然序）与每个文件夹的文档数 */
+  const tree = useMemo(
+    () => buildDocTree(docsTree, 'manual', workspace.meta.docOrder),
+    [docsTree, workspace.meta.docOrder],
+  );
   const folderCounts = useMemo(() => countFolderDocsMap(docsTree), [docsTree]);
   const dirPaths = useMemo(() => docsTree.filter((d) => d.isDir).map((d) => d.relPath), [docsTree]);
 
@@ -85,6 +139,20 @@ export function KnowledgeTab() {
     for (const p of dirPaths) next[p] = true;
     setExpanded(next);
   }, [allExpanded, dirPaths]);
+
+  /** 展开目标目录及其所有祖先目录，保证移动后的节点立即可见 */
+  const expandAncestors = useCallback((dirPath: string) => {
+    if (!dirPath) return;
+    setExpanded((prev) => {
+      const next = { ...prev };
+      let cur = dirPath;
+      while (cur) {
+        next[cur] = true;
+        cur = getParentRelPath(cur);
+      }
+      return next;
+    });
+  }, []);
 
   /** 筛选结果（扁平列出命中文件，不保留目录层级） */
   const filtered = useMemo(() => {
@@ -127,6 +195,368 @@ export function KnowledgeTab() {
     },
     [showToast],
   );
+
+  /** 同目录内调整顺序（拖到兄弟节点前/后） */
+  const applyReorder = useCallback(
+    (
+      parentDir: string,
+      movedRelPath: string,
+      targetRelPath: string,
+      position: 'before' | 'after',
+    ) => {
+      const next = reorderDocSiblings(
+        docsTreeRef.current,
+        docOrderRef.current,
+        parentDir,
+        movedRelPath,
+        targetRelPath,
+        position,
+      );
+      if (next === docOrderRef.current) return;
+      updateDocOrder(next);
+    },
+    [updateDocOrder],
+  );
+
+  /** 跨目录移动（文件或整个目录），完成后展开目标目录并同步当前阅读路径 */
+  const applyMove = useCallback(
+    async (
+      srcRelPath: string,
+      targetDir: string,
+      insertHint?: { targetRelPath: string; position: 'before' | 'after' },
+    ) => {
+      if (movingRef.current) return;
+      setMoving(true);
+      const srcEntry = docsTreeRef.current.find((e) => e.relPath === srcRelPath);
+      const srcIsDir = !!srcEntry?.isDir;
+      try {
+        showToast(`正在移动「${srcEntry?.name ?? srcRelPath}」…`);
+        const res = await moveDocEntry(srcRelPath, targetDir, insertHint);
+        if (!res.ok) {
+          showToast(`移动失败：${res.error ?? '未知错误'}`, 'err');
+          return;
+        }
+        expandAncestors(targetDir);
+        setReadingRelPath((prev) => {
+          if (!prev) return prev;
+          if (prev === srcRelPath) return res.newRelPath;
+          if (srcIsDir && prev.startsWith(`${srcRelPath}/`)) {
+            return `${res.newRelPath}/${prev.slice(srcRelPath.length + 1)}`;
+          }
+          return prev;
+        });
+        if (res.cleanupFailed > 0) {
+          showToast(
+            `已移动，但有 ${res.cleanupFailed} 个旧路径暂未清理，将在下次同步自动补删`,
+            'err',
+          );
+        } else if (res.rewrittenCount > 0) {
+          showToast(`已移动到目标目录，并同步更新 ${res.rewrittenCount} 篇文档的相互链接`);
+        } else {
+          showToast('已移动到目标目录');
+        }
+      } finally {
+        setMoving(false);
+      }
+    },
+    [expandAncestors, moveDocEntry, showToast],
+  );
+
+  /** 依据落点计算拖拽意图（行内上下 25% 为插入前后、文件夹中部或文件拖到文件夹为移入内部） */
+  const computeIntent = useCallback(
+    (clientX: number, clientY: number, entry: DocEntry): DropIntent | null => {
+      const container = listRef.current;
+      if (!container) return null;
+      const el = document.elementFromPoint(clientX, clientY) as HTMLElement | null;
+      if (!el) return null;
+      const rowEl = el.closest('[data-doc-row-path]') as HTMLElement | null;
+      const srcParent = getParentRelPath(entry.relPath);
+
+      if (rowEl && container.contains(rowEl)) {
+        const targetRelPath = rowEl.dataset.docRowPath || '';
+        const targetIsDir = rowEl.dataset.docRowDir === '1';
+        if (!targetRelPath || targetRelPath === entry.relPath) return null;
+        if (entry.isDir && targetRelPath.startsWith(`${entry.relPath}/`)) return null;
+
+        const rect = rowEl.getBoundingClientRect();
+        const ratio = (clientY - rect.top) / Math.max(1, rect.height);
+        const targetParent = getParentRelPath(targetRelPath);
+
+        if (targetIsDir) {
+          if (entry.isDir) {
+            if (ratio < 0.25) return { kind: 'before', targetRelPath, parentDir: targetParent };
+            if (ratio > 0.75) return { kind: 'after', targetRelPath, parentDir: targetParent };
+            return { kind: 'inside', dirRelPath: targetRelPath };
+          }
+          // 拖文件经过文件夹行时一律视为移入该文件夹
+          return { kind: 'inside', dirRelPath: targetRelPath };
+        }
+
+        // 落点是文件行
+        if (!entry.isDir) {
+          if (targetParent === srcParent) {
+            return {
+              kind: ratio < 0.5 ? 'before' : 'after',
+              targetRelPath,
+              parentDir: targetParent,
+            };
+          }
+          // 拖到其它目录的文件上：移入该文件所在目录，并插入到文件前/后
+          return {
+            kind: ratio < 0.5 ? 'before' : 'after',
+            targetRelPath,
+            parentDir: targetParent,
+          };
+        }
+        // 拖动文件夹到其它目录的文件上：移入该文件所在目录（不插入到文件之间，目录始终成组在前）
+        if (targetParent !== srcParent) {
+          if (!targetParent.startsWith(`${entry.relPath}/`)) {
+            return { kind: 'inside', dirRelPath: targetParent };
+          }
+        }
+        return null;
+      }
+
+      // 落在列表空白区域：非根目录节点可拖到空白处移回根目录
+      if (container.contains(el) && srcParent !== '') {
+        return { kind: 'inside', dirRelPath: '' };
+      }
+      return null;
+    },
+    [],
+  );
+
+  /**
+   * 行的指针按下处理：触屏长按 380ms 进入拖拽（期间移动超过 8px 视为滚动），
+   * 鼠标按下后移动超过 5px 即进入拖拽。
+   */
+  const handleRowPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLElement>, entry: DocEntry) => {
+      if (movingRef.current || searching) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (drag) return;
+
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const isMouse = e.pointerType === 'mouse';
+      let activated = false;
+      let latestIntent: DropIntent | null = null;
+      let longPressTimer: ReturnType<typeof setTimeout> | null = null;
+      let autoExpandTimer: ReturnType<typeof setTimeout> | null = null;
+      let autoExpandTarget: string | null = null;
+      let rafId: number | null = null;
+      const pointerRef = { x: startX, y: startY };
+
+      const clearAutoExpand = () => {
+        if (autoExpandTimer) clearTimeout(autoExpandTimer);
+        autoExpandTimer = null;
+        autoExpandTarget = null;
+      };
+
+      const scheduleAutoExpand = (dirPath: string) => {
+        if (!dirPath || expandedRef.current[dirPath]) {
+          clearAutoExpand();
+          return;
+        }
+        if (autoExpandTarget === dirPath) return;
+        clearAutoExpand();
+        autoExpandTarget = dirPath;
+        autoExpandTimer = setTimeout(() => {
+          setExpanded((prev) => ({ ...prev, [dirPath]: true }));
+          autoExpandTimer = null;
+        }, AUTO_EXPAND_MS);
+      };
+
+      const touchMoveBlocker = (ev: TouchEvent) => {
+        if (activated) ev.preventDefault();
+      };
+
+      const onContextMenu = (ev: Event) => {
+        if (activated) ev.preventDefault();
+      };
+
+      const onKeyDown = (ev: KeyboardEvent) => {
+        if (ev.key === 'Escape') cancelDrag();
+      };
+
+      const autoScrollTick = () => {
+        if (!activated) return;
+        const container = listRef.current;
+        if (container) {
+          const rect = container.getBoundingClientRect();
+          const y = pointerRef.y;
+          let delta = 0;
+          if (y < rect.top + AUTOSCROLL_EDGE_PX) {
+            delta = -Math.ceil(((rect.top + AUTOSCROLL_EDGE_PX - y) / AUTOSCROLL_EDGE_PX) * 10);
+          } else if (y > rect.bottom - AUTOSCROLL_EDGE_PX) {
+            delta = Math.ceil(((y - (rect.bottom - AUTOSCROLL_EDGE_PX)) / AUTOSCROLL_EDGE_PX) * 10);
+          }
+          if (delta !== 0) {
+            container.scrollTop += delta;
+            // 滚动后重新计算落点，避免松手时意图滞后
+            const intent = computeIntent(pointerRef.x, pointerRef.y, entry);
+            latestIntent = intent;
+            setDropIntent(intent);
+          }
+        }
+        rafId = requestAnimationFrame(autoScrollTick);
+      };
+
+      const activate = (x: number, y: number) => {
+        activated = true;
+        if (longPressTimer) {
+          clearTimeout(longPressTimer);
+          longPressTimer = null;
+        }
+        try {
+          if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate?.(8);
+        } catch {
+          // 部分浏览器不支持震动，忽略
+        }
+        document.body.style.userSelect = 'none';
+        document.body.style.webkitUserSelect = 'none';
+        document.addEventListener('touchmove', touchMoveBlocker, { passive: false });
+        window.addEventListener('contextmenu', onContextMenu, { passive: false });
+        window.addEventListener('keydown', onKeyDown);
+        setDrag({
+          srcRelPath: entry.relPath,
+          srcName: entry.isDir ? entry.name : stripDocExtension(entry.name),
+          srcIsDir: entry.isDir,
+          x,
+          y,
+        });
+        rafId = requestAnimationFrame(autoScrollTick);
+      };
+
+      const cleanup = () => {
+        if (longPressTimer) clearTimeout(longPressTimer);
+        longPressTimer = null;
+        clearAutoExpand();
+        if (rafId !== null) cancelAnimationFrame(rafId);
+        rafId = null;
+        window.removeEventListener('pointermove', onPointerMove);
+        window.removeEventListener('pointerup', onPointerUp);
+        window.removeEventListener('pointercancel', onPointerCancel);
+        window.removeEventListener('keydown', onKeyDown);
+        document.removeEventListener('touchmove', touchMoveBlocker);
+        window.removeEventListener('contextmenu', onContextMenu);
+        document.body.style.userSelect = '';
+        document.body.style.webkitUserSelect = '';
+        setDrag(null);
+        setDropIntent(null);
+      };
+
+      const cancelDrag = () => {
+        const wasActive = activated;
+        cleanup();
+        if (wasActive) {
+          justDraggedRef.current = true;
+          setTimeout(() => {
+            justDraggedRef.current = false;
+          }, 300);
+        }
+      };
+
+      const onPointerMove = (ev: PointerEvent) => {
+        if (!activated) {
+          const dist = Math.hypot(ev.clientX - startX, ev.clientY - startY);
+          if (isMouse) {
+            if (dist < MOUSE_DRAG_PX) return;
+            if (longPressTimer) {
+              clearTimeout(longPressTimer);
+              longPressTimer = null;
+            }
+            activate(ev.clientX, ev.clientY);
+          } else {
+            // 触屏：等待长按期间手指移动即视为滚动，取消本次拖拽
+            if (dist > TOUCH_CANCEL_PX) cleanup();
+            return;
+          }
+        }
+        pointerRef.x = ev.clientX;
+        pointerRef.y = ev.clientY;
+        setDrag((prev) => (prev ? { ...prev, x: ev.clientX, y: ev.clientY } : prev));
+        const intent = computeIntent(ev.clientX, ev.clientY, entry);
+        latestIntent = intent;
+        setDropIntent(intent);
+        if (intent && intent.kind === 'inside' && intent.dirRelPath) {
+          scheduleAutoExpand(intent.dirRelPath);
+        } else {
+          clearAutoExpand();
+        }
+      };
+
+      const onPointerCancel = () => {
+        cancelDrag();
+      };
+
+      const onPointerUp = () => {
+        const wasActive = activated;
+        const finalIntent = latestIntent;
+        cleanup();
+        if (!wasActive) return;
+        justDraggedRef.current = true;
+        setTimeout(() => {
+          justDraggedRef.current = false;
+        }, 300);
+        if (!finalIntent) return;
+        const srcParent = getParentRelPath(entry.relPath);
+        if (finalIntent.kind === 'inside') {
+          if (finalIntent.dirRelPath === srcParent) return;
+          void applyMove(entry.relPath, finalIntent.dirRelPath);
+        } else if (srcParent === finalIntent.parentDir) {
+          applyReorder(finalIntent.parentDir, entry.relPath, finalIntent.targetRelPath, finalIntent.kind);
+        } else {
+          void applyMove(entry.relPath, finalIntent.parentDir, {
+            targetRelPath: finalIntent.targetRelPath,
+            position: finalIntent.kind,
+          });
+        }
+      };
+
+      window.addEventListener('pointermove', onPointerMove);
+      window.addEventListener('pointerup', onPointerUp);
+      window.addEventListener('pointercancel', onPointerCancel);
+      window.addEventListener('keydown', onKeyDown);
+
+      if (!isMouse) {
+        longPressTimer = setTimeout(() => activate(startX, startY), LONG_PRESS_MS);
+      }
+    },
+    [applyMove, applyReorder, computeIntent, drag, searching],
+  );
+
+  /** 点击行时的防拖拽误触保护 */
+  const handleRowClick = useCallback((action: () => void) => {
+    if (justDraggedRef.current) return;
+    action();
+  }, []);
+
+  /** 行样式：拖拽落点高亮（插入线 / 移入高亮）与拖起源半透明 */
+  const rowDragStyle = useCallback(
+    (relPath: string): React.CSSProperties => {
+      if (!drag) return {};
+      if (drag.srcRelPath === relPath) return { opacity: 0.4 };
+      if (!dropIntent) return {};
+      if (dropIntent.kind === 'inside') {
+        return dropIntent.dirRelPath === relPath
+          ? {
+              background: 'var(--accent-soft)',
+              boxShadow: 'inset 0 0 0 1px var(--accent)',
+              borderRadius: 8,
+            }
+          : {};
+      }
+      if (dropIntent.targetRelPath !== relPath) return {};
+      return dropIntent.kind === 'before'
+        ? { boxShadow: 'inset 0 2px 0 0 var(--accent)', borderRadius: 8 }
+        : { boxShadow: 'inset 0 -2px 0 0 var(--accent)', borderRadius: 8 };
+    },
+    [drag, dropIntent],
+  );
+
+  /** 空白区域（根目录）作为落点的提示高亮 */
+  const rootDropActive = !!drag && !!dropIntent && dropIntent.kind === 'inside' && dropIntent.dirRelPath === '';
 
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
@@ -228,11 +658,26 @@ export function KnowledgeTab() {
             </button>
           )}
         </div>
+        {!searching && files.length > 0 && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 5,
+              fontSize: 'calc(11px * var(--fs))',
+              color: 'var(--text-4)',
+            }}
+          >
+            <GripVertical size={12} strokeWidth={2} style={{ flexShrink: 0 }} />
+            <span>长按目录或文件拖拽：拖到上下边缘调整顺序，拖到目录上移动</span>
+          </div>
+        )}
       </div>
 
       <div
+        ref={listRef}
         className="m-scroll"
-        style={{ flex: 1, overflowY: 'auto', padding: '0 16px 112px' }}
+        style={{ flex: 1, overflowY: 'auto', padding: '0 16px 112px', touchAction: drag ? 'none' : 'auto' }}
       >
         {renderEmpty ? (
           <div
@@ -334,7 +779,8 @@ export function KnowledgeTab() {
             className="ap-card"
             style={{
               padding: '4px 0',
-              border: '0.5px solid var(--line)',
+              border: rootDropActive ? '1px dashed var(--accent)' : '0.5px solid var(--line)',
+              background: rootDropActive ? 'var(--accent-soft)' : undefined,
               display: 'flex',
               flexDirection: 'column',
             }}
@@ -345,13 +791,21 @@ export function KnowledgeTab() {
               const isOpen = !!expanded[e.relPath];
               const isMd = e.name.toLowerCase().endsWith('.md');
               const indent = 10 + Math.min(depth, 6) * 15;
+              const dragStyle = rowDragStyle(e.relPath);
               if (e.isDir) {
                 return (
                   <button
                     key={e.relPath}
                     type="button"
+                    data-doc-row-path={e.relPath}
+                    data-doc-row-dir="1"
                     aria-expanded={hasChildren ? isOpen : false}
-                    onClick={() => hasChildren && toggleDir(e.relPath)}
+                    onPointerDown={(ev) => handleRowPointerDown(ev, e)}
+                    onClick={() =>
+                      handleRowClick(() => {
+                        if (hasChildren) toggleDir(e.relPath);
+                      })
+                    }
                     style={{
                       width: '100%',
                       display: 'flex',
@@ -363,6 +817,10 @@ export function KnowledgeTab() {
                       textAlign: 'left',
                       cursor: hasChildren ? 'pointer' : 'default',
                       color: 'var(--text-1)',
+                      userSelect: 'none',
+                      WebkitUserSelect: 'none',
+                      WebkitTouchCallout: 'none',
+                      ...dragStyle,
                     }}
                   >
                     <span
@@ -380,7 +838,7 @@ export function KnowledgeTab() {
                     <span
                       style={{
                         display: 'flex',
-                        color: isOpen && hasChildren ? 'var(--accent)' : 'var(--accent)',
+                        color: 'var(--accent)',
                         flexShrink: 0,
                         opacity: isOpen ? 1 : 0.85,
                       }}
@@ -422,7 +880,10 @@ export function KnowledgeTab() {
                 <button
                   key={e.relPath}
                   type="button"
-                  onClick={() => openDoc(e.relPath)}
+                  data-doc-row-path={e.relPath}
+                  data-doc-row-dir="0"
+                  onPointerDown={(ev) => handleRowPointerDown(ev, e)}
+                  onClick={() => handleRowClick(() => openDoc(e.relPath))}
                   style={{
                     width: '100%',
                     display: 'flex',
@@ -434,6 +895,10 @@ export function KnowledgeTab() {
                     textAlign: 'left',
                     cursor: 'pointer',
                     color: 'var(--text-1)',
+                    userSelect: 'none',
+                    WebkitUserSelect: 'none',
+                    WebkitTouchCallout: 'none',
+                    ...dragStyle,
                   }}
                 >
                   <span
@@ -476,6 +941,71 @@ export function KnowledgeTab() {
           </div>
         )}
       </div>
+
+      {/* 拖拽幽灵：跟随手指/指针显示当前拖起的条目 */}
+      {drag && (
+        <div
+          style={{
+            position: 'fixed',
+            left: drag.x + 14,
+            top: drag.y - 22,
+            zIndex: 90,
+            pointerEvents: 'none',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+            padding: '7px 12px',
+            borderRadius: 10,
+            background: 'var(--surface)',
+            border: '1px solid var(--accent)',
+            boxShadow: '0 6px 18px rgba(0,0,0,0.22)',
+            color: 'var(--text-1)',
+            fontSize: 'calc(12.5px * var(--fs))',
+            fontWeight: 600,
+            maxWidth: '70vw',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {drag.srcIsDir ? (
+            <Folder size={15} strokeWidth={1.8} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+          ) : (
+            <FileText size={14} strokeWidth={1.8} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+          )}
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{drag.srcName}</span>
+        </div>
+      )}
+
+      {/* 移动进行中的轻提示 */}
+      {moving && (
+        <div
+          style={{
+            position: 'fixed',
+            left: 0,
+            right: 0,
+            bottom: 'calc(96px + env(safe-area-inset-bottom, 0px))',
+            display: 'flex',
+            justifyContent: 'center',
+            pointerEvents: 'none',
+            zIndex: 80,
+          }}
+        >
+          <span
+            style={{
+              padding: '6px 14px',
+              borderRadius: 999,
+              background: 'var(--surface)',
+              border: '0.5px solid var(--line)',
+              color: 'var(--text-2)',
+              fontSize: 'calc(12px * var(--fs))',
+              boxShadow: '0 4px 12px rgba(0,0,0,0.16)',
+            }}
+          >
+            正在移动…
+          </span>
+        </div>
+      )}
 
       {/* 文档阅读 / 编辑抽屉 */}
       <DocReaderDrawer relPath={readingRelPath} onClose={() => setReadingRelPath(null)} />

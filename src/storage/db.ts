@@ -42,12 +42,16 @@ export interface SyncState {
   docsBaseShas: Record<string, string>;
   /** 仓库 attachments/** 的 SHA 索引（relPath -> sha），用于按需读取图片附件 */
   assetShas: Record<string, string>;
+  /** 文档最近一次被检测到内容变化的本地时间戳（relPath -> ms），用于复盘「知识库更新」统计 */
+  docUpdatedAt: Record<string, number>;
   /** 本地是否存在尚未推送的改动 */
   dirty: boolean;
   /** 本地有改动但尚未确认与远端一致的分片文件名列表 */
   dirtyShards: string[];
   /** 本地有未推送编辑的知识库文档 relPath 列表 */
   dirtyDocs: string[];
+  /** 移动/重命名后待清理的旧远端路径（仓库相对路径，如 `docs/旧.md`），下次同步自动删除 */
+  pendingDeletes?: string[];
   /** 上次同步对应的远端提交/分支 HEAD sha */
   lastHeadSha: string | null;
 }
@@ -58,9 +62,11 @@ export const EMPTY_SYNC_STATE: SyncState = {
   lastSyncedShas: {},
   docsBaseShas: {},
   assetShas: {},
+  docUpdatedAt: {},
   dirty: false,
   dirtyShards: [],
   dirtyDocs: [],
+  pendingDeletes: [],
   lastHeadSha: null,
 };
 
@@ -73,13 +79,16 @@ export const EMPTY_SYNC_CONFIG: SyncConfig = {
   autoPush: false,
 };
 
-/** 默认界面偏好：海月潮生 + 黄铜强调 + 跟随系统深浅 + 中文 + 正常字号 */
+/** 默认界面偏好：满船星河 + 航标绿强调 + 跟随系统深浅 + 中文 + 正常字号（与 PC 端默认配置对齐） */
+export const PREFS_VERSION = 2;
+
 export const DEFAULT_PREFS: UiPrefs = {
   theme: 'system',
-  uiSkin: 'nautical',
-  uiAccent: 'brass',
+  uiSkin: 'frost-night',
+  uiAccent: 'green',
   lang: 'zh',
   fontScale: 'md',
+  prefsVersion: PREFS_VERSION,
 };
 
 /** 校验字号档位是否合法（旧版本本地偏好缺该字段时回落到正常） */
@@ -183,6 +192,12 @@ export async function getCachedAsset(relPath: string): Promise<CachedAsset | und
   return (await db.get('assets', relPath)) as CachedAsset | undefined;
 }
 
+/** 读取全部附件缓存（知识库文档移动后重映射 `docs/` 内资源缓存键使用） */
+export async function getAllCachedAssets(): Promise<CachedAsset[]> {
+  const db = await getDb();
+  return (await db.getAll('assets')) as CachedAsset[];
+}
+
 /** 写入或覆盖附件缓存 */
 export async function setCachedAsset(entry: CachedAsset): Promise<void> {
   const db = await getDb();
@@ -217,7 +232,23 @@ export async function saveSyncState(state: SyncState): Promise<void> {
 
 /** 读取界面偏好（对新增的字号档位做合法性归一化，避免旧数据写坏根节点属性） */
 export async function getPrefs(): Promise<UiPrefs> {
-  const merged: UiPrefs = { ...DEFAULT_PREFS, ...((await kvGet<UiPrefs>('prefs')) ?? {}) };
+  const stored = await kvGet<UiPrefs>('prefs');
+  let merged: UiPrefs = { ...DEFAULT_PREFS, ...(stored ?? {}) };
+  // v1 → v2：旧版默认皮肤为海月潮生 + 黄铜，与 PC 默认（满船星河 + 航标绿）不一致，首次升级时迁移；
+  // 仅当仍是旧默认值时才改，用户主动改过的皮肤/强调色保留。
+  if (!stored || stored.prefsVersion !== PREFS_VERSION) {
+    const legacyDefaultSkin = !stored || stored.uiSkin === 'nautical' || stored.uiSkin === undefined;
+    const legacyDefaultAccent = !stored || stored.uiAccent === 'brass' || stored.uiAccent === undefined;
+    merged = {
+      ...merged,
+      uiSkin: legacyDefaultSkin ? DEFAULT_PREFS.uiSkin : merged.uiSkin,
+      uiAccent: legacyDefaultAccent ? DEFAULT_PREFS.uiAccent : merged.uiAccent,
+      prefsVersion: PREFS_VERSION,
+    };
+    merged = { ...merged, fontScale: normalizeFontScale(merged.fontScale) };
+    await savePrefs(merged);
+    return merged;
+  }
   return { ...merged, fontScale: normalizeFontScale(merged.fontScale) };
 }
 

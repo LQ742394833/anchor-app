@@ -1,13 +1,16 @@
 import { useMemo, useState } from 'react';
 import {
   AlertCircle,
+  BookOpen,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Copy,
   FileText,
   Lightbulb,
+  ListPlus,
 } from 'lucide-react';
+import type { TaskStatus } from '@/domain/types';
 import {
   computeReview,
   generateReviewMarkdown,
@@ -18,8 +21,10 @@ import {
 import { formatDate, shiftDate, todayStr } from '@/domain/date';
 import { getProjectColorMeta } from '@/domain/projectColor';
 import { markdownToPlainText } from '@/domain/markdown';
-import { getTaskDisplayTitle } from '@/domain/taskContent';
+import { getTaskDisplayTitle, getTaskSecondaryPreview } from '@/domain/taskContent';
+import { getBaseName, getParentRelPath, stripMdExtension } from '@/domain/docs';
 import { useActiveProjects, useActiveTasks, useWorkbench } from '@/store/workbench';
+import { STATUS_LABEL } from '@/components/StatusRoute';
 
 /** 颗粒度分段：日 / 周 / 月 / 年 / 自定义 */
 const GRANULARITIES: ReadonlyArray<{ key: ReviewGranularity; label: string }> = [
@@ -29,6 +34,37 @@ const GRANULARITIES: ReadonlyArray<{ key: ReviewGranularity; label: string }> = 
   { key: 'year', label: '年' },
   { key: 'custom', label: '自定义' },
 ];
+
+/** 列表预览条数上限（与 PC ReviewView 一致） */
+const DONE_PREVIEW_LIMIT = 15;
+const CREATED_PREVIEW_LIMIT = 12;
+const DOCS_PREVIEW_LIMIT = 12;
+
+/** 优先级颜色 token */
+const PRIO_COLOR: Record<number, string> = {
+  1: 'var(--status-red)',
+  2: 'var(--status-orange)',
+  3: 'var(--accent)',
+  4: 'var(--status-gray)',
+};
+
+/** 状态颜色（与 PC STATUS_COLORS 一致） */
+const STATUS_COLORS: Record<TaskStatus, { color: string; soft: string }> = {
+  todo: { color: 'var(--text-2)', soft: 'var(--bg-subtle)' },
+  doing: { color: 'var(--status-sky)', soft: 'var(--status-sky-soft)' },
+  confirm: { color: 'var(--status-orange)', soft: 'var(--status-orange-soft)' },
+  done: { color: 'var(--status-green)', soft: 'var(--status-green-soft)' },
+};
+
+/** 明细条目的时间展示：单日为 HH:mm，其余为 MM/DD（与 PC formatItemTime 一致） */
+function formatItemTime(ts: number | null | undefined, singleDay: boolean): string {
+  if (!ts) return '';
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  if (singleDay) return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `${pad(d.getMonth() + 1)}/${pad(d.getDate())}`;
+}
 
 /** 热力格：日期 + 当日完成数 + 水深等级 0..4 */
 interface HeatCell {
@@ -90,17 +126,43 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
+/** 折叠/展开按钮（对齐 PC 的「展开全部 N 条 / 收起」） */
+function ExpandToggle(props: { expanded: boolean; total: number; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={props.onToggle}
+      className="ap-ease"
+      style={{
+        width: '100%',
+        padding: '6px 0',
+        borderRadius: 8,
+        border: 0,
+        background: 'transparent',
+        fontSize: 'calc(12px * var(--fs))',
+        fontWeight: 600,
+        color: 'var(--accent)',
+        cursor: 'pointer',
+      }}
+    >
+      {props.expanded ? '收起' : `展开全部 ${props.total} 条`}
+    </button>
+  );
+}
+
 /**
- * 复盘页（对齐 PC MobileReviewTab）：
- * 5 段颗粒度 + 周期左右翻页 / 自定义区间 + 复制 Markdown 汇报 + 四列仪表条 +
- * 完成热力日历 + 项目精力分布 + 已完成 + 知识库更新 + 周期灵感 + 待确认与逾期红卡。
+ * 复盘页（对齐 PC 桌面 ReviewView 的个人复盘部分）：
+ * 5 段颗粒度 + 周期左右翻页 / 自定义区间 + 复制 Markdown 汇报 +
+ * 四列仪表条（完成 / 新建 / 文档 / 灵感）+ 竖向完成率水深计 + 最佳日 +
+ * 完成热力日历（横向撑满）+ 项目精力分布 + 已完成待办明细 + 新建待办明细 +
+ * 知识库文档记录 + 周期灵感 + 待确认与逾期红卡。
  * 统计逻辑完全复用 PC `domain/review.ts`。
  */
 export function ReviewTab() {
   const workspace = useWorkbench((s) => s.workspace);
   const docsTree = useWorkbench((s) => s.docsTree);
   const prefs = useWorkbench((s) => s.prefs);
-  const docsLastSyncAt = useWorkbench((s) => s.syncState.lastSyncAt);
+  const docUpdatedAt = useWorkbench((s) => s.syncState.docUpdatedAt);
   const showToast = useWorkbench((s) => s.showToast);
   const activeProjects = useActiveProjects();
   const activeTasks = useActiveTasks();
@@ -110,19 +172,9 @@ export function ReviewTab() {
   const [offset, setOffset] = useState(0);
   const [customStart, setCustomStart] = useState(shiftDate(today, -6));
   const [customEnd, setCustomEnd] = useState(today);
-
-  /**
-   * 远端目录索引只带文件树、unknown updatedAt=0，因此复盘「知识库更新」按
-   * 最近一次同步时间作为目录基线，避免所有文档都被算进任意周期。
-   */
-  const docEntries = useMemo(
-    () =>
-      docsTree.map((d) => ({
-        ...d,
-        updatedAt: d.updatedAt || docsLastSyncAt || 0,
-      })),
-    [docsTree, docsLastSyncAt],
-  );
+  const [showAllDone, setShowAllDone] = useState(false);
+  const [showAllCreated, setShowAllCreated] = useState(false);
+  const [showAllDocs, setShowAllDocs] = useState(false);
 
   const period = useMemo(
     () =>
@@ -135,6 +187,23 @@ export function ReviewTab() {
         lang: prefs.lang,
       }),
     [granularity, today, offset, customStart, customEnd, prefs.lang],
+  );
+
+  /** 明细时间展示是否精确到时分（单日复盘时） */
+  const isSingleDay = period.daySpan <= 1;
+
+  /**
+   * 知识库文档时间口径（与 PC 一致：按文档实际修改时间统计）：
+   * Gitee 文件树不带 mtime，因此使用同步引擎记录的「本次检测到内容变化的时间」，
+   * 从未变化的文档不计入任何周期，避免把全部文档算进当期。
+   */
+  const docEntries = useMemo(
+    () =>
+      docsTree.map((d) => ({
+        ...d,
+        updatedAt: d.updatedAt || docUpdatedAt?.[d.relPath] || 0,
+      })),
+    [docsTree, docUpdatedAt],
   );
 
   // 使用归一化后的 workspace 做统计（soft deleted 已在 computeReview 内部过滤）
@@ -185,41 +254,32 @@ export function ReviewTab() {
     setOffset((v) => v + delta);
   }
 
-  // 仪表读数：完成数 / 文档 / 灵感 / 阻滞
+  // 仪表读数（对齐 PC 桌面）：完成 / 新建 / 文档 / 灵感
   const gauges = [
-    {
-      label: '完成',
-      value: review.personal.doneCount,
-      pct: Math.min(100, Math.max(8, review.personal.completionRate)),
-      color: 'var(--accent)',
-    },
-    {
-      label: '文档',
-      value: review.personal.docsCount,
-      pct: Math.min(100, review.personal.docsCount > 0 ? 60 : 8),
-      color: 'var(--status-green)',
-    },
-    {
-      label: '灵感',
-      value: review.personal.notesCount,
-      pct: Math.min(100, review.personal.notesCount > 0 ? 55 : 8),
-      color: 'var(--status-orange)',
-    },
-    {
-      label: '阻滞',
-      value: review.blockers.totalCount,
-      pct: Math.min(100, review.blockers.totalCount > 0 ? 75 : 8),
-      color: review.blockers.totalCount > 0 ? 'var(--status-red)' : 'var(--text-3)',
-    },
+    { label: '完成', value: review.personal.doneCount, color: 'var(--accent)' },
+    { label: '新建', value: review.personal.createdCount, color: 'var(--status-sky)' },
+    { label: '文档', value: review.personal.docsCount, color: 'var(--status-green)' },
+    { label: '灵感', value: review.personal.notesCount, color: 'var(--status-orange)' },
   ];
+  const maxGaugeMetric = Math.max(1, ...gauges.map((g) => g.value));
 
-  // 热力日历 SVG 布局：7 列固定 26px 格 + 4px 间距（紧凑尺寸，整体约 206px 宽）
+  // 热力日历 SVG 布局：固定 7 列设计尺寸，渲染时按容器宽度 100% 横向撑满
   const COLS = 7;
   const SIZE = 26;
   const GAP = 4;
   const rowCount = Math.max(1, Math.ceil(heatCells.length / COLS));
   const svgW = COLS * SIZE + (COLS - 1) * GAP;
   const svgH = rowCount * SIZE + (rowCount - 1) * GAP;
+
+  const visibleDoneTasks = showAllDone
+    ? review.personal.doneTasks
+    : review.personal.doneTasks.slice(0, DONE_PREVIEW_LIMIT);
+  const visibleCreatedTasks = showAllCreated
+    ? review.personal.createdTasks
+    : review.personal.createdTasks.slice(0, CREATED_PREVIEW_LIMIT);
+  const visibleDocs = showAllDocs
+    ? review.personal.docs
+    : review.personal.docs.slice(0, DOCS_PREVIEW_LIMIT);
 
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
@@ -285,7 +345,7 @@ export function ReviewTab() {
                 setOffset(0);
               }}
               aria-label="自定义开始日期"
-              style={{ fontSize: 'calc(12.5px * var(--fs))'}}
+              style={{ fontSize: 'calc(12.5px * var(--fs))' }}
             />
             <input
               type="date"
@@ -297,7 +357,7 @@ export function ReviewTab() {
                 setOffset(0);
               }}
               aria-label="自定义结束日期"
-              style={{ fontSize: 'calc(12.5px * var(--fs))'}}
+              style={{ fontSize: 'calc(12.5px * var(--fs))' }}
             />
           </div>
         ) : (
@@ -391,82 +451,166 @@ export function ReviewTab() {
           gap: 12,
         }}
       >
-        {/* 四列仪表读数条 */}
+        {/* 个人复盘标题行 + 最佳日（非单日时展示） */}
+        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, padding: '0 2px' }}>
+          <span style={{ fontSize: 'calc(14px * var(--fs))', fontWeight: 700, color: 'var(--text-1)' }}>
+            个人复盘
+          </span>
+          {!isSingleDay && review.personal.bestDay && (
+            <span className="ap-din" style={{ fontSize: 'calc(11.5px * var(--fs))', color: 'var(--text-3)' }}>
+              最多的一天：{review.personal.bestDay.date}（{review.personal.bestDay.count} 件）
+            </span>
+          )}
+        </div>
+
+        {/* 仪表读数条（完成 / 新建 / 文档 / 灵感）+ 右缘竖向完成率水深计 */}
         <div
           style={{
             flexShrink: 0,
             borderRadius: 14,
-            display: 'grid',
-            gridTemplateColumns: 'repeat(4, 1fr)',
+            display: 'flex',
+            alignItems: 'stretch',
             overflow: 'hidden',
             background: 'var(--surface)',
             border: '0.5px solid var(--line)',
           }}
         >
-          {gauges.map((g, i) => (
+          <div style={{ flex: 1, minWidth: 0, display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)' }}>
+            {gauges.map((g, i) => {
+              const pct = g.value > 0 ? Math.max(12, Math.round((g.value / maxGaugeMetric) * 100)) : 0;
+              return (
+                <div
+                  key={g.label}
+                  style={{
+                    padding: '11px 8px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    minWidth: 0,
+                    ...(i > 0 ? { borderLeft: '0.5px solid var(--hairline-soft)' } : {}),
+                  }}
+                >
+                  <div
+                    className="ap-din"
+                    style={{
+                      fontSize: 'calc(23px * var(--fs))',
+                      fontWeight: 700,
+                      lineHeight: 1,
+                      color: 'var(--text-1)',
+                    }}
+                  >
+                    {g.value}
+                  </div>
+                  <div
+                    style={{
+                      marginTop: 5,
+                      fontSize: 'calc(11px * var(--fs))',
+                      fontWeight: 500,
+                      color: 'var(--text-3)',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {g.label}
+                  </div>
+                  <div
+                    style={{
+                      marginTop: 7,
+                      height: 2.5,
+                      width: '100%',
+                      borderRadius: 999,
+                      overflow: 'hidden',
+                      background: 'var(--bg-subtle)',
+                    }}
+                  >
+                    <div
+                      style={{
+                        height: '100%',
+                        borderRadius: 999,
+                        width: `${pct}%`,
+                        background: g.color,
+                        transition: 'width 260ms var(--ease)',
+                      }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {/* 竖向完成率水深计 */}
+          <div
+            style={{
+              flexShrink: 0,
+              width: 56,
+              padding: '10px 6px',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+              borderLeft: '0.5px solid var(--hairline-soft)',
+            }}
+          >
             <div
-              key={g.label}
               style={{
-                padding: '12px 10px',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                ...(i > 0 ? { borderLeft: '0.5px solid var(--hairline-soft)' } : {}),
+                position: 'relative',
+                width: 10,
+                height: 40,
+                borderRadius: 999,
+                overflow: 'hidden',
+                background: 'var(--bg-subtle)',
+                border: '0.5px solid var(--hairline)',
               }}
             >
               <div
-                className="ap-din"
-                style={{ fontSize: 'calc(24px * var(--fs))', fontWeight: 700, lineHeight: 1, color: g.color }}
-              >
-                {g.value}
-              </div>
-              <div style={{ marginTop: 6, fontSize: 'calc(11px * var(--fs))', fontWeight: 500, color: 'var(--text-3)' }}>
-                {g.label}
-              </div>
-              <div
                 style={{
-                  marginTop: 8,
-                  height: 3,
-                  width: '100%',
+                  position: 'absolute',
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
                   borderRadius: 999,
-                  overflow: 'hidden',
-                  background: 'var(--bg-subtle)',
+                  height: `${Math.min(100, Math.max(0, review.personal.completionRate))}%`,
+                  background: 'var(--accent)',
+                  transition: 'height 260ms var(--ease)',
                 }}
-              >
-                <div
-                  style={{
-                    height: '100%',
-                    borderRadius: 999,
-                    width: `${g.pct}%`,
-                    background: g.color,
-                    transition: 'width 260ms var(--ease)',
-                  }}
-                />
-              </div>
+              />
             </div>
-          ))}
+            <span className="ap-din" style={{ fontSize: 'calc(13px * var(--fs))', fontWeight: 700, color: 'var(--accent)', lineHeight: 1 }}>
+              {review.personal.completionRate}%
+            </span>
+            <span style={{ fontSize: 'calc(10px * var(--fs))', color: 'var(--text-3)', lineHeight: 1 }}>完成率</span>
+          </div>
         </div>
 
-        {/* 完成热力日历 */}
+        {/* 完成热力日历（7 列自适应撑满横向） */}
         <div
           className="ap-card"
           style={{ flexShrink: 0, padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             <span style={{ fontSize: 'calc(13px * var(--fs))', fontWeight: 600, color: 'var(--text-1)' }}>完成热力日历</span>
-            <span className="ap-din" style={{ fontSize: 'calc(11.5px * var(--fs))', color: 'var(--text-3)' }}>
-              完成率 {review.personal.completionRate}% · 新建 {review.personal.createdCount}
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 'calc(10.5px * var(--fs))', color: 'var(--text-3)' }}>
+              <span>少</span>
+              {[0, 1, 2, 3, 4].map((lv) => (
+                <span
+                  key={lv}
+                  style={{
+                    width: 9,
+                    height: 9,
+                    borderRadius: 2.5,
+                    background: heatFill(lv),
+                    border: lv === 0 ? '0.5px solid var(--hairline)' : 'none',
+                  }}
+                />
+              ))}
+              <span>多</span>
             </span>
           </div>
           <svg
             viewBox={`0 0 ${svgW} ${svgH}`}
             style={{
-              // 固定按设计尺寸渲染，不再随容器等比放大；窄屏下最多收窄到容器宽度
-              width: svgW,
-              maxWidth: '100%',
+              width: '100%',
               height: 'auto',
               display: 'block',
-              margin: '0 auto',
             }}
             role="img"
             aria-label="周期完成热力日历"
@@ -474,6 +618,7 @@ export function ReviewTab() {
             {heatCells.map((c, idx) => {
               const x = (idx % COLS) * (SIZE + GAP);
               const y = Math.floor(idx / COLS) * (SIZE + GAP);
+              const isToday = c.ymd === today;
               return (
                 <g key={c.ymd}>
                   <title>{`${c.ymd}：完成 ${c.count} 项`}</title>
@@ -484,15 +629,17 @@ export function ReviewTab() {
                     height={SIZE}
                     rx={6}
                     fill={heatFill(c.level)}
+                    stroke={isToday ? 'var(--accent)' : 'var(--hairline)'}
+                    strokeWidth={isToday ? 1.6 : 0.5}
                   />
                   <text
                     x={x + SIZE / 2}
-                    y={y + SIZE / 2 + 3.2}
+                    y={y + SIZE / 2 + 3.4}
                     textAnchor="middle"
                     className="ap-din"
-                    fontSize={9.5}
+                    fontSize={10.5}
                     fontWeight={c.count > 0 ? 700 : 500}
-                    fill={c.level >= 3 ? 'var(--accent-ink)' : 'var(--text-3)'}
+                    fill={c.level >= 3 ? 'var(--accent-ink)' : 'var(--text-2)'}
                   >
                     {c.ymd.slice(8)}
                   </text>
@@ -569,60 +716,148 @@ export function ReviewTab() {
           </div>
         )}
 
-        {/* 已完成待办 */}
+        {/* 已完成待办明细 */}
         <div
           className="ap-card"
           style={{ flexShrink: 0, padding: 14, display: 'flex', flexDirection: 'column', gap: 8 }}
         >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 6,
-              fontSize: 'calc(13px * var(--fs))',
-              fontWeight: 600,
-              color: 'var(--text-1)',
-            }}
-          >
-            <span style={{ color: 'var(--status-green)', display: 'flex' }}>
-              <CheckCircle2 size={16} strokeWidth={2} />
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                fontSize: 'calc(13px * var(--fs))',
+                fontWeight: 600,
+                color: 'var(--text-1)',
+              }}
+            >
+              <span style={{ color: 'var(--status-green)', display: 'flex' }}>
+                <CheckCircle2 size={16} strokeWidth={2} />
+              </span>
+              已完成待办明细
+            </div>
+            <span
+              className="ap-din"
+              style={{
+                padding: '1px 8px',
+                borderRadius: 999,
+                fontSize: 'calc(11px * var(--fs))',
+                fontWeight: 600,
+                background: review.personal.doneTasks.length ? 'var(--status-green-soft)' : 'var(--bg-subtle)',
+                color: review.personal.doneTasks.length ? 'var(--status-green)' : 'var(--text-3)',
+              }}
+            >
+              {review.personal.doneTasks.length}
             </span>
-            已完成待办（{review.personal.doneCount}）
           </div>
           {review.personal.doneTasks.length === 0 ? (
-            <div style={{ fontSize: 'calc(12.5px * var(--fs))', color: 'var(--text-3)' }}>该周期暂无已完成待办</div>
+            <div style={{ fontSize: 'calc(12.5px * var(--fs))', color: 'var(--text-3)' }}>该时间范围内暂无已完成待办</div>
           ) : (
-            review.personal.doneTasks.map((t) => (
-              <div
-                key={t.id}
-                style={{
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: 6,
-                  fontSize: 'calc(13px * var(--fs))',
-                  color: 'var(--text-2)',
-                }}
-              >
-                <span
-                  className="ap-din"
-                  style={{ fontWeight: 600, color: 'var(--text-3)', flexShrink: 0 }}
-                >
-                  P{t.prio}
-                </span>
-                <span style={{ flex: 1, wordBreak: 'break-word', color: 'var(--text-2)' }}>
-                  {getTaskDisplayTitle(t, prefs.lang)}
-                </span>
-              </div>
-            ))
+            <>
+              {visibleDoneTasks.map((t) => {
+                const proj = t.projectId ? projOf(t.projectId) : null;
+                const pm = proj ? getProjectColorMeta(proj) : null;
+                const secondary = getTaskSecondaryPreview(t);
+                const timeStr = formatItemTime(t.doneAt, isSingleDay);
+                const prioColor = PRIO_COLOR[t.prio] || 'var(--text-3)';
+                return (
+                  <div
+                    key={t.id}
+                    style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 7, minWidth: 0, flex: 1 }}>
+                      <span
+                        style={{
+                          width: 7,
+                          height: 7,
+                          borderRadius: '50%',
+                          background: prioColor,
+                          flexShrink: 0,
+                          marginTop: 5,
+                        }}
+                      />
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 5 }}>
+                          <span
+                            style={{
+                              fontSize: 'calc(13px * var(--fs))',
+                              fontWeight: 500,
+                              color: 'var(--text-1)',
+                              wordBreak: 'break-word',
+                            }}
+                          >
+                            {getTaskDisplayTitle(t, prefs.lang)}
+                          </span>
+                          <span
+                            className="ap-din"
+                            style={{
+                              fontSize: 'calc(10.5px * var(--fs))',
+                              fontWeight: 600,
+                              padding: '1px 5px',
+                              borderRadius: 6,
+                              background: 'var(--bg-subtle)',
+                              color: prioColor,
+                            }}
+                          >
+                            P{t.prio}
+                          </span>
+                          {proj && pm && (
+                            <span
+                              style={{
+                                fontSize: 'calc(10.5px * var(--fs))',
+                                padding: '1px 6px',
+                                borderRadius: 999,
+                                background: pm.soft,
+                                color: pm.dot,
+                                fontWeight: 500,
+                              }}
+                            >
+                              {proj.name}
+                            </span>
+                          )}
+                        </div>
+                        {secondary && (
+                          <div
+                            style={{
+                              marginTop: 1,
+                              fontSize: 'calc(11.5px * var(--fs))',
+                              color: 'var(--text-3)',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {secondary}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    {timeStr && (
+                      <span className="ap-din" style={{ fontSize: 'calc(11px * var(--fs))', color: 'var(--text-3)', flexShrink: 0, paddingTop: 2 }}>
+                        {timeStr}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+              {review.personal.doneTasks.length > DONE_PREVIEW_LIMIT && (
+                <ExpandToggle
+                  expanded={showAllDone}
+                  total={review.personal.doneTasks.length}
+                  onToggle={() => setShowAllDone((v) => !v)}
+                />
+              )}
+            </>
           )}
         </div>
 
-        {/* 知识库更新（Phase 1 只按目录索引展示，不打开正文） */}
-        {review.personal.docs.length > 0 && (
-          <div
-            className="ap-card"
-            style={{ flexShrink: 0, padding: 14, display: 'flex', flexDirection: 'column', gap: 8 }}
-          >
+        {/* 新建待办明细（对齐 PC 桌面 ReviewView 新增） */}
+        <div
+          className="ap-card"
+          style={{ flexShrink: 0, padding: 14, display: 'flex', flexDirection: 'column', gap: 8 }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             <div
               style={{
                 display: 'flex',
@@ -634,26 +869,203 @@ export function ReviewTab() {
               }}
             >
               <span style={{ color: 'var(--accent)', display: 'flex' }}>
-                <FileText size={16} strokeWidth={2} />
+                <ListPlus size={16} strokeWidth={2} />
               </span>
-              知识库更新（{review.personal.docsCount}）
+              新建待办明细
             </div>
-            {review.personal.docs.map((d) => (
-              <div
-                key={d.relPath}
-                style={{
-                  fontSize: 'calc(13px * var(--fs))',
-                  color: 'var(--text-2)',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {d.relPath}
-              </div>
-            ))}
+            <span
+              className="ap-din"
+              style={{
+                padding: '1px 8px',
+                borderRadius: 999,
+                fontSize: 'calc(11px * var(--fs))',
+                fontWeight: 600,
+                background: 'var(--bg-subtle)',
+                color: 'var(--text-2)',
+              }}
+            >
+              {review.personal.createdTasks.length}
+            </span>
           </div>
-        )}
+          {review.personal.createdTasks.length === 0 ? (
+            <div style={{ fontSize: 'calc(12.5px * var(--fs))', color: 'var(--text-3)' }}>该时间范围内暂无新建待办</div>
+          ) : (
+            <>
+              {visibleCreatedTasks.map((t) => {
+                const st: TaskStatus = t.status || (t.done ? 'done' : 'todo');
+                const stStyle = STATUS_COLORS[st];
+                const proj = t.projectId ? projOf(t.projectId) : null;
+                const pm = proj ? getProjectColorMeta(proj) : null;
+                const timeStr = formatItemTime(t.createdAt, isSingleDay);
+                return (
+                  <div
+                    key={t.id}
+                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, flex: 1 }}>
+                      <span
+                        style={{
+                          flexShrink: 0,
+                          fontSize: 'calc(10.5px * var(--fs))',
+                          fontWeight: 600,
+                          padding: '1px 6px',
+                          borderRadius: 999,
+                          background: stStyle.soft,
+                          color: stStyle.color,
+                        }}
+                      >
+                        {STATUS_LABEL[st]}
+                      </span>
+                      <span
+                        style={{
+                          fontSize: 'calc(13px * var(--fs))',
+                          fontWeight: 500,
+                          color: 'var(--text-1)',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                          textDecoration: st === 'done' ? 'line-through' : undefined,
+                          opacity: st === 'done' ? 0.65 : 1,
+                          minWidth: 0,
+                        }}
+                      >
+                        {getTaskDisplayTitle(t, prefs.lang)}
+                      </span>
+                      {proj && pm && (
+                        <span
+                          style={{
+                            flexShrink: 0,
+                            fontSize: 'calc(10.5px * var(--fs))',
+                            padding: '1px 6px',
+                            borderRadius: 999,
+                            background: pm.soft,
+                            color: pm.dot,
+                            fontWeight: 500,
+                          }}
+                        >
+                          {proj.name}
+                        </span>
+                      )}
+                    </div>
+                    {timeStr && (
+                      <span className="ap-din" style={{ fontSize: 'calc(11px * var(--fs))', color: 'var(--text-3)', flexShrink: 0 }}>
+                        {timeStr}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+              {review.personal.createdTasks.length > CREATED_PREVIEW_LIMIT && (
+                <ExpandToggle
+                  expanded={showAllCreated}
+                  total={review.personal.createdTasks.length}
+                  onToggle={() => setShowAllCreated((v) => !v)}
+                />
+              )}
+            </>
+          )}
+        </div>
+
+        {/* 知识库文档记录（按目录索引展示，不打开正文） */}
+        <div
+          className="ap-card"
+          style={{ flexShrink: 0, padding: 14, display: 'flex', flexDirection: 'column', gap: 8 }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                fontSize: 'calc(13px * var(--fs))',
+                fontWeight: 600,
+                color: 'var(--text-1)',
+              }}
+            >
+              <span style={{ color: 'var(--status-green)', display: 'flex' }}>
+                <BookOpen size={16} strokeWidth={2} />
+              </span>
+              知识库文档记录
+            </div>
+            <span
+              className="ap-din"
+              style={{
+                padding: '1px 8px',
+                borderRadius: 999,
+                fontSize: 'calc(11px * var(--fs))',
+                fontWeight: 600,
+                background: 'var(--bg-subtle)',
+                color: 'var(--text-2)',
+              }}
+            >
+              {review.personal.docs.length}
+            </span>
+          </div>
+          {review.personal.docs.length === 0 ? (
+            <div style={{ fontSize: 'calc(12.5px * var(--fs))', color: 'var(--text-3)' }}>
+              该时间范围内暂无新增或更新的知识库文档
+            </div>
+          ) : (
+            <>
+              {visibleDocs.map((d) => {
+                const docTitle = stripMdExtension(getBaseName(d.relPath));
+                const parentDir = getParentRelPath(d.relPath);
+                const timeStr = formatItemTime(d.updatedAt, isSingleDay);
+                return (
+                  <div
+                    key={d.relPath}
+                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flex: 1 }}>
+                      <span style={{ color: 'var(--text-3)', display: 'flex', flexShrink: 0 }}>
+                        <FileText size={14} strokeWidth={2} />
+                      </span>
+                      <span
+                        style={{
+                          fontSize: 'calc(13px * var(--fs))',
+                          fontWeight: 500,
+                          color: 'var(--text-1)',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                          minWidth: 0,
+                        }}
+                      >
+                        {docTitle}
+                      </span>
+                      {parentDir && (
+                        <span
+                          style={{
+                            flexShrink: 0,
+                            fontSize: 'calc(10.5px * var(--fs))',
+                            padding: '1px 6px',
+                            borderRadius: 999,
+                            background: 'var(--bg-subtle)',
+                            color: 'var(--text-3)',
+                          }}
+                        >
+                          {parentDir}
+                        </span>
+                      )}
+                    </div>
+                    {timeStr && (
+                      <span className="ap-din" style={{ fontSize: 'calc(11px * var(--fs))', color: 'var(--text-3)', flexShrink: 0 }}>
+                        {timeStr}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+              {review.personal.docs.length > DOCS_PREVIEW_LIMIT && (
+                <ExpandToggle
+                  expanded={showAllDocs}
+                  total={review.personal.docs.length}
+                  onToggle={() => setShowAllDocs((v) => !v)}
+                />
+              )}
+            </>
+          )}
+        </div>
 
         {/* 周期灵感 */}
         {review.personal.notes.length > 0 && (

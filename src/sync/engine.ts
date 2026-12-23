@@ -304,6 +304,11 @@ async function attemptSync(
   const docsIndex = buildDocsIndexFromTree(treeEntries);
   const docsBaseShas: Record<string, string> = {};
   const assetShas: Record<string, string> = {};
+  // 文档变更时间：Gitee 文件树不带 mtime，只能在同步时对比新旧 blob sha 记下「本次发现变化」的时间，
+  // 供复盘按周期统计知识库更新（PC 端用本地文件 mtime，两边口径一致：知识库更新 = 该周期改过的文档）
+  const now = Date.now();
+  const docUpdatedAt: Record<string, number> = {};
+  const prevDocUpdatedAt = prevState.docUpdatedAt ?? {};
   for (const entry of treeEntries) {
     if (entry.type !== 'blob') continue;
     if (entry.path.startsWith('docs/')) {
@@ -311,6 +316,19 @@ async function attemptSync(
       // 与目录索引同口径过滤：仅记录受管文档基线，避免图片等资源污染 docsBaseShas
       if (isManageableDocPath(relPath)) {
         docsBaseShas[relPath] = entry.sha;
+        const prevSha = prevState.docsBaseShas?.[relPath];
+        if (prevSha && prevSha === entry.sha && prevDocUpdatedAt[relPath]) {
+          // 内容未变：沿用历史记录的时间
+          docUpdatedAt[relPath] = prevDocUpdatedAt[relPath];
+        } else if (prevSha && prevSha !== entry.sha) {
+          // 已同步过且 sha 变化：记为本次发现变化的时间
+          docUpdatedAt[relPath] = now;
+        } else if (!prevSha && Object.keys(prevState.docsBaseShas ?? {}).length > 0) {
+          // 已同步过基线但仓库新增了这篇文档
+          docUpdatedAt[relPath] = now;
+        } else if (!prevSha && prevDocUpdatedAt[relPath]) {
+          docUpdatedAt[relPath] = prevDocUpdatedAt[relPath];
+        }
       } else if (relPath !== 'meta.json') {
         // docs/ 内的图片等非文档资源同样按需缓存（与 attachments/ 同口径）
         assetShas[relPath] = entry.sha;
@@ -334,6 +352,30 @@ async function attemptSync(
   // 目录索引最终版（含本次新增的冲突副本），只在同步末尾落盘一次，保证新引用触发界面重渲染
   await storage.saveDocsTree(docResult.nextTree);
 
+  // 6.5 清理移动/重命名后遗留的旧远端路径（失败过的旧路径在这里按当前远端树 sha 自动补删）
+  const pendingDeletes = [...(prevState.pendingDeletes ?? [])];
+  const stillPendingDeletes: string[] = [];
+  if (pendingDeletes.length > 0) {
+    const remoteTreeByPath = new Map(treeEntries.map((e) => [e.path, e]));
+    for (const oldRepoPath of pendingDeletes) {
+      // 目标新路径上已有文件时旧路径可能已被清理，直接跳过
+      const remoteEntry = remoteTreeByPath.get(oldRepoPath);
+      if (!remoteEntry) continue;
+      // 仅清理 docs/ 下受管文档与资源文件，避免越权删除其它路径
+      if (!oldRepoPath.startsWith('docs/') || oldRepoPath === 'docs/meta.json') continue;
+      try {
+        await client.deleteFile(oldRepoPath, {
+          branch: config.branch || 'main',
+          message,
+          sha: remoteEntry.sha,
+        });
+        pushed.push(oldRepoPath);
+      } catch {
+        stillPendingDeletes.push(oldRepoPath);
+      }
+    }
+  }
+
   // 7. 落盘本地工作区与同步状态（仍有未成功的脏文档时保留 dirtyDocs，等待下次重试）
   const remainingDirtyDocs = docResult.remainingDirty;
   const nextState: SyncState = {
@@ -341,9 +383,11 @@ async function attemptSync(
     lastSyncedShas: nextSyncedShas,
     docsBaseShas,
     assetShas,
-    dirty: remainingDirtyDocs.length > 0,
+    docUpdatedAt,
+    dirty: remainingDirtyDocs.length > 0 || stillPendingDeletes.length > 0,
     dirtyShards: [],
     dirtyDocs: remainingDirtyDocs,
+    pendingDeletes: stillPendingDeletes,
     lastHeadSha: branch.sha,
   };
   await storage.saveWorkspace(merged);

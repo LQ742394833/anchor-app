@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react';
 import { Check } from 'lucide-react';
+import type { AccentColor, PoeticSkinId, ThemeMode } from '@/domain/types';
 import type { FontScale } from '@/app-types';
 import { FONT_SCALE_LABEL } from '@/app-types';
-import type { ThemeMode } from '@/domain/types';
+import { POETIC_THEMES } from '@/domain/poeticThemes';
 import { useWorkbench } from '@/store/workbench';
 
 /** 字号档位顺序（小 → 超大） */
@@ -15,9 +16,20 @@ const THEME_OPTIONS: ReadonlyArray<{ key: ThemeMode; label: string }> = [
   { key: 'system', label: '自动' },
 ];
 
+/** 5 档强调色（与 PC SettingsView 一致） */
+const ACCENTS: ReadonlyArray<{ key: AccentColor; label: string; swatch: string }> = [
+  { key: 'brass', label: '黄铜', swatch: 'var(--swatch-brass)' },
+  { key: 'blue', label: '系统蓝', swatch: 'var(--swatch-blue)' },
+  { key: 'chart', label: '海图蓝', swatch: 'var(--swatch-chart)' },
+  { key: 'green', label: '航标绿', swatch: 'var(--swatch-green)' },
+  { key: 'graphite', label: '石墨', swatch: 'var(--swatch-graphite)' },
+];
+
 /**
  * 外观面板（锚定在顶栏 Aa 按钮下方）：
- * - 主题分段控件：浅色 / 深色 / 自动；
+ * - 主题分段控件：浅色 / 深色 / 自动（仅海月潮生可切换，固定诗境给出提示）；
+ * - 诗境皮肤：11 套古典诗境（与 PC tokens.css 完全同源）；
+ * - 强调色：5 档（与 PC 一致）；
  * - 字号分段控件：小 / 正常 / 大 / 超大；
  * - 点击面板外部或按 Esc 关闭。
  *
@@ -61,6 +73,10 @@ export function AppearancePanel(props: {
 
   const fixedPolarity = prefs.uiSkin !== 'nautical';
 
+  const selectSkin = (skin: PoeticSkinId) => {
+    void updatePrefs({ uiSkin: skin });
+  };
+
   return (
     <div
       ref={panelRef}
@@ -72,7 +88,9 @@ export function AppearancePanel(props: {
         top: 66,
         right: 12,
         zIndex: 45,
-        width: 268,
+        width: 280,
+        maxHeight: 'calc(100vh - 180px)',
+        overflowY: 'auto',
         padding: 14,
         borderRadius: 16,
         display: 'flex',
@@ -132,6 +150,112 @@ export function AppearancePanel(props: {
               >
                 {opt.label}
               </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 诗境皮肤（11 套） */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <span style={{ fontSize: 'calc(12px * var(--fs))', fontWeight: 600, color: 'var(--text-2)' }}>
+            诗境皮肤
+          </span>
+          <span style={{ fontSize: 'calc(11.5px * var(--fs))', color: 'var(--text-3)' }}>与 PC 端一致</span>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6 }}>
+          {POETIC_THEMES.map((preset) => {
+            const active = prefs.uiSkin === preset.id;
+            const dark = preset.polarity === 'dark' || (preset.polarity === 'dynamic' && polarity === 'dark');
+            const bg = dark ? preset.canvasBgDark : preset.canvasBg;
+            const cardBg = dark ? preset.surfaceBgDark : preset.surfaceBg;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => selectSkin(preset.id)}
+                style={{
+                  border: active ? '1.5px solid var(--accent)' : '1px solid var(--hairline)',
+                  background: 'var(--bg-subtle)',
+                  borderRadius: 10,
+                  padding: 6,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 7,
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                  minWidth: 0,
+                }}
+              >
+                <span
+                  style={{
+                    width: 26,
+                    height: 26,
+                    borderRadius: 8,
+                    background: bg,
+                    border: '1px solid var(--hairline)',
+                    display: 'grid',
+                    placeItems: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  <span style={{ width: 10, height: 10, borderRadius: 3, background: cardBg, border: `1px solid ${preset.accent}` }} />
+                </span>
+                <span
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    fontSize: 'calc(12px * var(--fs))',
+                    fontWeight: active ? 700 : 500,
+                    color: active ? 'var(--accent)' : 'var(--text-2)',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {preset.nameZh}
+                </span>
+                {active && <Check size={13} strokeWidth={2.4} style={{ color: 'var(--accent)', flexShrink: 0 }} />}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 强调色 */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <span style={{ fontSize: 'calc(12px * var(--fs))', fontWeight: 600, color: 'var(--text-2)' }}>
+            强调色
+          </span>
+          <span style={{ fontSize: 'calc(11.5px * var(--fs))', color: 'var(--text-3)' }}>
+            {prefs.uiSkin === 'nautical' ? '海月潮生生效' : '部分固定诗境使用自带主色'}
+          </span>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, paddingLeft: 2 }}>
+          {ACCENTS.map((a) => {
+            const active = prefs.uiAccent === a.key;
+            return (
+              <button
+                key={a.key}
+                type="button"
+                title={a.label}
+                aria-label={a.label}
+                aria-pressed={active}
+                onClick={() => void updatePrefs({ uiAccent: a.key })}
+                style={{
+                  width: 24,
+                  height: 24,
+                  borderRadius: '50%',
+                  border: 0,
+                  background: a.swatch,
+                  outline: active ? '2px solid var(--text-1)' : 'none',
+                  outlineOffset: 2,
+                  cursor: 'pointer',
+                  padding: 0,
+                }}
+              />
             );
           })}
         </div>
@@ -197,7 +321,7 @@ export function AppearancePanel(props: {
         }}
       >
         <Check size={13} strokeWidth={2} style={{ flexShrink: 0, color: 'var(--accent)' }} />
-        字号设置仅保存在本机，不随同步写入仓库
+        外观与字号仅保存在本机，不随同步写入仓库
       </div>
     </div>
   );

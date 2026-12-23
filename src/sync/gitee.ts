@@ -289,4 +289,23 @@ export class GiteeClient {
         );
     return { sha: data?.content?.sha ?? null };
   }
+
+  /**
+   * 删除远端文件（移动/重命名后清理旧路径）：
+   * DELETE contents 接口要求携带目标文件当前 blob sha 作为乐观锁，参数走查询串（Gitee v5 约定）。
+   */
+  async deleteFile(
+    path: string,
+    opts: { branch: string; message: string; sha: string },
+  ): Promise<void> {
+    const encodedPath = path
+      .split('/')
+      .map((seg) => encodeURIComponent(seg))
+      .join('/');
+    await this.call<unknown>(
+      'DELETE',
+      `repos/${this.opts.owner}/${this.opts.repo}/contents/${encodedPath}`,
+      { sha: opts.sha, message: opts.message, branch: opts.branch },
+    );
+  }
 }

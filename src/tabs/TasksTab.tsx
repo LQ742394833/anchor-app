@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Calendar,
   Check,
+  FastForward,
   FolderPlus,
   ImageIcon,
   Paperclip,
@@ -12,9 +13,9 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { Project, Task, TaskStatus } from '@/domain/types';
-import { getProjectColorMeta } from '@/domain/projectColor';
-import { dayDiff, todayStr } from '@/domain/date';
+import type { Project, ProjectColor, Task, TaskStatus } from '@/domain/types';
+import { PROJECT_COLOR_PALETTE, getProjectColorMeta } from '@/domain/projectColor';
+import { dayDiff, formatDate, monthEnd, shiftDate, todayStr, weekEnd } from '@/domain/date';
 import { getTaskDisplayTitle, getTaskSecondaryPreview } from '@/domain/taskContent';
 import {
   TASK_LIST_FILTERS,
@@ -25,8 +26,9 @@ import {
   useWorkbench,
 } from '@/store/workbench';
 import type { TaskListFilter, TaskSubView } from '@/app-types';
-import { TodayGaugeCompact } from '@/components/TodayGaugeCompact';
+import { TodayGaugeExpanded } from '@/components/TodayGauge';
 import { NEXT_STATUS, STATUS_LABEL } from '@/components/StatusRoute';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { TASK_STATUS_ORDER } from '@/domain/types';
 
 /** 优先级颜色 token */
@@ -44,9 +46,33 @@ function overdueDays(task: Task, today: string): number {
   return diff > 0 ? diff : 0;
 }
 
+/** 判断单条任务是否命中指定列表分段（与 PC 桌面 doesTaskMatchSeg 完全同口径） */
+function matchesListFilter(
+  task: Task,
+  filter: TaskListFilter,
+  today: string,
+  wEnd: string,
+  mEnd: string,
+): boolean {
+  const done = isTaskDone(task);
+  if (filter === 'all') return true;
+  if (filter === 'done') return done;
+  if (filter === 'today') {
+    if (!done && (!task.due || task.due <= today)) return true;
+    return !!(done && task.doneAt && formatDate(new Date(task.doneAt)) === today);
+  }
+  if (filter === 'overdue') return !done && !!task.due && task.due < today;
+  if (filter === 'week') return !done && !!task.due && task.due > today && task.due <= wEnd;
+  if (filter === 'month') return !done && !!task.due && task.due > wEnd && task.due <= mEnd;
+  return true;
+}
+
 /**
- * 待办页（对齐 PC MobileTasksTab）：
- * 头部罗盘读数 + 三段玻璃分段控件 + 搜索 + 列表筛选药丸/看板状态/项目视图 + 任务行 + FAB。
+ * 待办页（业务口径对齐 PC 桌面 TasksView + PC 移动端 MobileTasksTab）：
+ * 头部「今日锚点」展开态罗盘 + 今日/逾期/完成 + 顺延逾期按钮；
+ * 三段玻璃分段控件（列表 / 状态看板 / 项目）+ 行内新建待办快建条 +
+ * 搜索 + 6 分段筛选（今日/逾期/本周/本月/全部/已完成，均带计数）+ 项目药丸 +
+ * 任务行 + FAB。
  */
 export function TasksTab(props: {
   subView: TaskSubView;
@@ -81,30 +107,80 @@ export function TasksTab(props: {
   const projects = useActiveProjects();
   const toggleDone = useWorkbench((s) => s.toggleDone);
   const setTaskStatus = useWorkbench((s) => s.setTaskStatus);
+  const createTask = useWorkbench((s) => s.createTask);
+  const postponeAllOverdue = useWorkbench((s) => s.postponeAllOverdue);
   const softDeleteProject = useWorkbench((s) => s.softDeleteProject);
   const createProject = useWorkbench((s) => s.createProject);
   const updateProject = useWorkbench((s) => s.updateProject);
   const showToast = useWorkbench((s) => s.showToast);
 
   const today = todayStr();
+  const wEnd = weekEnd(today, 0);
+  const mEnd = monthEnd(today);
+
   const [sonarIds, setSonarIds] = useState<Record<string, boolean>>({});
+  const [quickAddTitle, setQuickAddTitle] = useState('');
+  const [confirmRollOpen, setConfirmRollOpen] = useState(false);
   const [projectComposerOpen, setProjectComposerOpen] = useState(false);
   const [projectName, setProjectName] = useState('');
+  const [projectColor, setProjectColor] = useState<ProjectColor>('blue');
   const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
   const [editingProjectName, setEditingProjectName] = useState('');
+  const [editingProjectColor, setEditingProjectColor] = useState<ProjectColor>('blue');
 
-  const todayTasks = useMemo(
-    () => tasks.filter((t) => t.due === today && !isTaskDone(t)),
+  /** 分段计数（与 PC 桌面 counts 同口径） */
+  const counts = useMemo(() => {
+    let overdue = 0;
+    let todayOpen = 0;
+    let week = 0;
+    let month = 0;
+    let allOpen = 0;
+    let done = 0;
+    for (const k of tasks) {
+      if (isTaskDone(k)) {
+        done += 1;
+        continue;
+      }
+      allOpen += 1;
+      if (!k.due || k.due <= today) {
+        todayOpen += 1;
+        if (k.due && k.due < today) {
+          overdue += 1;
+        }
+      } else if (k.due <= wEnd) {
+        week += 1;
+      } else if (k.due <= mEnd) {
+        month += 1;
+      }
+    }
+    return { overdue, todayOpen, week, month, allOpen, done };
+  }, [tasks, today, wEnd, mEnd]);
+
+  /** 今日完成数（完成日在今天，与 PC Sidebar taskStats 同口径） */
+  const doneTodayCount = useMemo(
+    () =>
+      tasks.filter(
+        (t) => isTaskDone(t) && !!t.doneAt && formatDate(new Date(t.doneAt)) === today,
+      ).length,
     [tasks, today],
   );
-  const doneToday = useMemo(
-    () => tasks.filter((t) => t.due === today && isTaskDone(t)),
-    [tasks, today],
-  );
-  const overdueCount = useMemo(
-    () => tasks.filter((t) => overdueDays(t, today) > 0).length,
-    [tasks, today],
-  );
+  const todayTotal = counts.todayOpen + doneTodayCount;
+
+  /** 当前分段下快速新建时的默认截止日（与 PC defaultDueForSeg 一致） */
+  const defaultDueForFilter = (filter: TaskListFilter): string => {
+    if (filter === 'week') {
+      const nextDay = shiftDate(today, 1);
+      return nextDay <= wEnd ? nextDay : today;
+    }
+    if (filter === 'month') {
+      const nextAfterWeek = shiftDate(wEnd, 1);
+      if (nextAfterWeek <= mEnd) return nextAfterWeek;
+      const nextDay = shiftDate(today, 1);
+      if (nextDay <= mEnd) return nextDay;
+      return today;
+    }
+    return today;
+  };
 
   const q = taskQuery.trim().toLowerCase();
   const matchQuery = (t: Task) =>
@@ -114,16 +190,21 @@ export function TasksTab(props: {
     getTaskDisplayTitle(t, 'zh').toLowerCase().includes(q);
 
   const listTasks = useMemo(() => {
-    let list = tasks.filter(matchQuery);
+    let list = tasks.filter((t) => matchesListFilter(t, listFilter, today, wEnd, mEnd));
     if (projectFilter) list = list.filter((t) => t.projectId === projectFilter);
-    if (listFilter === 'today') list = list.filter((t) => t.due === today && !isTaskDone(t));
-    else if (listFilter === 'overdue') list = list.filter((t) => overdueDays(t, today) > 0);
-    else if (listFilter === 'open') list = list.filter((t) => !isTaskDone(t));
-    return list.sort(
-      (a, b) => a.prio - b.prio || (b.updatedAt || 0) - (a.updatedAt || 0),
-    );
+    list = list.filter(matchQuery);
+    return [...list].sort((a, b) => {
+      if (listFilter === 'done') return (b.doneAt || 0) - (a.doneAt || 0);
+      const aDone = isTaskDone(a) ? 1 : 0;
+      const bDone = isTaskDone(b) ? 1 : 0;
+      if (aDone !== bDone) return aDone - bDone;
+      if (a.prio !== b.prio) return a.prio - b.prio;
+      const aDue = a.due || '9999-99-99';
+      const bDue = b.due || '9999-99-99';
+      return aDue.localeCompare(bDue);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tasks, projectFilter, listFilter, today, q]);
+  }, [tasks, projectFilter, listFilter, today, wEnd, mEnd, q]);
 
   const boardTasks = useMemo(
     () =>
@@ -148,6 +229,33 @@ export function TasksTab(props: {
         });
       }, 950);
     }
+  }
+
+  /** 行内快建条提交：与 PC 桌面 TaskQuickAddCard 同款单行起步、默认优先级 P2 */
+  function handleQuickAdd() {
+    const title = quickAddTitle.trim();
+    if (!title) return;
+    const created = createTask({
+      content: title,
+      prio: 2,
+      status: 'todo',
+      projectId: projectFilter || '',
+      due: defaultDueForFilter(listFilter),
+      startDate: '',
+      startTime: '',
+      endTime: '',
+    });
+    if (created) {
+      setQuickAddTitle('');
+      showToast('已新建待办并加入同步队列');
+    }
+  }
+
+  /** 顺延全部逾期任务（对齐 PC postponeAllOverdue） */
+  function handleRollAllOverdue() {
+    setConfirmRollOpen(false);
+    const n = postponeAllOverdue();
+    showToast(n > 0 ? `${n} 条逾期任务已顺延到明天` : '没有可顺延的逾期任务');
   }
 
   /** 渲染单条任务行（对齐原型 taskRow / PC renderTaskRow） */
@@ -183,6 +291,8 @@ export function TasksTab(props: {
           overflow: 'hidden',
           background: 'var(--surface)',
           border: '0.5px solid var(--line)',
+          transition: 'opacity 240ms var(--ease), transform 240ms var(--ease)',
+          opacity: done ? 0.72 : 1,
         }}
       >
         {/* 逾期左侧 2px 红条 */}
@@ -475,16 +585,17 @@ export function TasksTab(props: {
 
   const projOf = (id: string): Project | null => projects.find((p) => p.id === id) || null;
 
-  /* ---------- 项目视图：新建/编辑/删除 ---------- */
+  /* ---------- 项目视图：新建/编辑/删除（含颜色选择） ---------- */
   function submitProject() {
     const name = projectName.trim();
     if (!name) {
       showToast('请填写项目名称', 'err');
       return;
     }
-    const p = createProject(name);
+    const p = createProject(name, projectColor);
     if (p) {
       setProjectName('');
+      setProjectColor('blue');
       setProjectComposerOpen(false);
       showToast('项目已创建并加入同步队列');
     }
@@ -496,15 +607,15 @@ export function TasksTab(props: {
       showToast('请填写项目名称', 'err');
       return;
     }
-    updateProject(id, { name });
+    updateProject(id, { name, color: editingProjectColor });
     setEditingProjectId(null);
     setEditingProjectName('');
-    showToast('项目已重命名');
+    showToast('项目已更新');
   }
 
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column', position: 'relative' }}>
-      {/* 头部 */}
+      {/* 头部：PC 展开态今日锚点 + 计数 + 顺延逾期 */}
       <div
         style={{
           padding: '10px 16px',
@@ -514,60 +625,88 @@ export function TasksTab(props: {
           flexShrink: 0,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-          <div style={{ marginBottom: -12, marginTop: -4 }}>
-            <TodayGaugeCompact done={doneToday.length} total={todayTasks.length + doneToday.length} />
-          </div>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'baseline',
-              gap: 10,
-              fontSize: 'calc(12px * var(--fs))',
-              flexWrap: 'wrap',
-              minWidth: 0,
-            }}
-          >
-            <span style={{ color: 'var(--text-2)' }}>
-              <span
-                className="ap-din"
-                style={{
-                  fontSize: 'calc(15px * var(--fs))',
-                  fontWeight: 700,
-                  color: 'var(--text-1)',
-                  marginRight: 2,
-                }}
-              >
-                {todayTasks.length}
-              </span>
-              今日
-            </span>
-            {overdueCount > 0 && (
-              <span style={{ color: 'var(--status-red)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+            <TodayGaugeExpanded today={today} done={doneTodayCount} total={todayTotal} />
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'baseline',
+                gap: 8,
+                fontSize: 'calc(12px * var(--fs))',
+                flexWrap: 'wrap',
+                minWidth: 0,
+              }}
+            >
+              <span style={{ color: 'var(--text-2)' }}>
                 <span
                   className="ap-din"
-                  style={{ fontSize: 'calc(15px * var(--fs))', fontWeight: 700, marginRight: 2 }}
+                  style={{
+                    fontSize: 'calc(15px * var(--fs))',
+                    fontWeight: 700,
+                    color: 'var(--text-1)',
+                    marginRight: 2,
+                  }}
                 >
-                  {overdueCount}
+                  {counts.todayOpen}
                 </span>
-                逾期
+                今日
               </span>
-            )}
-            <span style={{ color: 'var(--text-3)' }}>
-              <span
-                className="ap-din"
-                style={{
-                  fontSize: 'calc(15px * var(--fs))',
-                  fontWeight: 700,
-                  color: 'var(--text-2)',
-                  marginRight: 2,
-                }}
-              >
-                {doneToday.length}
+              {counts.overdue > 0 && (
+                <span style={{ color: 'var(--status-red)' }}>
+                  <span
+                    className="ap-din"
+                    style={{ fontSize: 'calc(15px * var(--fs))', fontWeight: 700, marginRight: 2 }}
+                  >
+                    {counts.overdue}
+                  </span>
+                  逾期
+                </span>
+              )}
+              <span style={{ color: 'var(--text-3)' }}>
+                <span
+                  className="ap-din"
+                  style={{
+                    fontSize: 'calc(15px * var(--fs))',
+                    fontWeight: 700,
+                    color: 'var(--text-2)',
+                    marginRight: 2,
+                  }}
+                >
+                  {doneTodayCount}
+                </span>
+                完成
               </span>
-              完成
-            </span>
+            </div>
           </div>
+          {counts.overdue > 0 && (
+            <button
+              type="button"
+              onClick={() => setConfirmRollOpen(true)}
+              aria-label={`顺延逾期 ${counts.overdue} 条`}
+              className="ap-ease"
+              style={{
+                flexShrink: 0,
+                border: 0,
+                padding: '6px 10px',
+                borderRadius: 999,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                fontSize: 'calc(12px * var(--fs))',
+                fontWeight: 600,
+                background: 'var(--status-red-soft)',
+                color: 'var(--status-red)',
+                cursor: 'pointer',
+              }}
+            >
+              <FastForward size={13} strokeWidth={2} />
+              顺延逾期
+              <span className="ap-din" style={{ fontWeight: 700 }}>
+                {counts.overdue}
+              </span>
+            </button>
+          )}
         </div>
 
         {/* 三段分段控件：ap-lg-field 轨道 + ap-lg-lens 滑块 */}
@@ -651,7 +790,68 @@ export function TasksTab(props: {
           </div>
         )}
 
-        {/* 列表筛选药丸 + 项目药丸 */}
+        {/* 列表视图：行内新建待办快建条（对齐 PC 桌面 TaskQuickAddCard） */}
+        {subView === 'list' && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
+              <span
+                style={{
+                  position: 'absolute',
+                  left: 12,
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  color: 'var(--accent)',
+                  display: 'flex',
+                }}
+              >
+                <Plus size={16} strokeWidth={2.2} />
+              </span>
+              <input
+                className="ap-input"
+                style={{
+                  paddingLeft: 34,
+                  paddingRight: 64,
+                  paddingTop: 8,
+                  paddingBottom: 8,
+                  width: '100%',
+                  fontSize: 'calc(13px * var(--fs))',
+                }}
+                placeholder="新建待办…"
+                value={quickAddTitle}
+                onChange={(e) => setQuickAddTitle(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleQuickAdd();
+                }}
+                aria-label="新建待办标题"
+              />
+              {quickAddTitle.trim() && (
+                <button
+                  type="button"
+                  onClick={handleQuickAdd}
+                  className="ap-ease"
+                  style={{
+                    position: 'absolute',
+                    right: 6,
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    border: 0,
+                    padding: '4px 10px',
+                    borderRadius: 8,
+                    fontSize: 'calc(12px * var(--fs))',
+                    fontWeight: 600,
+                    background: 'var(--accent)',
+                    color: 'var(--accent-ink)',
+                    cursor: 'pointer',
+                  }}
+                >
+                  添加
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* 列表视图：6 分段筛选（带计数）+ 项目药丸 */}
         {subView === 'list' && (
           <div
             className="m-scroll"
@@ -665,12 +865,23 @@ export function TasksTab(props: {
           >
             {TASK_LIST_FILTERS.map((f) => {
               const active = listFilter === f.key;
-              const badge = f.key === 'overdue' ? overdueCount : 0;
+              const badge =
+                f.key === 'today'
+                  ? counts.todayOpen
+                  : f.key === 'overdue'
+                    ? counts.overdue
+                    : f.key === 'week'
+                      ? counts.week
+                      : f.key === 'month'
+                        ? counts.month
+                        : f.key === 'done'
+                          ? counts.done
+                          : counts.allOpen;
               let bg = 'var(--bg-subtle)';
               let fg = 'var(--text-2)';
               if (active) {
                 bg = f.key === 'overdue' ? 'var(--status-red)' : 'var(--accent)';
-                fg = '#fff';
+                fg = f.key === 'overdue' ? '#fff' : 'var(--accent-ink)';
               } else if (f.key === 'overdue' && badge > 0) {
                 bg = 'var(--status-red-soft)';
                 fg = 'var(--status-red)';
@@ -682,7 +893,7 @@ export function TasksTab(props: {
                   onClick={() => onListFilterChange(f.key)}
                   style={{
                     border: 0,
-                    padding: '5px 12px',
+                    padding: '5px 11px',
                     borderRadius: 999,
                     fontSize: 'calc(12.5px * var(--fs))',
                     fontWeight: 500,
@@ -697,11 +908,16 @@ export function TasksTab(props: {
                   }}
                 >
                   <span>{f.label}</span>
-                  {badge > 0 && (
-                    <span className="ap-din" style={{ fontSize: 'calc(11px * var(--fs))', fontWeight: 600, opacity: 0.9 }}>
-                      {badge}
-                    </span>
-                  )}
+                  <span
+                    className="ap-din"
+                    style={{
+                      fontSize: 'calc(11px * var(--fs))',
+                      fontWeight: 600,
+                      opacity: badge > 0 ? 0.9 : 0.55,
+                    }}
+                  >
+                    {badge}
+                  </span>
                 </button>
               );
             })}
@@ -840,7 +1056,7 @@ export function TasksTab(props: {
           {subView === 'projects' && (
             <div style={{ paddingTop: 4, display: 'flex', flexDirection: 'column', gap: 12 }}>
               {projectComposerOpen ? (
-                <div className="ap-card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div className="ap-card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
                   <input
                     className="ap-input"
                     placeholder="项目名称"
@@ -851,6 +1067,35 @@ export function TasksTab(props: {
                     }}
                     autoFocus
                   />
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                    {PROJECT_COLOR_PALETTE.map((c) => {
+                      const active = projectColor === c.key;
+                      return (
+                        <button
+                          key={c.key}
+                          type="button"
+                          title={c.labelZh}
+                          aria-label={c.labelZh}
+                          aria-pressed={active}
+                          onClick={() => setProjectColor(c.key)}
+                          style={{
+                            width: 28,
+                            height: 28,
+                            borderRadius: '50%',
+                            border: 0,
+                            background: c.dot,
+                            display: 'grid',
+                            placeItems: 'center',
+                            outline: active ? '2px solid var(--text-1)' : 'none',
+                            outlineOffset: 2,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {active && <Check size={14} strokeWidth={3} color="#fff" />}
+                        </button>
+                      );
+                    })}
+                  </div>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                     <button
                       type="button"
@@ -921,51 +1166,17 @@ export function TasksTab(props: {
                         }}
                       />
                       {editing ? (
-                        <>
-                          <input
-                            className="ap-input"
-                            style={{ flex: 1, padding: '4px 8px', fontSize: 'calc(13.5px * var(--fs))'}}
-                            value={editingProjectName}
-                            onChange={(e) => setEditingProjectName(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') submitRenameProject(p.id);
-                              if (e.key === 'Escape') setEditingProjectId(null);
-                            }}
-                            autoFocus
-                          />
-                          <button
-                            type="button"
-                            className="ap-tap"
-                            onClick={() => submitRenameProject(p.id)}
-                            aria-label="保存项目名称"
-                            style={{
-                              padding: 6,
-                              borderRadius: 8,
-                              background: 'var(--accent-soft)',
-                              color: 'var(--accent)',
-                              display: 'grid',
-                              placeItems: 'center',
-                            }}
-                          >
-                            <Check size={14} strokeWidth={2.2} />
-                          </button>
-                          <button
-                            type="button"
-                            className="ap-tap"
-                            onClick={() => setEditingProjectId(null)}
-                            aria-label="取消重命名"
-                            style={{
-                              padding: 6,
-                              borderRadius: 8,
-                              background: 'var(--bg-subtle)',
-                              color: 'var(--text-2)',
-                              display: 'grid',
-                              placeItems: 'center',
-                            }}
-                          >
-                            <X size={14} strokeWidth={2} />
-                          </button>
-                        </>
+                        <input
+                          className="ap-input"
+                          style={{ flex: 1, padding: '4px 8px', fontSize: 'calc(13.5px * var(--fs))' }}
+                          value={editingProjectName}
+                          onChange={(e) => setEditingProjectName(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') submitRenameProject(p.id);
+                            if (e.key === 'Escape') setEditingProjectId(null);
+                          }}
+                          autoFocus
+                        />
                       ) : (
                         <>
                           <span
@@ -1006,6 +1217,7 @@ export function TasksTab(props: {
                             onClick={() => {
                               setEditingProjectId(p.id);
                               setEditingProjectName(p.name);
+                              setEditingProjectColor(getProjectColorMeta(p).key);
                             }}
                             aria-label={`编辑项目 ${p.name}`}
                             style={{
@@ -1041,6 +1253,56 @@ export function TasksTab(props: {
                         </>
                       )}
                     </div>
+
+                    {editing && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                          {PROJECT_COLOR_PALETTE.map((c) => {
+                            const active = editingProjectColor === c.key;
+                            return (
+                              <button
+                                key={c.key}
+                                type="button"
+                                title={c.labelZh}
+                                aria-label={c.labelZh}
+                                aria-pressed={active}
+                                onClick={() => setEditingProjectColor(c.key)}
+                                style={{
+                                  width: 26,
+                                  height: 26,
+                                  borderRadius: '50%',
+                                  border: 0,
+                                  background: c.dot,
+                                  display: 'grid',
+                                  placeItems: 'center',
+                                  outline: active ? '2px solid var(--text-1)' : 'none',
+                                  outlineOffset: 2,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                {active && <Check size={13} strokeWidth={3} color="#fff" />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                          <button
+                            type="button"
+                            className="ap-btn"
+                            onClick={() => setEditingProjectId(null)}
+                          >
+                            取消
+                          </button>
+                          <button
+                            type="button"
+                            className="ap-btn ap-btn-primary"
+                            onClick={() => submitRenameProject(p.id)}
+                          >
+                            保存
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
                     {pt.length > 0 && (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 4 }}>
@@ -1132,7 +1394,7 @@ export function TasksTab(props: {
           type="button"
           onClick={() =>
             onNewTask({
-              due: subView === 'list' && listFilter === 'today' ? today : '',
+              due: subView === 'list' ? defaultDueForFilter(listFilter) : today,
               projectId: projectFilter,
               status: subView === 'board' ? boardStatus : 'todo',
             })
@@ -1158,6 +1420,16 @@ export function TasksTab(props: {
           <Plus size={24} strokeWidth={2.2} />
         </button>
       )}
+
+      {/* 顺延逾期二次确认（对齐 PC ConfirmDialog） */}
+      <ConfirmDialog
+        open={confirmRollOpen}
+        title="顺延全部逾期"
+        message={`将 ${counts.overdue} 条逾期任务统一顺延到明天？顺延次数会 +1。`}
+        confirmText="顺延到明天"
+        onConfirm={handleRollAllOverdue}
+        onCancel={() => setConfirmRollOpen(false)}
+      />
     </div>
   );
 }

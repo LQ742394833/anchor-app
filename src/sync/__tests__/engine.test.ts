@@ -117,6 +117,21 @@ class FakeGitee implements HttpTransport {
       return this.ok({ content: { sha } }, 201);
     }
 
+    // 删除文件（Gitee DELETE contents，sha 通过查询串传入）
+    if (contentsMatch && req.method === 'DELETE') {
+      const filePath = contentsMatch[1]
+        .split('/')
+        .map((seg) => decodeURIComponent(seg))
+        .join('/');
+      this.writes.push({ method: 'DELETE', path: filePath, body: req.query });
+      const sha = req.query?.sha;
+      const existing = this.files.get(filePath);
+      if (!existing) return { status: 404, ok: false, data: { message: 'not found' } };
+      if (existing.sha !== sha) return { status: 422, ok: false, data: { message: 'sha mismatch' } };
+      this.files.delete(filePath);
+      return this.ok({ content: null }, 200);
+    }
+
     return { status: 404, ok: false, data: { message: `unhandled ${req.method} ${path}` } };
   }
 }
@@ -612,6 +627,55 @@ describe('sync/engine 双向同步', () => {
     expect(result.syncState.docsBaseShas['guide.md']).toBe(tocSha);
     expect(result.syncState.docsBaseShas['meta.json']).toBeUndefined();
     expect(metaSha).toBeTruthy();
+  });
+
+  it('docUpdatedAt：首次同步不计，内容变化时记录本次同步时间，未变则沿用', async () => {
+    const transport = new FakeGitee();
+    transport.putRemote('docs/a.md', '# A\n');
+    transport.putRemote('docs/b.md', '# B\n');
+    const storage = new MemoryStorage();
+    storage.workspace = makeWorkspace();
+
+    const first = await runSync(CONFIG, storage, transport);
+    // 首次同步（无历史基线）不把全库文档都算作「更新」
+    expect(first.syncState.docUpdatedAt).toEqual({});
+
+    // 第二次同步：b.md 内容变化 → 记录变化时间；a.md 未变 → 沿用旧值
+    transport.putRemote('docs/b.md', '# B v2\n');
+    const beforeSecond = Date.now();
+    const second = await runSync(CONFIG, storage, transport);
+    expect(second.syncState.docUpdatedAt['a.md']).toBeUndefined();
+    expect(second.syncState.docUpdatedAt['b.md']).toBeGreaterThanOrEqual(beforeSecond);
+
+    // 第三次同步：无变化 → b.md 沿用第二次记录的时间
+    const kept = second.syncState.docUpdatedAt['b.md'];
+    const third = await runSync(CONFIG, storage, transport);
+    expect(third.syncState.docUpdatedAt['b.md']).toBe(kept);
+
+    // 已同步过基线后新增文档 → 记为本次发现时间
+    transport.putRemote('docs/c.md', '# C\n');
+    const beforeFourth = Date.now();
+    const fourth = await runSync(CONFIG, storage, transport);
+    expect(fourth.syncState.docUpdatedAt['c.md']).toBeGreaterThanOrEqual(beforeFourth);
+    expect(fourth.syncState.docUpdatedAt['b.md']).toBe(kept);
+  });
+
+  it('pendingDeletes：同步末尾自动删除远端遗留的旧路径', async () => {
+    const transport = new FakeGitee();
+    const oldSha = transport.putRemote('docs/old.md', '# old\n');
+    transport.putRemote('docs/new.md', '# new\n');
+    const storage = new MemoryStorage();
+    storage.workspace = makeWorkspace();
+    storage.syncState = { ...EMPTY_SYNC_STATE, pendingDeletes: ['docs/old.md', 'docs/missing.md'] };
+
+    const result = await runSync(CONFIG, storage, transport);
+
+    expect(transport.files.has('docs/old.md')).toBe(false);
+    expect(transport.files.has('docs/new.md')).toBe(true);
+    // 仍在的旧路径已删除，不存在的直接略过，二者都不再留在待删除队列
+    expect(result.syncState.pendingDeletes).toEqual([]);
+    expect(result.pushed).toContain('docs/old.md');
+    expect(oldSha).toBeTruthy();
   });
 
   it('testConnection 在分支不存在时返回 not_found 错误', async () => {

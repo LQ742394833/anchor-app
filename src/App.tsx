@@ -118,7 +118,7 @@ export function App() {
   const notes = useWorkbench((s) => s.workspace.notes);
   const indicator = useSyncIndicator();
 
-  const [tab, setTab] = useState<MobileTab>('tasks');
+  const [tab, setTab] = useState<MobileTab>('knowledge');
   const [today, setToday] = useState(() => currentToday());
   /** 当前生效的明暗极性（用于顶栏太阳/月亮图标） */
   const [polarity, setPolarity] = useState<'light' | 'dark'>('light');
@@ -536,7 +536,7 @@ export function App() {
         open={syncOpen}
         onClose={() => setSyncOpen(false)}
         onWiped={() => {
-          setTab('tasks');
+          setTab('knowledge');
           setTaskSubView('list');
           setListFilter('today');
           setProjectFilter('');

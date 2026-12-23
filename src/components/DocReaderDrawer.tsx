@@ -11,6 +11,10 @@ import {
   type DocTocItem,
 } from '@/domain/docs';
 import { resolveDocAssetRelPath } from '@/domain/docSync';
+import {
+  ensureDocumentCodeLanguages,
+  highlightCodeToHtml,
+} from '@/services/codeHighlight';
 
 /**
  * 知识库 Markdown 文档阅读 / 编辑抽屉（Phase 2）：
@@ -35,6 +39,20 @@ export function DocReaderDrawer(props: { relPath: string | null; onClose: () => 
   const [assetUrls, setAssetUrls] = useState<Record<string, string>>({});
   const [showToc, setShowToc] = useState(false);
   const createdUrlsRef = useRef<string[]>([]);
+  /** 冷门代码语种按需加载完成后触发一次重渲染 */
+  const [codeLangTick, setCodeLangTick] = useState(0);
+
+  // 扫描文档内代码围栏语言，按需加载冷门语法定义
+  useEffect(() => {
+    if (!relPath || !content) return;
+    let cancelled = false;
+    void ensureDocumentCodeLanguages(content).then((changed) => {
+      if (changed && !cancelled) setCodeLangTick((v) => v + 1);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [relPath, content]);
 
   /** 文档里的图片引用 → 仓库相对路径后批量按需加载为 blob URL */
   useEffect(() => {
@@ -109,6 +127,7 @@ export function DocReaderDrawer(props: { relPath: string | null; onClose: () => 
     return markdownToHtml(content, {
       lang: 'zh',
       addHeadingIds: true,
+      highlightCode: highlightCodeToHtml,
       resolveImageSrc: (src) => {
         const asset = resolveDocAssetRelPath(relPath, src);
         if (asset && assetUrls[asset]) return assetUrls[asset];
@@ -117,7 +136,7 @@ export function DocReaderDrawer(props: { relPath: string | null; onClose: () => 
         return src;
       },
     });
-  }, [relPath, content, assetUrls]);
+  }, [relPath, content, assetUrls, codeLangTick]);
 
   const dirty = content !== original;
   const isDirtyOnSync = relPath ? syncState.dirtyDocs?.includes(relPath) : false;

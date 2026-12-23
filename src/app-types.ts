@@ -81,6 +81,8 @@ export interface UiPrefs {
   lang: Lang;
   /** 字号档位，默认正常 */
   fontScale: FontScale;
+  /** 偏好结构版本（用于把旧默认皮肤迁移到与 PC 对齐的新默认值） */
+  prefsVersion?: number;
 }
 
 /** 底部导航页签键（Phase 1 先实现其中 3 个 + 2 个占位） */
@@ -89,8 +91,8 @@ export type MobileTab = 'tasks' | 'schedule' | 'knowledge' | 'notes' | 'review';
 /** 待办页子视图 */
 export type TaskSubView = 'list' | 'board' | 'projects';
 
-/** 待办列表筛选项 */
-export type TaskListFilter = 'today' | 'overdue' | 'open' | 'all';
+/** 待办列表筛选项（与 PC 桌面 6 分段口径一致） */
+export type TaskListFilter = 'today' | 'overdue' | 'week' | 'month' | 'all' | 'done';
 
 /** 任务编辑器草稿（单框 Markdown 正文，保存时按 PC 同款规则拆为 title / note） */
 export interface TaskDraft {
