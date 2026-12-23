@@ -1,0 +1,142 @@
+name: Android Release
+
+# Android 安装包构建与分发：
+# - 推送 v* 标签：构建签名 Release APK 并自动创建 GitHub Release
+# - 手动触发（workflow_dispatch）：只构建并上传产物（Actions artifacts），不创建 Release
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      versionCode:
+        description: 'versionCode（留空按 1000 + run_number 生成）'
+        required: false
+        default: ''
+      versionName:
+        description: 'versionName（留空用 1.0.<run_number>）'
+        required: false
+        default: ''
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web assets
+        run: npm run build
+
+      - name: Sync Capacitor Android
+        run: npx cap sync android
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      # 从 Secrets 还原发布签名密钥（base64 编码后存 ANDROID_KEYSTORE_BASE64）
+      - name: Restore keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_BASE64}" ]; then
+            echo "::error::缺少 Secrets.ANDROID_KEYSTORE_BASE64，无法生成已签名的 Release APK"
+            exit 1
+          fi
+          printf '%s' "${KEYSTORE_BASE64}" | base64 -d > android/anchor-release.jks
+          # 用 printf 逐行写属性文件，避免密码中的特殊字符被 shell 二次解析
+          {
+            printf 'storeFile=anchor-release.jks\n'
+            printf 'storePassword=%s\n' "${KEYSTORE_PASSWORD}"
+            printf 'keyAlias=%s\n' "${KEY_ALIAS}"
+            printf 'keyPassword=%s\n' "${KEY_PASSWORD}"
+          } > android/keystore.properties
+
+      # 版本号：tag 形如 v1.2.3；手动触发时按 run_number 递增
+      - name: Compute version
+        id: ver
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VERSION_NAME="${GITHUB_REF#refs/tags/v}"
+          else
+            VERSION_NAME="${{ github.event.inputs.versionName }}"
+            [ -z "$VERSION_NAME" ] && VERSION_NAME="1.0.${GITHUB_RUN_NUMBER}"
+          fi
+          VERSION_CODE="${{ github.event.inputs.versionCode }}"
+          if [ -z "$VERSION_CODE" ]; then
+            # 若 tag 形如 vX.Y.Z 则用 X*10000 + Y*100 + Z，否则用 1000 + run_number
+            if [[ "${VERSION_NAME}" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+              VERSION_CODE=$(( ${BASH_REMATCH[1]} * 10000 + ${BASH_REMATCH[2]} * 100 + ${BASH_REMATCH[3]} ))
+            else
+              VERSION_CODE=$(( 1000 + ${GITHUB_RUN_NUMBER} ))
+            fi
+          fi
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "versionName=${VERSION_NAME} versionCode=${VERSION_CODE}"
+
+      - name: Grant gradlew execute permission
+        run: chmod +x android/gradlew
+
+      - name: Build release APK
+        env:
+          ANDROID_VERSION_CODE: ${{ steps.ver.outputs.version_code }}
+          ANDROID_VERSION_NAME: ${{ steps.ver.outputs.version_name }}
+        run: |
+          set -euo pipefail
+          cd android
+          ./gradlew assembleRelease --no-daemon
+          APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          test -f "$APK_PATH"
+          cp "$APK_PATH" "../anchor-mobile-v${{ steps.ver.outputs.version_name }}.apk"
+          sha256sum "../anchor-mobile-v${{ steps.ver.outputs.version_name }}.apk" | tee ../apk.sha256
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: anchor-mobile-v${{ steps.ver.outputs.version_name }}
+          path: |
+            anchor-mobile-v${{ steps.ver.outputs.version_name }}.apk
+            apk.sha256
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            anchor-mobile-v${{ steps.ver.outputs.version_name }}.apk
+            apk.sha256
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Clean up local keystore
+        if: always()
+        run: rm -f android/anchor-release.jks android/keystore.properties

@@ -1,5 +1,18 @@
 apply plugin: 'com.android.application'
 
+// 发布签名与版本号读取：
+// - 本地构建：读取 android/keystore.properties（不入库，见 .gitignore）
+// - CI 构建：由 GitHub Actions 写入同名属性文件并通过环境变量注入版本号
+def keystorePropsFile = rootProject.file('keystore.properties')
+def keystoreProps = new Properties()
+if (keystorePropsFile.exists()) {
+    keystorePropsFile.withInputStream { keystoreProps.load(it) }
+}
+
+// 版本号：CI 通过 ANDROID_VERSION_CODE / ANDROID_VERSION_NAME 注入；本地缺省回退 1 / "1.0"
+def buildVersionCode = (System.getenv('ANDROID_VERSION_CODE') ?: '1').toInteger()
+def buildVersionName = System.getenv('ANDROID_VERSION_NAME') ?: '1.0'
+
 android {
     namespace "cn.anchor.mobile"
     compileSdk rootProject.ext.compileSdkVersion
@@ -7,8 +20,8 @@ android {
         applicationId "cn.anchor.mobile"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode buildVersionCode
+        versionName buildVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,10 +29,24 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        release {
+            if (keystorePropsFile.exists()) {
+                storeFile rootProject.file(keystoreProps['storeFile'] ?: 'anchor-release.jks')
+                storePassword keystoreProps['storePassword']
+                keyAlias keystoreProps['keyAlias'] ?: 'anchor'
+                keyPassword keystoreProps['keyPassword']
+            }
+        }
+    }
     buildTypes {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            // 有签名配置时用发布签名，否则本地仅能产出未签名包（不可用于分发）
+            if (keystorePropsFile.exists()) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 }
