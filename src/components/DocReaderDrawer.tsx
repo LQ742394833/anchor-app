@@ -452,43 +452,83 @@ export function DocReaderDrawer(props: { relPath: string | null; onClose: () => 
           </>
         ) : (
           <>
+            {/* 悬浮目录：sticky 高度 0 的包裹层不占布局，面板向右下浮在正文之上（滚动时保持吸顶） */}
             {showToc && toc.length > 0 && (
               <div
-                className="ap-card"
                 style={{
-                  padding: '10px 12px',
+                  position: 'sticky',
+                  top: 4,
+                  height: 0,
                   display: 'flex',
-                  flexDirection: 'column',
-                  gap: 4,
-                  background: 'var(--bg-subtle)',
-                  boxShadow: 'none',
+                  justifyContent: 'flex-end',
+                  zIndex: 5,
+                  pointerEvents: 'none',
                 }}
               >
-                <div style={{ fontSize: 'calc(11.5px * var(--fs))', fontWeight: 600, color: 'var(--text-3)', marginBottom: 2 }}>
-                  目录
-                </div>
-                {toc.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => jumpToHeading(item)}
+                <div
+                  aria-label="文内目录"
+                  style={{
+                    pointerEvents: 'auto',
+                    width: 'min(210px, 60vw)',
+                    maxHeight: '46vh',
+                    overflowY: 'auto',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 2,
+                    padding: '8px 10px',
+                    borderRadius: 12,
+                    background: 'var(--surface)',
+                    border: '0.5px solid var(--line)',
+                    boxShadow: '0 8px 24px rgba(0,0,0,0.28)',
+                  }}
+                >
+                  <div
                     style={{
-                      border: 0,
-                      background: 'transparent',
-                      textAlign: 'left',
-                      padding: '3px 0',
-                      paddingLeft: (item.level - 1) * 12,
-                      fontSize: 'calc(12.5px * var(--fs))',
-                      color: 'var(--text-2)',
-                      cursor: 'pointer',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 6,
+                      marginBottom: 2,
+                      fontSize: 'calc(11px * var(--fs))',
+                      fontWeight: 600,
+                      color: 'var(--text-3)',
                     }}
                   >
-                    {item.text}
-                  </button>
-                ))}
+                    <span>目录 · {toc.length}</span>
+                    <button
+                      type="button"
+                      aria-label="关闭目录"
+                      onClick={() => setShowToc(false)}
+                      className="ap-tap"
+                      style={{ display: 'inline-flex', color: 'var(--text-3)', padding: 2 }}
+                    >
+                      <X size={13} strokeWidth={2} />
+                    </button>
+                  </div>
+                  {toc.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => jumpToHeading(item)}
+                      style={{
+                        border: 0,
+                        background: 'transparent',
+                        textAlign: 'left',
+                        padding: '5px 4px',
+                        paddingLeft: (item.level - 1) * 10 + 4,
+                        borderRadius: 6,
+                        fontSize: 'calc(12px * var(--fs))',
+                        color: 'var(--text-2)',
+                        cursor: 'pointer',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {item.text}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
 

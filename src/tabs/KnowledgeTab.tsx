@@ -14,6 +14,7 @@ import {
   FolderPlus,
   GripVertical,
   Link2,
+  Loader2,
   MoreVertical,
   Pencil,
   Plus,
@@ -1706,33 +1707,41 @@ export function KnowledgeTab(props: {
         </div>
       )}
 
-      {/* 移动进行中的轻提示 */}
+      {/* 移动中的全屏遮罩：移动快时只闪一下，慢时也明确告知「正在处理」并拦截误触，避免卡死般的无反馈 */}
       {moving && (
         <div
+          role="status"
+          aria-live="polite"
+          aria-label="正在移动，请稍候"
+          className="ap-fade-in"
           style={{
             position: 'fixed',
-            left: 0,
-            right: 0,
-            bottom: 'calc(96px + env(safe-area-inset-bottom, 0px))',
-            display: 'flex',
-            justifyContent: 'center',
-            pointerEvents: 'none',
-            zIndex: 80,
+            inset: 0,
+            zIndex: 88,
+            display: 'grid',
+            placeItems: 'center',
+            background: 'var(--backdrop-mask)',
+            pointerEvents: 'auto',
           }}
         >
-          <span
+          <div
             style={{
-              padding: '6px 14px',
-              borderRadius: 999,
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 10,
+              padding: '18px 26px',
+              borderRadius: 14,
               background: 'var(--surface)',
               border: '0.5px solid var(--line)',
-              color: 'var(--text-2)',
-              fontSize: 'calc(12px * var(--fs))',
-              boxShadow: '0 4px 12px rgba(0,0,0,0.16)',
+              boxShadow: '0 10px 30px rgba(0,0,0,0.28)',
             }}
           >
-            正在移动…
-          </span>
+            <Loader2 size={22} strokeWidth={2} className="ap-spin" style={{ color: 'var(--accent)' }} />
+            <span style={{ fontSize: 'calc(13px * var(--fs))', color: 'var(--text-2)' }}>
+              正在移动…
+            </span>
+          </div>
         </div>
       )}
 
