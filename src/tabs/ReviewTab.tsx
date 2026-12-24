@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   BookOpen,
@@ -9,7 +9,6 @@ import {
   FileText,
   Lightbulb,
   ListPlus,
-  Share2,
 } from 'lucide-react';
 import type { TaskStatus } from '@/domain/types';
 import {
@@ -26,7 +25,6 @@ import { getTaskDisplayTitle, getTaskSecondaryPreview } from '@/domain/taskConte
 import { getBaseName, getParentRelPath, stripMdExtension } from '@/domain/docs';
 import { useActiveProjects, useActiveTasks, useWorkbench } from '@/store/workbench';
 import { STATUS_LABEL } from '@/components/StatusRoute';
-import { isIOSDevice, shareText } from '@/lib/share';
 
 /** 颗粒度分段：日 / 周 / 月 / 年 / 自定义 */
 const GRANULARITIES: ReadonlyArray<{ key: ReviewGranularity; label: string }> = [
@@ -177,6 +175,8 @@ export function ReviewTab() {
   const [showAllDone, setShowAllDone] = useState(false);
   const [showAllCreated, setShowAllCreated] = useState(false);
   const [showAllDocs, setShowAllDocs] = useState(false);
+  /** 热力日历是否展开全部日期：默认只显示当前日所在的一周（7 天），展开后才显示完整周期 */
+  const [heatExpanded, setHeatExpanded] = useState(false);
 
   const period = useMemo(
     () =>
@@ -251,25 +251,6 @@ export function ReviewTab() {
     showToast(ok ? '已复制复盘 Markdown 报告' : '复制失败，请检查浏览器剪贴板权限', ok ? 'ok' : 'err');
   }
 
-  /** 仅 iOS 显示系统分享入口：直接调起分享面板把复盘报告发给微信好友 */
-  const showShare = isIOSDevice();
-
-  /** 通过系统分享面板分享当前周期的复盘报告（不支持时回退复制） */
-  async function handleShareMarkdown() {
-    const md = generateReviewMarkdown(review, workspace, today, prefs.lang);
-    const res = await shareText(md, `锚点复盘 · ${review.period.label}`);
-    if (res.canceled) return; // 用户主动取消分享面板，不提示失败
-    if (res.mode === 'share' && res.ok) {
-      showToast('已调起系统分享');
-      return;
-    }
-    if (res.mode === 'copy' && res.ok) {
-      showToast('当前环境不支持系统分享，已复制报告文本');
-      return;
-    }
-    showToast('分享失败，请稍后重试', 'err');
-  }
-
   /** 切换到上一 / 下一周期；自定义模式下不提供翻页 */
   function shiftPeriod(delta: number) {
     setOffset((v) => v + delta);
@@ -284,13 +265,32 @@ export function ReviewTab() {
   ];
   const maxGaugeMetric = Math.max(1, ...gauges.map((g) => g.value));
 
+  // 切换周期 / 颗粒度时收起热力日历，保持默认的紧凑单行视图
+  useEffect(() => {
+    setHeatExpanded(false);
+  }, [granularity, offset, customStart, customEnd]);
+
   // 热力日历 SVG 布局：固定 7 列设计尺寸，渲染时按容器宽度 100% 横向撑满
   const COLS = 7;
   const SIZE = 26;
   const GAP = 4;
-  const rowCount = Math.max(1, Math.ceil(heatCells.length / COLS));
+  /**
+   * 默认只显示「包含今天的那一行（7 天）」：
+   * - 今天在热力区间内 → 取 today 所在的整行（行号 = floor(index / 7)）；
+   * - 今天不在区间内（回看历史周期）→ 取最后一行（含周期截止日）。
+   * 这样无论周/月/年都能一眼看到最近一周的完成情况，卡片高度恒定，不被多行热力格占满一屏。
+   */
+  const todayRowStart = useMemo(() => {
+    const idx = heatCells.findIndex((c) => c.ymd === today);
+    if (idx >= 0) return Math.floor(idx / COLS) * COLS;
+    return Math.max(0, heatCells.length - COLS);
+  }, [heatCells, today]);
+  const visibleHeatCells = heatExpanded ? heatCells : heatCells.slice(todayRowStart, todayRowStart + COLS);
+  const rowCount = Math.max(1, Math.ceil(visibleHeatCells.length / COLS));
   const svgW = COLS * SIZE + (COLS - 1) * GAP;
   const svgH = rowCount * SIZE + (rowCount - 1) * GAP;
+  /** 折叠态还有更多日期未展示时才显示「展开」按钮 */
+  const heatCanExpand = heatCells.length > COLS;
 
   const visibleDoneTasks = showAllDone
     ? review.personal.doneTasks
@@ -614,7 +614,7 @@ export function ReviewTab() {
             role="img"
             aria-label="周期完成热力日历"
           >
-            {heatCells.map((c, idx) => {
+            {visibleHeatCells.map((c, idx) => {
               const x = (idx % COLS) * (SIZE + GAP);
               const y = Math.floor(idx / COLS) * (SIZE + GAP);
               const isToday = c.ymd === today;
@@ -646,6 +646,27 @@ export function ReviewTab() {
               );
             })}
           </svg>
+          {/* 默认只显示包含今天的一行（7 天），可展开查看完整周期；无更多日期时不显示 */}
+          {heatCanExpand && (
+            <button
+              type="button"
+              onClick={() => setHeatExpanded((v) => !v)}
+              className="ap-ease"
+              style={{
+                width: '100%',
+                padding: '6px 0',
+                borderRadius: 8,
+                border: 0,
+                background: 'transparent',
+                fontSize: 'calc(12px * var(--fs))',
+                fontWeight: 600,
+                color: 'var(--accent)',
+                cursor: 'pointer',
+              }}
+            >
+              {heatExpanded ? '收起' : `展开全部 ${heatCells.length} 天`}
+            </button>
+          )}
         </div>
 
         {/* 项目精力分布 */}
@@ -1145,34 +1166,6 @@ export function ReviewTab() {
           </div>
         )}
       </div>
-
-      {/* iOS 系统分享：直接调起分享面板把复盘报告发给微信好友；主按钮在左、分享按钮在右 */}
-      {showShare && (
-        <button
-          type="button"
-          onClick={() => void handleShareMarkdown()}
-          aria-label="系统分享复盘报告"
-          title="系统分享复盘报告"
-          className="m-fab-bottom ap-ease"
-          style={{
-            position: 'absolute',
-            right: 80,
-            width: 44,
-            height: 44,
-            borderRadius: '50%',
-            border: '0.5px solid var(--line)',
-            background: 'var(--surface)',
-            color: 'var(--text-1)',
-            display: 'grid',
-            placeItems: 'center',
-            boxShadow: 'var(--shadow-md)',
-            zIndex: 30,
-            cursor: 'pointer',
-          }}
-        >
-          <Share2 size={19} strokeWidth={2} />
-        </button>
-      )}
 
       {/* 复制 Markdown 汇报：右下角悬浮按钮（与待办页 FAB 同规格），避免占用头部宝贵高度 */}
       <button
