@@ -846,23 +846,23 @@ describe('store/workbench 知识库新建 / 重命名 / 副本 / 收藏 / 引用
     expect(await getCachedDoc('方案 副本.md')).toMatchObject({ content: '# 方案\n\n正文' });
   });
 
-  it('togglePinDoc 对非目录文档切换收藏并落盘，目录与不存在项被忽略', async () => {
+  it('togglePinDoc 对文件与目录均可切换收藏并落盘，不存在项被忽略', async () => {
     useWorkbench.setState({
       docsTree: [makeDocEntry('dir', true), makeDocEntry('a.md'), makeDocEntry('手册.pdf')],
       pinnedDocs: [],
     });
 
-    await useWorkbench.getState().togglePinDoc('dir');
     await useWorkbench.getState().togglePinDoc('ghost.md');
     expect(useWorkbench.getState().pinnedDocs).toEqual([]);
 
     await useWorkbench.getState().togglePinDoc('a.md');
     await useWorkbench.getState().togglePinDoc('手册.pdf');
-    expect(useWorkbench.getState().pinnedDocs).toEqual(['a.md', '手册.pdf']);
-    expect(await getPinnedDocs()).toEqual(['a.md', '手册.pdf']);
+    await useWorkbench.getState().togglePinDoc('dir');
+    expect(useWorkbench.getState().pinnedDocs).toEqual(['a.md', '手册.pdf', 'dir']);
+    expect(await getPinnedDocs()).toEqual(['a.md', '手册.pdf', 'dir']);
 
     await useWorkbench.getState().togglePinDoc('a.md');
-    expect(useWorkbench.getState().pinnedDocs).toEqual(['手册.pdf']);
+    expect(useWorkbench.getState().pinnedDocs).toEqual(['手册.pdf', 'dir']);
   });
 
   it('copyDocRefLink 生成相对引用链接并写入剪贴板；跨根场景返回失败', async () => {

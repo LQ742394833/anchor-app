@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Eye, EyeOff, Loader2, RefreshCw, XCircle } from 'lucide-react';
 import { BottomSheet, SheetHeader } from '@/components/sheet';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -37,36 +37,58 @@ export function SyncSheet(props: { open: boolean; onClose: () => void; onWiped: 
   const [form, setForm] = useState<SyncConfig>(syncConfig);
   const [testState, setTestState] = useState<TestState>({ kind: 'idle' });
   const [confirmWipe, setConfirmWipe] = useState(false);
-  const [saving, setSaving] = useState(false);
   // 令牌明文显示开关：对齐 PC 端「眼睛图标」，移动端复制粘贴令牌更友好；每次打开抽屉默认掩码
   const [showToken, setShowToken] = useState(false);
+  /**
+   * 是否正在由表单自身写回配置：自动保存会经 store 回写 `syncConfig`，
+   * 若不区分来源，外部 effect 会用「已落盘值」覆盖正在输入的表单（如仓库路径归一化后光标跳动）。
+   */
+  const selfWritingRef = useRef(false);
 
   // 每次打开用当前已保存配置重置表单；同步配置在 hydrate 后才就绪，
   // 因此依赖 syncConfig 以覆盖「打开抽屉时本地存储还没读完」的时序。
   useEffect(() => {
     if (!open) return;
+    // 自身自动保存触发的 syncConfig 更新不回灌表单，避免打断输入
+    if (selfWritingRef.current) {
+      selfWritingRef.current = false;
+      return;
+    }
     setForm(syncConfig);
     setTestState({ kind: 'idle' });
     setConfirmWipe(false);
     setShowToken(false);
   }, [open, syncConfig]);
 
+  // 关闭时复位自身写入标记，保证下次打开正常回灌最新配置
+  useEffect(() => {
+    if (open) return;
+    selfWritingRef.current = false;
+  }, [open]);
+
+  /** 表单改动：即时落盘（自动保存），并清空上一次测试结果；输入框的落盘在失焦时触发，避免输入中途打断 */
   function patch(p: Partial<SyncConfig>) {
     setForm((prev) => ({ ...prev, ...p }));
     if (testState.kind !== 'idle') setTestState({ kind: 'idle' });
   }
 
-  /** 保存配置并测试连接（令牌只看前缀校验，不回显） */
-  async function handleSave() {
-    setSaving(true);
-    try {
-      const normalized = { ...form, repo: normalizeRepoPath(form.repo) };
-      await saveSyncSettings(normalized);
-      setForm(normalized);
-      showToast('同步配置已保存到本机');
-    } finally {
-      setSaving(false);
-    }
+  /** 开关类改动（无输入法中间态）：改动即落盘 */
+  function patchAndSave(p: Partial<SyncConfig>) {
+    patch(p);
+    const next = { ...form, ...p };
+    autoSave(next);
+  }
+
+  /** 失焦时自动保存：统一归一化仓库路径后写入本机（无需「保存配置」按钮） */
+  function autoSave(nextForm?: SyncConfig) {
+    const src = nextForm ?? form;
+    const normalized: SyncConfig = { ...src, repo: normalizeRepoPath(src.repo) };
+    if (normalized.repo !== src.repo) setForm(normalized);
+    selfWritingRef.current = true;
+    void saveSyncSettings(normalized).catch(() => {
+      // 写入失败时允许外部配置再次回灌表单
+      selfWritingRef.current = false;
+    });
   }
 
   async function handleTest() {
@@ -75,21 +97,21 @@ export function SyncSheet(props: { open: boolean; onClose: () => void; onWiped: 
     const normalized = { ...form, repo: normalizeRepoPath(form.repo) };
     const res = await testSync(normalized);
     if (res.ok) {
-      setForm((prev) => ({ ...prev, repo: normalized.repo }));
-      // 连接成功即自动保存配置：避免用户「测试通过后直接关闭抽屉」导致没落盘、下次打开又要重配
-      await saveSyncSettings(normalized);
       setForm(normalized);
-      setTestState({ kind: 'ok', message: `连接成功：分支 ${res.branch}（配置已保存）` });
+      // 连接成功即落盘（与表单即时自动保存一致，这里补一次归一化后的仓库路径）
+      autoSave(normalized);
+      setTestState({ kind: 'ok', message: `连接成功：分支 ${res.branch}（配置已自动保存）` });
     } else {
       setTestState({ kind: 'err', message: res.message });
     }
   }
 
   async function handleSyncNow() {
-    // 先把当前表单落盘，避免用户改了仓库但未点保存直接同步
+    // 同步前把当前表单再落盘一次，避免用户刚输入仓库路径还未失焦即点同步
     const normalized = { ...form, repo: normalizeRepoPath(form.repo) };
-    await saveSyncSettings(normalized);
     setForm(normalized);
+    selfWritingRef.current = true;
+    await saveSyncSettings(normalized);
     const ok = await syncNow();
     if (ok) {
       showToast('同步完成');
@@ -224,9 +246,11 @@ export function SyncSheet(props: { open: boolean; onClose: () => void; onWiped: 
               className="ap-input"
               value={form.repo}
               onChange={(e) => patch({ repo: e.target.value })}
+              onBlur={() => autoSave()}
               placeholder="xiaoaijun/my-daily-report"
               autoComplete="off"
               spellCheck={false}
+              style={{ width: '100%', minWidth: 0, boxSizing: 'border-box' }}
             />
             <div style={{ fontSize: 'calc(11.5px * var(--fs))', color: 'var(--text-3)', lineHeight: 1.6 }}>
               填写与 PC 端 Anchor 同步数据同一个仓库（owner/repo），可直接粘贴完整 Gitee 地址会自动截取；不要填源码仓库。
@@ -243,9 +267,11 @@ export function SyncSheet(props: { open: boolean; onClose: () => void; onWiped: 
                 className="ap-input ap-din"
                 value={form.branch}
                 onChange={(e) => patch({ branch: e.target.value })}
+                onBlur={() => autoSave()}
                 placeholder="main"
                 autoComplete="off"
                 spellCheck={false}
+                style={{ width: '100%', minWidth: 0, boxSizing: 'border-box' }}
               />
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
@@ -272,19 +298,20 @@ export function SyncSheet(props: { open: boolean; onClose: () => void; onWiped: 
             <label htmlFor="sync-token" style={{ fontSize: 'calc(12px * var(--fs))', fontWeight: 600, color: 'var(--text-2)' }}>
               Gitee 私人令牌 (Private Token)
             </label>
-            <div style={{ position: 'relative' }}>
+            <div style={{ position: 'relative', width: '100%' }}>
               <input
                 id="sync-token"
                 className="ap-input"
                 type={showToken ? 'text' : 'password'}
                 value={form.token}
                 onChange={(e) => patch({ token: e.target.value })}
+                onBlur={() => autoSave()}
                 placeholder="令牌仅保存在本机 IndexedDB"
                 autoComplete={showToken ? 'off' : 'new-password'}
                 autoCapitalize="off"
                 autoCorrect="off"
                 spellCheck={false}
-                style={{ paddingRight: 42 }}
+                style={{ width: '100%', minWidth: 0, boxSizing: 'border-box', paddingRight: 44 }}
               />
               <button
                 type="button"
@@ -348,7 +375,7 @@ export function SyncSheet(props: { open: boolean; onClose: () => void; onWiped: 
               <input
                 type="checkbox"
                 checked={form.autoPull}
-                onChange={(e) => patch({ autoPull: e.target.checked })}
+                onChange={(e) => patchAndSave({ autoPull: e.target.checked })}
                 style={{ width: 18, height: 18, accentColor: 'var(--accent)' }}
               />
             </label>
@@ -372,7 +399,7 @@ export function SyncSheet(props: { open: boolean; onClose: () => void; onWiped: 
               <input
                 type="checkbox"
                 checked={form.autoPush}
-                onChange={(e) => patch({ autoPush: e.target.checked })}
+                onChange={(e) => patchAndSave({ autoPush: e.target.checked })}
                 style={{ width: 18, height: 18, accentColor: 'var(--accent)' }}
               />
             </label>
@@ -411,71 +438,64 @@ export function SyncSheet(props: { open: boolean; onClose: () => void; onWiped: 
             </div>
           )}
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 2 }}>
+          {/* 操作按钮行：左侧「测试连接」窄按钮 + 右侧主按钮「立即双向同步」（改动自动保存，无需保存按钮） */}
+          <div style={{ display: 'flex', alignItems: 'stretch', gap: 8, marginTop: 2 }}>
             <button
               type="button"
               onClick={() => void handleTest()}
               disabled={testState.kind === 'testing'}
-              className="ap-btn"
+              className="ap-btn ap-ease"
               style={{
+                flex: '0 0 auto',
+                minWidth: 88,
                 border: 0,
-                padding: 10,
-                borderRadius: 10,
+                padding: '12px 14px',
+                borderRadius: 12,
                 fontSize: 'calc(12.5px * var(--fs))',
                 fontWeight: 600,
                 background: 'var(--bg-subtle)',
                 color: 'var(--text-1)',
-                cursor: 'pointer',
+                cursor: testState.kind === 'testing' ? 'default' : 'pointer',
+                opacity: testState.kind === 'testing' ? 0.7 : 1,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 5,
+                whiteSpace: 'nowrap',
               }}
             >
+              {testState.kind === 'testing' && <Loader2 size={14} strokeWidth={2} className="ap-spin" />}
               测试连接
             </button>
             <button
               type="button"
-              onClick={() => void handleSave()}
-              disabled={saving}
-              className="ap-btn"
+              onClick={() => void handleSyncNow()}
+              disabled={syncing}
+              className="ap-btn-primary ap-ease"
               style={{
+                flex: 1,
+                minWidth: 0,
                 border: 0,
-                padding: 10,
-                borderRadius: 10,
-                fontSize: 'calc(12.5px * var(--fs))',
+                padding: 12,
+                borderRadius: 12,
+                fontSize: 'calc(13.5px * var(--fs))',
                 fontWeight: 600,
-                background: 'var(--accent-soft)',
-                color: 'var(--accent)',
-                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 8,
+                cursor: syncing ? 'default' : 'pointer',
+                opacity: syncing ? 0.7 : 1,
               }}
             >
-              保存配置
+              {syncing ? (
+                <Loader2 size={16} strokeWidth={2} className="ap-spin" />
+              ) : (
+                <RefreshCw size={16} strokeWidth={2} />
+              )}
+              {syncing ? '正在双向同步…' : '立即双向同步'}
             </button>
           </div>
-
-          <button
-            type="button"
-            onClick={() => void handleSyncNow()}
-            disabled={syncing}
-            className="ap-btn-primary ap-ease"
-            style={{
-              border: 0,
-              padding: 12,
-              borderRadius: 12,
-              fontSize: 'calc(13.5px * var(--fs))',
-              fontWeight: 600,
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 8,
-              cursor: syncing ? 'default' : 'pointer',
-              opacity: syncing ? 0.7 : 1,
-            }}
-          >
-            {syncing ? (
-              <Loader2 size={16} strokeWidth={2} className="ap-spin" />
-            ) : (
-              <RefreshCw size={16} strokeWidth={2} />
-            )}
-            {syncing ? '正在双向同步…' : '立即双向同步'}
-          </button>
 
           {/* 危险区：清除本地令牌与全部本地缓存 */}
           <div

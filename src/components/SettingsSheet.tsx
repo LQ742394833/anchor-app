@@ -12,6 +12,7 @@ import {
   Loader2,
   Palette,
   RefreshCw,
+  Share2,
   Trash2,
   Type,
 } from 'lucide-react';
@@ -44,6 +45,7 @@ import {
   openDownloadUrl,
   shouldShowUpdatePrompt,
 } from '@/services/updater';
+import { isIOSDevice, shareAppLink } from '@/lib/share';
 
 /** 字号档位顺序（小 → 超大） */
 const FONT_SCALES: ReadonlyArray<FontScale> = ['sm', 'md', 'lg', 'xl'];
@@ -386,6 +388,8 @@ export function SettingsSheet(props: {
   const syncState = useWorkbench((s) => s.syncState);
   const showToast = useWorkbench((s) => s.showToast);
   const native = isNativeShell();
+  /** 仅 iOS 设备显示「分享给好友」入口（Android 侧不需要） */
+  const showShare = isIOSDevice();
   const versionNumber = getAppVersionNumber();
   const currentChangelog = getCurrentChangelog(versionNumber);
 
@@ -495,6 +499,17 @@ export function SettingsSheet(props: {
     } finally {
       setBusyPartition(null);
     }
+  };
+
+  /** 分享应用链接：iOS 调起系统分享面板，不支持时回退复制链接 */
+  const handleShare = async () => {
+    const res = await shareAppLink();
+    if (res.mode === 'copy') {
+      showToast(res.ok ? '已复制分享链接，可粘贴给微信好友' : '复制失败，请检查剪贴板权限', res.ok ? 'ok' : 'err');
+      return;
+    }
+    if (res.mode === 'share' && !res.ok) return; // 用户主动取消分享面板
+    if (res.mode === 'fail') showToast('分享失败，请稍后重试', 'err');
   };
 
   /** 当前诗境的固有极性：仅「海月潮生」为 dynamic，其余十套各固定浅 / 深 */
@@ -650,6 +665,46 @@ export function SettingsSheet(props: {
                     onClick={() => setPage('changelog')}
                     ariaLabel="当前版本与更新日志"
                   />
+                  {/* 仅 iOS 显示：调起系统分享面板，把 PWA 链接直接发给微信好友 */}
+                  {showShare && (
+                    <button
+                      type="button"
+                      onClick={() => void handleShare()}
+                      className="ap-tap"
+                      style={{
+                        width: '100%',
+                        padding: '12px 0',
+                        border: 0,
+                        borderTop: '0.5px solid var(--hairline-soft)',
+                        background: 'transparent',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                        color: 'var(--text-1)',
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: 32,
+                          height: 32,
+                          borderRadius: 9,
+                          display: 'grid',
+                          placeItems: 'center',
+                          flexShrink: 0,
+                          background: 'var(--accent-soft)',
+                          color: 'var(--accent)',
+                        }}
+                      >
+                        <Share2 size={17} strokeWidth={1.9} />
+                      </span>
+                      <span style={{ flex: 1, minWidth: 0, fontSize: 'calc(13.5px * var(--fs))', fontWeight: 600 }}>
+                        分享给好友
+                      </span>
+                      <span style={{ fontSize: 'calc(12px * var(--fs))', color: 'var(--text-3)' }}>发给微信好友</span>
+                    </button>
+                  )}
                 </GroupCard>
               </div>
             </>

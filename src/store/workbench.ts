@@ -315,7 +315,7 @@ interface WorkbenchState {
    * 远端 POST 新文件，本地写入索引、基线与缓存。PDF/HTML 不支持副本。
    */
   duplicateDocEntry: (relPath: string) => Promise<DocRenameResult>;
-  /** 切换文档收藏置顶（仅非目录的受管文档可收藏；目录不参与收藏，收藏结果存于本地 kv） */
+  /** 切换文档或目录收藏置顶（文件与目录均支持；收藏结果存于本地 kv，不入 Git） */
   togglePinDoc: (relPath: string) => Promise<void>;
   /** 生成并复制文档的 Markdown 引用链接（相对 `baseDocRelPath`，未指定时相对 docs 根） */
   copyDocRefLink: (relPath: string, baseDocRelPath?: string | null) => Promise<{ ok: boolean; link: string }>;
@@ -338,7 +338,11 @@ interface WorkbenchState {
   wipeAllLocalData: () => Promise<void>;
 
   /* ---------- Toast ---------- */
-  showToast: (text: string, tone?: 'ok' | 'err') => void;
+  showToast: (
+    text: string,
+    tone?: 'ok' | 'err',
+    action?: { label: string; onClick: () => void },
+  ) => void;
   dismissToast: () => void;
 }
 
@@ -2008,7 +2012,8 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
       const norm = normalizeDocRelPath(relPath);
       if (!norm) return;
       const entry = get().docsTree.find((e) => e.relPath === norm);
-      if (!entry || entry.isDir) return;
+      // 文件与目录均支持收藏置顶；仅拦截目录索引中不存在的路径
+      if (!entry) return;
       const prev = get().pinnedDocs;
       const next = prev.includes(norm) ? prev.filter((p) => p !== norm) : [...prev, norm];
       set({ pinnedDocs: next });
@@ -2181,13 +2186,17 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
 
     /* ================= Toast ================= */
 
-    showToast(text, tone = 'ok') {
-      set({ toast: { text, tone } });
+    showToast(text, tone = 'ok', action) {
+      set({ toast: { text, tone, ...(action ? { action } : {}) } });
       if (toastTimer) clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => {
-        set({ toast: null });
-        toastTimer = null;
-      }, 2200);
+      toastTimer = setTimeout(
+        () => {
+          set({ toast: null });
+          toastTimer = null;
+        },
+        // 带操作按钮的 Toast 延长展示时间，给用户留出点击「撤销」的窗口
+        action ? 6000 : 2200,
+      );
     },
 
     dismissToast() {

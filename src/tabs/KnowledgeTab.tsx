@@ -9,6 +9,7 @@ import {
   FileText,
   Folder,
   FolderClosed,
+  FolderInput,
   FolderOpen,
   FolderPlus,
   GripVertical,
@@ -31,6 +32,7 @@ import {
   isHtmlDocPath,
   isMarkdownDocFile,
   isPdfDocPath,
+  joinDocRelPath,
   reorderDocSiblings,
   stripDocExtension,
   type DocEntry,
@@ -38,49 +40,41 @@ import {
   type DocTreeNode,
 } from '@/domain/docs';
 import { isMarkdownDocPath } from '@/domain/docSync';
+import { dropZoneKey, resolveDropZone, type DropZone } from '@/domain/docDrag';
 import { DocReaderDrawer } from '@/components/DocReaderDrawer';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { MoveToSheet } from '@/components/MoveToSheet';
 import { BottomSheet, SheetHeader } from '@/components/sheet';
 
 /** 长按进入拖拽的等待时长（触屏按住超过该时长才进入拖拽，避免与页面滚动冲突） */
-const LONG_PRESS_MS = 380;
-/** 触屏在进入拖拽前的移动容差（超过即视为滚动，取消长按） */
-const TOUCH_CANCEL_PX = 8;
+const LONG_PRESS_MS = 300;
+/** 触屏在进入拖拽前的移动容差（超过即视为滚动，取消长按）：放宽到 16px 避免手指轻微抖动被误判 */
+const TOUCH_CANCEL_PX = 16;
 /** 鼠标进入拖拽的移动阈值 */
 const MOUSE_DRAG_PX = 5;
 /** 拖拽悬停在折叠目录上多少毫秒后自动展开 */
 const AUTO_EXPAND_MS = 550;
 /** 拖拽时自动滚动的边缘感应高度 */
-const AUTOSCROLL_EDGE_PX = 64;
-/** 拖拽幽灵估算高度（px）：用于把幽灵纵向钳制在视口内，避免拖到屏幕上下边缘时被裁掉 */
-const GHOST_ESTIMATED_HEIGHT = 38;
-/** 拖拽幽灵距视口上下边缘的最小留白（px） */
-const GHOST_VIEWPORT_MARGIN = 8;
-
-/** 把幽灵的纵向位置钳制在视口内（顶部留出安全区，底部不超出屏幕） */
-function clampGhostTop(rawTop: number): number {
-  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
-  const maxTop = Math.max(GHOST_VIEWPORT_MARGIN, vh - GHOST_ESTIMATED_HEIGHT - GHOST_VIEWPORT_MARGIN);
-  return Math.max(GHOST_VIEWPORT_MARGIN, Math.min(rawTop, maxTop));
-}
+const AUTOSCROLL_EDGE_PX = 84;
+/** 自动滚动的最小速度（px/帧） */
+const AUTOSCROLL_MIN_PX = 4;
+/** 自动滚动的最大速度（px/帧）：手指越靠近边缘越快，解决跨屏拖拽到远处目录的问题 */
+const AUTOSCROLL_MAX_PX = 28;
 
 /**
- * 拖拽落点意图：移入目录内部，或插入到兄弟节点前/后。
- * before/after 附带插入线的视口坐标（lineY 为横线中心纵坐标，lineLeft/lineWidth 对齐目标行宽度），
- * 由 computeIntent 根据目标行 getBoundingClientRect 实时计算，滚动时同步刷新。
+ * 拖拽落点意图（与 `docDrag.resolveDropZone` 保持一致）：
+ * 移入目录内部，或插入到兄弟节点前/后。
  */
-type DropIntent =
-  | { kind: 'inside'; dirRelPath: string }
-  | {
-      kind: 'before' | 'after';
-      targetRelPath: string;
-      parentDir: string;
-      lineY: number;
-      lineLeft: number;
-      lineWidth: number;
-    };
+type DropIntent = DropZone;
 
-/** 拖起状态（用于渲染跟随手指的幽灵与高亮） */
+/** 拖拽插入线的视口几何信息：横线中心纵坐标 + 左右范围，由行元素 getBoundingClientRect 实时计算 */
+interface InsertLineGeometry {
+  y: number;
+  left: number;
+  width: number;
+}
+
+/** 拖起状态（用于渲染跟随手指的幽灵与高亮）：不含实时坐标，坐标由 ref + rAF 直接驱动 DOM，避免每帧整页重渲染 */
 interface DragState {
   srcRelPath: string;
   srcName: string;
@@ -93,8 +87,50 @@ interface DragState {
   padLeft: number;
   /** 手指/指针相对幽灵顶部的抓取偏移（px）：拖动时保持恒定，仅随上下移动 */
   grabOffsetY: number;
-  /** 指针当前纵坐标 */
-  y: number;
+  /** 拖起瞬间的指针纵坐标：幽灵以该位置为基准做 translate 位移 */
+  startY: number;
+}
+
+/**
+ * 计算「撤销移动」时回到原目录的插入定位：
+ * 从移动前的 docOrder 快照里找被移动项后面的同类型兄弟作为 `before` 目标，没有则找前一个兄弟作为 `after` 目标。
+ */
+function computeMoveBackHint(
+  prevOrder: DocOrderMap,
+  entries: DocEntry[],
+  originalParent: string,
+  srcRelPath: string,
+  isDir: boolean,
+): { targetRelPath: string; position: 'before' | 'after' } | undefined {
+  const srcName = getBaseName(srcRelPath);
+  const siblings = entries.filter(
+    (e) =>
+      e.relPath !== srcRelPath &&
+      e.isDir === isDir &&
+      getParentRelPath(e.relPath) === originalParent,
+  );
+  const byName = new Map(siblings.map((e) => [e.name, e]));
+  const ordered = (prevOrder[originalParent] ?? []).filter((n) => byName.has(n));
+  const srcIdx = ordered.indexOf(srcName);
+  if (srcIdx >= 0) {
+    const next = ordered[srcIdx + 1];
+    if (next) return { targetRelPath: joinDocRelPath(originalParent, next), position: 'before' };
+    const prev = ordered[srcIdx - 1];
+    if (prev) return { targetRelPath: joinDocRelPath(originalParent, prev), position: 'after' };
+    return undefined;
+  }
+  // 快照里没有该名字（例如从未手动排序过）：取同目录兄弟中自然排序的后一个作为 before 目标
+  const sortedNames = siblings
+    .map((e) => e.name)
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+  const lower = srcName.toLowerCase();
+  const after = sortedNames.find((n) => n.localeCompare(lower, undefined, { sensitivity: 'base' }) > 0);
+  if (after) return { targetRelPath: joinDocRelPath(originalParent, after), position: 'before' };
+  const before = [...sortedNames].reverse().find(
+    (n) => n.localeCompare(lower, undefined, { sensitivity: 'base' }) < 0,
+  );
+  if (before) return { targetRelPath: joinDocRelPath(originalParent, before), position: 'after' };
+  return undefined;
 }
 
 /** 知识库输入弹窗（新建文档 / 新建目录 / 重命名） */
@@ -162,9 +198,26 @@ export function KnowledgeTab(props: {
   });
   const [drag, setDrag] = useState<DragState | null>(null);
   const [dropIntent, setDropIntent] = useState<DropIntent | null>(null);
+  /** 拖拽插入线的视口几何（与 dropIntent 同步更新，单独存状态便于渲染 fixed 横线） */
+  const [insertLineGeom, setInsertLineGeom] = useState<InsertLineGeometry | null>(null);
   const [moving, setMoving] = useState(false);
+  /** 「移动到…」目标目录选择面板：打开时暂存被移动条目，关闭时清空 */
+  const [moveTargetEntry, setMoveTargetEntry] = useState<DocEntry | null>(null);
 
   const listRef = useRef<HTMLDivElement | null>(null);
+  /** 拖拽幽灵 DOM 引用：坐标由 rAF 直接写 transform，绕开 React 重渲染 */
+  const ghostRef = useRef<HTMLDivElement | null>(null);
+  /** 上一次写入的落点键：只有落点变化时才 setState，避免指针每帧移动都触发整页重渲染 */
+  const lastDropKeyRef = useRef('');
+  /** 上一次写入的插入线几何：用于比较是否发生位移，避免滚动时每帧重复 setState */
+  const lastLineRef = useRef<InsertLineGeometry | null>(null);
+  /** 拖拽中指针位置（ref，供 rAF 自动滚动与落点刷新读取） */
+  const pointerPosRef = useRef({ x: 0, y: 0 });
+  /** 最近一次（react 回调）计算出的落点意图及其几何，松手时从此读取，避免闭包滞后 */
+  const lastIntentRef = useRef<{ intent: DropIntent | null; line: InsertLineGeometry | null }>({
+    intent: null,
+    line: null,
+  });
   const expandedRef = useRef(expanded);
   expandedRef.current = expanded;
   const docsTreeRef = useRef(docsTree);
@@ -300,7 +353,10 @@ export function KnowledgeTab(props: {
     [updateDocOrder],
   );
 
-  /** 跨目录移动（文件或整个目录），完成后展开目标目录并同步当前阅读路径 */
+  /**
+   * 跨目录移动（文件或整个目录），完成后展开目标目录并同步当前阅读路径；
+   * 成功后 Toast 附带「撤销」按钮（约 6 秒窗口），点击即把条目移回原目录并尽量还原同层顺序。
+   */
   const applyMove = useCallback(
     async (
       srcRelPath: string,
@@ -311,6 +367,10 @@ export function KnowledgeTab(props: {
       setMoving(true);
       const srcEntry = docsTreeRef.current.find((e) => e.relPath === srcRelPath);
       const srcIsDir = !!srcEntry?.isDir;
+      const srcParent = getParentRelPath(srcRelPath);
+      // 移动前快照：撤销时用来定位回原目录的同层插入位置
+      const prevOrderSnapshot = docOrderRef.current;
+      const prevEntriesSnapshot = docsTreeRef.current;
       try {
         showToast(`正在移动「${srcEntry?.name ?? srcRelPath}」…`);
         const res = await moveDocEntry(srcRelPath, targetDir, insertHint);
@@ -327,15 +387,55 @@ export function KnowledgeTab(props: {
           }
           return prev;
         });
+        // 撤销所需信息：移回原目录 + 原同层插入位置
+        const undoHint = computeMoveBackHint(
+          prevOrderSnapshot,
+          prevEntriesSnapshot,
+          srcParent,
+          srcRelPath,
+          srcIsDir,
+        );
+        const undoMove = () => {
+          void (async () => {
+            if (movingRef.current) return;
+            setMoving(true);
+            try {
+              showToast(`正在撤销：移回「${srcParent || '根目录'}」…`);
+              const undoRes = await moveDocEntry(res.newRelPath, srcParent, undoHint);
+              if (!undoRes.ok) {
+                showToast(`撤销失败：${undoRes.error ?? '未知错误'}`, 'err');
+                return;
+              }
+              expandAncestors(srcParent);
+              setReadingRelPath((prev) => {
+                if (!prev) return prev;
+                if (prev === res.newRelPath) return undoRes.newRelPath;
+                if (srcIsDir && prev.startsWith(`${res.newRelPath}/`)) {
+                  return `${undoRes.newRelPath}/${prev.slice(res.newRelPath.length + 1)}`;
+                }
+                return prev;
+              });
+              showToast('已撤销移动');
+            } finally {
+              setMoving(false);
+            }
+          })();
+        };
+        const toastAction = { label: '撤销', onClick: undoMove };
         if (res.cleanupFailed > 0) {
           showToast(
             `已移动，但有 ${res.cleanupFailed} 个旧路径暂未清理，将在下次同步自动补删`,
             'err',
+            toastAction,
           );
         } else if (res.rewrittenCount > 0) {
-          showToast(`已移动到目标目录，并同步更新 ${res.rewrittenCount} 篇文档的相互链接`);
+          showToast(
+            `已移动到「${targetDir || '根目录'}」，并更新 ${res.rewrittenCount} 篇文档链接`,
+            'ok',
+            toastAction,
+          );
         } else {
-          showToast('已移动到目标目录');
+          showToast('已移动到目标目录', 'ok', toastAction);
         }
       } finally {
         setMoving(false);
@@ -344,71 +444,55 @@ export function KnowledgeTab(props: {
     [expandAncestors, moveDocEntry, showToast],
   );
 
-  /** 依据落点计算拖拽意图（行内上下 25% 为插入前后、文件夹中部或文件拖到文件夹为移入内部） */
-  const computeIntent = useCallback(
-    (clientX: number, clientY: number, entry: DocEntry): DropIntent | null => {
+  /** 计算拖拽落点：目标行意图来自纯函数 `resolveDropZone`，并返回插入线几何；空白区域回落为移入根目录 */
+  const computeDropTarget = useCallback(
+    (clientX: number, clientY: number, entry: DocEntry): { intent: DropIntent | null; line: InsertLineGeometry | null } => {
       const container = listRef.current;
-      if (!container) return null;
+      if (!container) return { intent: null, line: null };
       const el = document.elementFromPoint(clientX, clientY) as HTMLElement | null;
-      if (!el) return null;
+      if (!el) return { intent: null, line: null };
       const rowEl = el.closest('[data-doc-row-path]') as HTMLElement | null;
       const srcParent = getParentRelPath(entry.relPath);
 
       if (rowEl && container.contains(rowEl)) {
         const targetRelPath = rowEl.dataset.docRowPath || '';
         const targetIsDir = rowEl.dataset.docRowDir === '1';
-        if (!targetRelPath || targetRelPath === entry.relPath) return null;
-        if (entry.isDir && targetRelPath.startsWith(`${entry.relPath}/`)) return null;
-
         const rect = rowEl.getBoundingClientRect();
         const ratio = (clientY - rect.top) / Math.max(1, rect.height);
-        const targetParent = getParentRelPath(targetRelPath);
-        // 插入线几何信息：横线贴目标行的上边缘或下边缘，宽度与目标行一致
-        const lineAt = (kind: 'before' | 'after') => ({
-          kind,
+        const intent = resolveDropZone({
+          srcRelPath: entry.relPath,
+          srcIsDir: entry.isDir,
           targetRelPath,
-          parentDir: targetParent,
-          lineY: kind === 'before' ? rect.top : rect.bottom,
-          lineLeft: rect.left,
-          lineWidth: rect.width,
+          targetIsDir,
+          ratio,
         });
-
-        if (targetIsDir) {
-          if (entry.isDir) {
-            if (ratio < 0.25) return lineAt('before');
-            if (ratio > 0.75) return lineAt('after');
-            return { kind: 'inside', dirRelPath: targetRelPath };
-          }
-          // 拖文件经过文件夹行时一律视为移入该文件夹
-          return { kind: 'inside', dirRelPath: targetRelPath };
-        }
-
-        // 落点是文件行
-        if (!entry.isDir) {
-          // 同目录文件之间、或跨目录拖到文件上：都插入到该文件前/后（跨目录时同时移动到文件所在目录）
-          return lineAt(ratio < 0.5 ? 'before' : 'after');
-        }
-        // 拖动文件夹到其它目录的文件上：移入该文件所在目录（不插入到文件之间，目录始终成组在前）
-        if (targetParent !== srcParent) {
-          if (!targetParent.startsWith(`${entry.relPath}/`)) {
-            return { kind: 'inside', dirRelPath: targetParent };
-          }
-        }
-        return null;
+        if (!intent) return { intent: null, line: null };
+        if (intent.kind === 'inside') return { intent, line: null };
+        return {
+          intent,
+          line: {
+            y: intent.kind === 'before' ? rect.top : rect.bottom,
+            left: rect.left,
+            width: rect.width,
+          },
+        };
       }
 
       // 落在列表空白区域：非根目录节点可拖到空白处移回根目录
       if (container.contains(el) && srcParent !== '') {
-        return { kind: 'inside', dirRelPath: '' };
+        return { intent: { kind: 'inside', dirRelPath: '' }, line: null };
       }
-      return null;
+      return { intent: null, line: null };
     },
     [],
   );
 
   /**
-   * 行的指针按下处理：触屏长按 380ms 进入拖拽（期间移动超过 8px 视为滚动），
-   * 鼠标按下后移动超过 5px 即进入拖拽。
+   * 行的指针按下处理：
+   * - 触屏：长按 300ms 进入拖拽（期间手指移动超过 16px 视为滚动，取消长按）；
+   * - 鼠标：按下后移动超过 5px 即进入拖拽；
+   * - 拖拽期间指针坐标只写入 ref，由 rAF 统一驱动幽灵位移、自动滚动与落点刷新，
+   *   落点未变化时不触发 React setState，避免每帧整页重渲染。
    */
   const handleRowPointerDown = useCallback(
     (e: React.PointerEvent<HTMLElement>, entry: DocEntry) => {
@@ -422,12 +506,17 @@ export function KnowledgeTab(props: {
       // 记录被按下的行元素：拖起时据此确定幽灵的横向位置与宽度，让幽灵贴住原行而不是偏到手指右侧
       const rowEl = e.currentTarget as HTMLElement;
       let activated = false;
-      let latestIntent: DropIntent | null = null;
+      /** 幽灵位移基准：进入拖拽瞬间的指针纵坐标，后续位移 = 当前 y - 基准 y */
+      let dragBaseY = startY;
       let longPressTimer: ReturnType<typeof setTimeout> | null = null;
       let autoExpandTimer: ReturnType<typeof setTimeout> | null = null;
       let autoExpandTarget: string | null = null;
       let rafId: number | null = null;
-      const pointerRef = { x: startX, y: startY };
+
+      pointerPosRef.current = { x: startX, y: startY };
+      lastDropKeyRef.current = '';
+      lastLineRef.current = null;
+      lastIntentRef.current = { intent: null, line: null };
 
       const clearAutoExpand = () => {
         if (autoExpandTimer) clearTimeout(autoExpandTimer);
@@ -461,27 +550,65 @@ export function KnowledgeTab(props: {
         if (ev.key === 'Escape') cancelDrag();
       };
 
-      const autoScrollTick = () => {
+      /** 刷新幽灵位移（直接改 DOM transform）与落点状态（仅落点键变化时才 setState） */
+      const refreshDragVisual = () => {
+        const ghost = ghostRef.current;
+        if (ghost) {
+          // 幽灵纵向严格跟随手指（不再钳制在视口内），保持与手指的抓取偏移恒定
+          ghost.style.transform = `translate3d(0, ${pointerPosRef.current.y - dragBaseY}px, 0)`;
+        }
+        const { intent, line } = computeDropTarget(
+          pointerPosRef.current.x,
+          pointerPosRef.current.y,
+          entry,
+        );
+        lastIntentRef.current = { intent, line };
+        const key = dropZoneKey(intent);
+        if (key !== lastDropKeyRef.current) {
+          lastDropKeyRef.current = key;
+          lastLineRef.current = line;
+          setDropIntent(intent);
+          setInsertLineGeom(line);
+        } else if (line && lastLineRef.current) {
+          // 落点未变但行位置可能因自动滚动/自动展开而移动：仅位移超过 0.5px 才刷新，避免每帧 setState
+          if (
+            Math.abs(line.y - lastLineRef.current.y) > 0.5 ||
+            Math.abs(line.left - lastLineRef.current.left) > 0.5 ||
+            Math.abs(line.width - lastLineRef.current.width) > 0.5
+          ) {
+            lastLineRef.current = line;
+            setInsertLineGeom(line);
+          }
+        } else if (!line) {
+          lastLineRef.current = null;
+        }
+        if (intent && intent.kind === 'inside' && intent.dirRelPath) {
+          scheduleAutoExpand(intent.dirRelPath);
+        } else {
+          clearAutoExpand();
+        }
+      };
+
+      /** 每帧循环：处理边缘自动滚动并刷新幽灵与落点 */
+      const frameTick = () => {
         if (!activated) return;
         const container = listRef.current;
         if (container) {
           const rect = container.getBoundingClientRect();
-          const y = pointerRef.y;
+          const y = pointerPosRef.current.y;
+          const edge = AUTOSCROLL_EDGE_PX;
           let delta = 0;
-          if (y < rect.top + AUTOSCROLL_EDGE_PX) {
-            delta = -Math.ceil(((rect.top + AUTOSCROLL_EDGE_PX - y) / AUTOSCROLL_EDGE_PX) * 10);
-          } else if (y > rect.bottom - AUTOSCROLL_EDGE_PX) {
-            delta = Math.ceil(((y - (rect.bottom - AUTOSCROLL_EDGE_PX)) / AUTOSCROLL_EDGE_PX) * 10);
+          if (y < rect.top + edge) {
+            const t = Math.min(1, (rect.top + edge - y) / edge);
+            delta = -Math.round(AUTOSCROLL_MIN_PX + (AUTOSCROLL_MAX_PX - AUTOSCROLL_MIN_PX) * t);
+          } else if (y > rect.bottom - edge) {
+            const t = Math.min(1, (y - (rect.bottom - edge)) / edge);
+            delta = Math.round(AUTOSCROLL_MIN_PX + (AUTOSCROLL_MAX_PX - AUTOSCROLL_MIN_PX) * t);
           }
-          if (delta !== 0) {
-            container.scrollTop += delta;
-            // 滚动后重新计算落点，避免松手时意图滞后
-            const intent = computeIntent(pointerRef.x, pointerRef.y, entry);
-            latestIntent = intent;
-            setDropIntent(intent);
-          }
+          if (delta !== 0) container.scrollTop += delta;
         }
-        rafId = requestAnimationFrame(autoScrollTick);
+        refreshDragVisual();
+        rafId = requestAnimationFrame(frameTick);
       };
 
       const activate = (y: number) => {
@@ -504,6 +631,9 @@ export function KnowledgeTab(props: {
         const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
         const ghostWidth = Math.min(rect.width, vw - 16);
         const rowPadLeft = parseFloat(getComputedStyle(rowEl).paddingLeft) || 12;
+        // 以实际激活拖拽时的指针位置为位移基准（鼠标是移动若干像素后触发，触屏是长按触发）
+        dragBaseY = y;
+        pointerPosRef.current = { x: pointerPosRef.current.x, y };
         setDrag({
           srcRelPath: entry.relPath,
           srcName: entry.isDir ? entry.name : stripDocExtension(entry.name),
@@ -512,9 +642,11 @@ export function KnowledgeTab(props: {
           width: ghostWidth,
           padLeft: rowPadLeft,
           grabOffsetY: Math.max(0, Math.min(y - rect.top, rect.height)),
-          y,
+          startY: y,
         });
-        rafId = requestAnimationFrame(autoScrollTick);
+        // 立即算一次落点并把幽灵放到手指抓取位置，避免首帧跳动
+        refreshDragVisual();
+        rafId = requestAnimationFrame(frameTick);
       };
 
       const cleanup = () => {
@@ -531,8 +663,12 @@ export function KnowledgeTab(props: {
         window.removeEventListener('contextmenu', onContextMenu);
         document.body.style.userSelect = '';
         document.body.style.webkitUserSelect = '';
+        lastDropKeyRef.current = '';
+        lastLineRef.current = null;
+        lastIntentRef.current = { intent: null, line: null };
         setDrag(null);
         setDropIntent(null);
+        setInsertLineGeom(null);
       };
 
       const cancelDrag = () => {
@@ -557,23 +693,12 @@ export function KnowledgeTab(props: {
             }
             activate(ev.clientY);
           } else {
-            // 触屏：等待长按期间手指移动即视为滚动，取消本次拖拽
+            // 触屏：等待长按期间手指移动超过容差即视为滚动，取消本次拖拽
             if (dist > TOUCH_CANCEL_PX) cleanup();
             return;
           }
         }
-        pointerRef.x = ev.clientX;
-        pointerRef.y = ev.clientY;
-        // 幽灵横向固定，只跟随手指上下移动
-        setDrag((prev) => (prev ? { ...prev, y: ev.clientY } : prev));
-        const intent = computeIntent(ev.clientX, ev.clientY, entry);
-        latestIntent = intent;
-        setDropIntent(intent);
-        if (intent && intent.kind === 'inside' && intent.dirRelPath) {
-          scheduleAutoExpand(intent.dirRelPath);
-        } else {
-          clearAutoExpand();
-        }
+        pointerPosRef.current = { x: ev.clientX, y: ev.clientY };
       };
 
       const onPointerCancel = () => {
@@ -582,7 +707,16 @@ export function KnowledgeTab(props: {
 
       const onPointerUp = () => {
         const wasActive = activated;
-        const finalIntent = latestIntent;
+        // 松手前按最终指针坐标再算一次落点，避免 rAF 尚未执行导致使用旧意图
+        if (wasActive) {
+          const { intent, line } = computeDropTarget(
+            pointerPosRef.current.x,
+            pointerPosRef.current.y,
+            entry,
+          );
+          lastIntentRef.current = { intent, line };
+        }
+        const finalIntent = lastIntentRef.current.intent;
         cleanup();
         if (!wasActive) return;
         justDraggedRef.current = true;
@@ -613,7 +747,7 @@ export function KnowledgeTab(props: {
         longPressTimer = setTimeout(() => activate(startY), LONG_PRESS_MS);
       }
     },
-    [applyMove, applyReorder, computeIntent, drag, searching],
+    [applyMove, applyReorder, computeDropTarget, drag, searching],
   );
 
   /** 点击行时的防拖拽误触保护 */
@@ -673,14 +807,14 @@ export function KnowledgeTab(props: {
     }
   }, [deleteDocEntry, deleteTarget, deleting, showToast]);
 
-  /** 收藏置顶分区：仅展示仍存在于目录索引中的文档（按收藏顺序） */
+  /** 收藏置顶分区：展示仍存在于目录索引中的文档与目录（按收藏顺序） */
   const pinnedEntries = useMemo(() => {
     if (pinnedDocs.length === 0) return [];
-    const byRel = new Map(files.map((f) => [f.relPath, f]));
+    const byRel = new Map(docsTree.map((f) => [f.relPath, f]));
     return pinnedDocs
       .map((p) => byRel.get(p))
-      .filter((e): e is DocEntry => !!e && !e.isDir);
-  }, [pinnedDocs, files]);
+      .filter((e): e is DocEntry => !!e);
+  }, [pinnedDocs, docsTree]);
 
   /** 打开操作面板（行尾 `⋯`） */
   const draggingRef = useRef(false);
@@ -796,7 +930,7 @@ export function KnowledgeTab(props: {
       const wasPinned = pinnedDocs.includes(entry.relPath);
       setActionEntry(null);
       await togglePinDoc(entry.relPath);
-      showToast(wasPinned ? '已取消收藏' : '已收藏并置顶');
+      showToast(wasPinned ? '已取消收藏' : entry.isDir ? '已收藏并置顶该目录' : '已收藏并置顶');
     },
     [pinnedDocs, showToast, togglePinDoc],
   );
@@ -828,9 +962,7 @@ export function KnowledgeTab(props: {
    * 采用 fixed 定位并按视口坐标绘制，横线不随卡片圆角/内边距被裁剪，视觉上与 PC 端贯穿整行的横线一致。
    */
   const insertLine =
-    drag && dropIntent && dropIntent.kind !== 'inside'
-      ? { y: dropIntent.lineY, left: dropIntent.lineLeft, width: dropIntent.lineWidth }
-      : null;
+    drag && dropIntent && dropIntent.kind !== 'inside' && insertLineGeom ? insertLineGeom : null;
 
   /** 空白区域（根目录）作为落点的提示高亮 */
   const rootDropActive = !!drag && !!dropIntent && dropIntent.kind === 'inside' && dropIntent.dirRelPath === '';
@@ -973,7 +1105,7 @@ export function KnowledgeTab(props: {
             }}
           >
             <GripVertical size={12} strokeWidth={2} style={{ flexShrink: 0 }} />
-            <span>长按目录或文件拖拽：拖到上下边缘调整顺序，拖到目录上移动</span>
+            <span>长按拖拽可调整顺序或移动；也可点行尾 ⋯ 使用「移动到…」</span>
           </div>
         )}
       </div>
@@ -1127,11 +1259,34 @@ export function KnowledgeTab(props: {
                     key={`pin:${e.relPath}`}
                     role="button"
                     tabIndex={0}
-                    onClick={() => handleRowClick(() => openDoc(e.relPath))}
+                    onClick={() =>
+                      handleRowClick(() => {
+                        if (e.isDir) {
+                          // 目录：展开并在目录树中滚动定位到目标行
+                          expandAncestors(e.relPath);
+                          setExpanded((prev) => ({ ...prev, [e.relPath]: true }));
+                          requestAnimationFrame(() => {
+                            const row = listRef.current?.querySelector(
+                              `[data-doc-row-path="${CSS.escape(e.relPath)}"][data-doc-row-dir="1"]`,
+                            ) as HTMLElement | null;
+                            row?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                          });
+                        } else {
+                          openDoc(e.relPath);
+                        }
+                      })
+                    }
                     onKeyDown={(ev) => {
                       if (ev.key === 'Enter' || ev.key === ' ') {
                         ev.preventDefault();
-                        handleRowClick(() => openDoc(e.relPath));
+                        handleRowClick(() => {
+                          if (e.isDir) {
+                            expandAncestors(e.relPath);
+                            setExpanded((prev) => ({ ...prev, [e.relPath]: true }));
+                          } else {
+                            openDoc(e.relPath);
+                          }
+                        });
                       }
                     }}
                     style={{
@@ -1145,7 +1300,7 @@ export function KnowledgeTab(props: {
                     }}
                   >
                     <span style={{ display: 'flex', flexShrink: 0, color: 'var(--accent)' }}>
-                      <FileText size={16} strokeWidth={1.8} />
+                      {e.isDir ? <Folder size={16} strokeWidth={1.8} /> : <FileText size={16} strokeWidth={1.8} />}
                     </span>
                     <span
                       style={{
@@ -1157,7 +1312,7 @@ export function KnowledgeTab(props: {
                         whiteSpace: 'nowrap',
                       }}
                     >
-                      {stripDocExtension(e.name)}
+                      {e.isDir ? e.name : stripDocExtension(e.name)}
                     </span>
                     <span
                       className="ap-din"
@@ -1171,7 +1326,7 @@ export function KnowledgeTab(props: {
                         maxWidth: 110,
                       }}
                     >
-                      {getParentRelPath(e.relPath) || '根目录'}
+                      {e.isDir ? '目录' : (getParentRelPath(e.relPath) || '根目录')}
                     </span>
                     <RowActionButton label={`操作 ${e.name}`} onActivate={() => openActions(e)} />
                   </div>
@@ -1226,7 +1381,7 @@ export function KnowledgeTab(props: {
                       display: 'flex',
                       alignItems: 'center',
                       gap: 5,
-                      padding: '6px 2px 6px ' + `${indent}px`,
+                      padding: '9px 2px 9px ' + `${indent}px`,
                       border: 0,
                       background: 'transparent',
                       textAlign: 'left',
@@ -1277,6 +1432,14 @@ export function KnowledgeTab(props: {
                     >
                       {e.name}
                     </span>
+                    {pinnedDocs.includes(e.relPath) && (
+                      <Star
+                        size={12}
+                        strokeWidth={2.2}
+                        style={{ color: 'var(--status-orange)', flexShrink: 0 }}
+                        aria-hidden="true"
+                      />
+                    )}
                     <span
                       className="ap-din"
                       style={{
@@ -1314,7 +1477,7 @@ export function KnowledgeTab(props: {
                     display: 'flex',
                     alignItems: 'center',
                     gap: 5,
-                    padding: '6px 2px 6px ' + `${indent + 20}px`,
+                    padding: '9px 2px 9px ' + `${indent + 20}px`,
                     border: 0,
                     background: 'transparent',
                     textAlign: 'left',
@@ -1401,6 +1564,7 @@ export function KnowledgeTab(props: {
           }}
         >
           <span
+            className="ap-drop-dot"
             style={{
               position: 'absolute',
               left: -3,
@@ -1414,6 +1578,7 @@ export function KnowledgeTab(props: {
             }}
           />
           <span
+            className="ap-drop-dot"
             style={{
               position: 'absolute',
               right: -3,
@@ -1429,14 +1594,16 @@ export function KnowledgeTab(props: {
         </div>
       )}
 
-      {/* 拖拽幽灵：横向固定在原行位置（与行同宽），只随手指上下移动，保证视觉上「抓住的是这一行」 */}
+      {/* 拖拽幽灵：横向固定在原行位置（与行同宽），纵向由 rAF 直接写 transform 跟随手指（不钳制在视口内） */}
       {drag && (
         <div
+          ref={ghostRef}
+          className="ap-drag-ghost"
           style={{
             position: 'fixed',
             left: drag.left,
             width: drag.width,
-            top: clampGhostTop(drag.y - drag.grabOffsetY),
+            top: drag.startY - drag.grabOffsetY,
             zIndex: 90,
             pointerEvents: 'none',
             display: 'flex',
@@ -1453,6 +1620,7 @@ export function KnowledgeTab(props: {
             fontWeight: 600,
             overflow: 'hidden',
             whiteSpace: 'nowrap',
+            willChange: 'transform',
           }}
         >
           {drag.srcIsDir ? (
@@ -1544,23 +1712,33 @@ export function KnowledgeTab(props: {
             className="m-scroll"
             style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '12px 14px 20px', overflowY: 'auto' }}
           >
-            {!actionEntry.isDir && (
-              <ActionRow
-                icon={
-                  <Star
-                    size={18}
-                    strokeWidth={1.9}
-                    fill={pinnedDocs.includes(actionEntry.relPath) ? 'var(--status-orange)' : 'none'}
-                    color="var(--status-orange)"
-                  />
-                }
-                color="var(--status-orange)"
-                bg="var(--status-orange-soft)"
-                title={pinnedDocs.includes(actionEntry.relPath) ? '取消收藏' : '收藏置顶'}
-                desc={pinnedDocs.includes(actionEntry.relPath) ? '从收藏置顶分区移除' : '在知识库顶部单独展示，快速打开'}
-                onSelect={() => void requestTogglePin(actionEntry)}
-              />
-            )}
+            <ActionRow
+              icon={
+                <Star
+                  size={18}
+                  strokeWidth={1.9}
+                  fill={pinnedDocs.includes(actionEntry.relPath) ? 'var(--status-orange)' : 'none'}
+                  color="var(--status-orange)"
+                />
+              }
+              color="var(--status-orange)"
+              bg="var(--status-orange-soft)"
+              title={
+                pinnedDocs.includes(actionEntry.relPath)
+                  ? '取消收藏'
+                  : actionEntry.isDir
+                    ? '收藏置顶目录'
+                    : '收藏置顶'
+              }
+              desc={
+                pinnedDocs.includes(actionEntry.relPath)
+                  ? '从收藏置顶分区移除'
+                  : actionEntry.isDir
+                    ? '在知识库顶部单独展示，点击可展开并定位到该目录'
+                    : '在知识库顶部单独展示，快速打开'
+              }
+              onSelect={() => void requestTogglePin(actionEntry)}
+            />
             <ActionRow
               icon={<Pencil size={18} strokeWidth={1.9} />}
               color="var(--accent)"
@@ -1579,6 +1757,18 @@ export function KnowledgeTab(props: {
                 onSelect={() => void requestDuplicate(actionEntry)}
               />
             )}
+            <ActionRow
+              icon={<FolderInput size={18} strokeWidth={1.9} />}
+              color="var(--accent)"
+              bg="var(--accent-soft)"
+              title={actionEntry.isDir ? '移动到其它目录…' : '移动到…'}
+              desc="选择目标目录，一步完成跨目录移动，无需拖拽"
+              onSelect={() => {
+                const entry = actionEntry;
+                setActionEntry(null);
+                setMoveTargetEntry(entry);
+              }}
+            />
             {!actionEntry.isDir && (
               <ActionRow
                 icon={<Link2 size={18} strokeWidth={1.9} />}
@@ -1624,6 +1814,22 @@ export function KnowledgeTab(props: {
           </div>
         )}
       </BottomSheet>
+
+      {/* 「移动到…」目标目录选择面板：逐级下钻选择目录，一步完成跨目录移动 */}
+      <MoveToSheet
+        open={!!moveTargetEntry}
+        entry={moveTargetEntry}
+        entries={docsTree}
+        docOrder={workspace.meta.docOrder}
+        busy={moving}
+        onClose={() => setMoveTargetEntry(null)}
+        onConfirm={(targetDir) => {
+          const entry = moveTargetEntry;
+          if (!entry) return;
+          setMoveTargetEntry(null);
+          void applyMove(entry.relPath, targetDir);
+        }}
+      />
 
       {/* 新建 / 重命名输入弹窗（覆盖在页面之上，与 ConfirmDialog 同风格） */}
       {prompt && (
@@ -1848,8 +2054,8 @@ function RowActionButton(props: { label: string; onActivate: () => void }) {
         props.onActivate();
       }}
       style={{
-        width: 32,
-        height: 32,
+        width: 36,
+        height: 36,
         flexShrink: 0,
         display: 'grid',
         placeItems: 'center',
@@ -1859,6 +2065,8 @@ function RowActionButton(props: { label: string; onActivate: () => void }) {
         borderRadius: 8,
         cursor: 'pointer',
         padding: 0,
+        // 视觉保持 18px 图标不变，命中区扩大到 36px 便于拇指点击
+        margin: '0 -2px',
       }}
     >
       <MoreVertical size={18} strokeWidth={2.1} />

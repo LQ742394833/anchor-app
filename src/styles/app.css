@@ -88,6 +88,38 @@ input[type='time'] {
   -webkit-tap-highlight-color: transparent;
 }
 
+/*
+ * 拖拽幽灵入场：仅动画 opacity / filter，不碰 transform ——
+ * 幽灵的 transform 由 JS 每帧写入 translate3d 跟随手指，动画若使用 transform 会把它覆盖。
+ */
+@keyframes apGhostGrab {
+  from {
+    opacity: 0.6;
+    filter: brightness(1.1);
+  }
+  to {
+    opacity: 1;
+    filter: none;
+  }
+}
+.ap-drag-ghost {
+  animation: apGhostGrab 140ms var(--ease) both;
+}
+
+/* 拖拽插入线两端圆点脉冲：强化落点位置，避免手指挡住横线时看不见 */
+@keyframes apDropDot {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 var(--accent-soft);
+  }
+  50% {
+    box-shadow: 0 0 0 4px var(--accent-soft);
+  }
+}
+.ap-drop-dot {
+  animation: apDropDot 1s ease-in-out infinite;
+}
+
 /* 同步中 / 测试连接时的旋转图标 */
 @keyframes apSpin {
   to {

@@ -121,6 +121,11 @@ export interface NoteDraft {
 export interface ToastMsg {
   text: string;
   tone: 'ok' | 'err';
+  /** 可选操作按钮（如知识库移动后的「撤销」）：存在时 Toast 不自动消失，需点击操作或关闭 */
+  action?: {
+    label: string;
+    onClick: () => void;
+  };
 }
 
 /** 全局确认弹窗选项 */

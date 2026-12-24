@@ -41,6 +41,22 @@ export const CHANGELOG_TYPE_LABEL: Record<ChangelogItem['type'], string> = {
  */
 export const CHANGELOG: ReadonlyArray<ChangelogEntry> = [
   {
+    version: '1.2.0',
+    date: '2026-12-24',
+    title: '知识库拖拽体感重做 + 目录置顶 + iOS 分享',
+    items: [
+      { type: 'feat', text: '知识库新增「移动到…」目标目录选择面板，一步完成跨目录移动，不再依赖长按拖拽' },
+      { type: 'feat', text: '移动 / 排序成功后 Toast 新增「撤销」按钮，可在数秒内撤回误操作' },
+      { type: 'feat', text: '知识库收藏置顶支持目录：目录与文件都可置顶，置顶目录点击可展开并定位到目录树' },
+      { type: 'feat', text: 'iOS 设置新增「分享给好友」，直接调起系统分享面板把应用链接发给微信好友（仅 iOS 显示）' },
+      { type: 'opt', text: '拖拽排序重做：触屏长按更跟手、自动滚屏加速、文件可插入到目录前后、落点判定更稳' },
+      { type: 'opt', text: '文件与目录行高加大、操作按钮命中区增大，减少误触与点不中' },
+      { type: 'opt', text: 'Gitee 同步设置改为整行输入框、令牌眼睛图标内嵌在输入框末尾，保存改为输入即自动保存' },
+      { type: 'opt', text: '「测试连接」缩为窄按钮并前置到「立即双向同步」左侧，按钮区更紧凑' },
+      { type: 'opt', text: '复盘完成率竖向水深计去掉「完成率」文字，高度更紧凑' },
+    ],
+  },
+  {
     version: '1.1.0',
     date: '2026-12-24',
     title: '知识库全能力 + 项目看板 + 设置改版',

@@ -520,12 +520,12 @@ export function ReviewTab() {
             style={{
               flexShrink: 0,
               width: 56,
-              padding: '10px 6px',
+              padding: '8px 6px',
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
               justifyContent: 'center',
-              gap: 6,
+              gap: 5,
               borderLeft: '0.5px solid var(--hairline-soft)',
             }}
           >
@@ -556,7 +556,6 @@ export function ReviewTab() {
             <span className="ap-din" style={{ fontSize: 'calc(13px * var(--fs))', fontWeight: 700, color: 'var(--accent)', lineHeight: 1 }}>
               {review.personal.completionRate}%
             </span>
-            <span style={{ fontSize: 'calc(10px * var(--fs))', color: 'var(--text-3)', lineHeight: 1 }}>完成率</span>
           </div>
         </div>
 
