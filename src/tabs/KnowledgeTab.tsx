@@ -64,10 +64,21 @@ function clampGhostTop(rawTop: number): number {
   return Math.max(GHOST_VIEWPORT_MARGIN, Math.min(rawTop, maxTop));
 }
 
-/** 拖拽落点意图：移入目录内部，或插入到兄弟节点前/后 */
+/**
+ * 拖拽落点意图：移入目录内部，或插入到兄弟节点前/后。
+ * before/after 附带插入线的视口坐标（lineY 为横线中心纵坐标，lineLeft/lineWidth 对齐目标行宽度），
+ * 由 computeIntent 根据目标行 getBoundingClientRect 实时计算，滚动时同步刷新。
+ */
 type DropIntent =
   | { kind: 'inside'; dirRelPath: string }
-  | { kind: 'before' | 'after'; targetRelPath: string; parentDir: string };
+  | {
+      kind: 'before' | 'after';
+      targetRelPath: string;
+      parentDir: string;
+      lineY: number;
+      lineLeft: number;
+      lineWidth: number;
+    };
 
 /** 拖起状态（用于渲染跟随手指的幽灵与高亮） */
 interface DragState {
@@ -352,11 +363,20 @@ export function KnowledgeTab(props: {
         const rect = rowEl.getBoundingClientRect();
         const ratio = (clientY - rect.top) / Math.max(1, rect.height);
         const targetParent = getParentRelPath(targetRelPath);
+        // 插入线几何信息：横线贴目标行的上边缘或下边缘，宽度与目标行一致
+        const lineAt = (kind: 'before' | 'after') => ({
+          kind,
+          targetRelPath,
+          parentDir: targetParent,
+          lineY: kind === 'before' ? rect.top : rect.bottom,
+          lineLeft: rect.left,
+          lineWidth: rect.width,
+        });
 
         if (targetIsDir) {
           if (entry.isDir) {
-            if (ratio < 0.25) return { kind: 'before', targetRelPath, parentDir: targetParent };
-            if (ratio > 0.75) return { kind: 'after', targetRelPath, parentDir: targetParent };
+            if (ratio < 0.25) return lineAt('before');
+            if (ratio > 0.75) return lineAt('after');
             return { kind: 'inside', dirRelPath: targetRelPath };
           }
           // 拖文件经过文件夹行时一律视为移入该文件夹
@@ -365,19 +385,8 @@ export function KnowledgeTab(props: {
 
         // 落点是文件行
         if (!entry.isDir) {
-          if (targetParent === srcParent) {
-            return {
-              kind: ratio < 0.5 ? 'before' : 'after',
-              targetRelPath,
-              parentDir: targetParent,
-            };
-          }
-          // 拖到其它目录的文件上：移入该文件所在目录，并插入到文件前/后
-          return {
-            kind: ratio < 0.5 ? 'before' : 'after',
-            targetRelPath,
-            parentDir: targetParent,
-          };
+          // 同目录文件之间、或跨目录拖到文件上：都插入到该文件前/后（跨目录时同时移动到文件所在目录）
+          return lineAt(ratio < 0.5 ? 'before' : 'after');
         }
         // 拖动文件夹到其它目录的文件上：移入该文件所在目录（不插入到文件之间，目录始终成组在前）
         if (targetParent !== srcParent) {
@@ -792,7 +801,7 @@ export function KnowledgeTab(props: {
     [pinnedDocs, showToast, togglePinDoc],
   );
 
-  /** 行样式：拖拽落点高亮（插入线 / 移入高亮）与拖起源半透明 */
+  /** 行样式：拖拽落点高亮（插入线目标行淡底色 / 移入高亮描边）与拖起源半透明 */
   const rowDragStyle = useCallback(
     (relPath: string): React.CSSProperties => {
       if (!drag) return {};
@@ -802,18 +811,26 @@ export function KnowledgeTab(props: {
         return dropIntent.dirRelPath === relPath
           ? {
               background: 'var(--accent-soft)',
-              boxShadow: 'inset 0 0 0 1px var(--accent)',
+              boxShadow: 'inset 0 0 0 1.5px var(--accent)',
               borderRadius: 8,
             }
           : {};
       }
       if (dropIntent.targetRelPath !== relPath) return {};
-      return dropIntent.kind === 'before'
-        ? { boxShadow: 'inset 0 2px 0 0 var(--accent)', borderRadius: 8 }
-        : { boxShadow: 'inset 0 -2px 0 0 var(--accent)', borderRadius: 8 };
+      // 插入目标行：淡 accent 底色强化落点（横线由独立的插入指示层绘制，更醒目）
+      return { background: 'var(--accent-soft)', borderRadius: 8 };
     },
     [drag, dropIntent],
   );
+
+  /**
+   * 插入指示线几何信息：仅当落点为 before/after 时非空。
+   * 采用 fixed 定位并按视口坐标绘制，横线不随卡片圆角/内边距被裁剪，视觉上与 PC 端贯穿整行的横线一致。
+   */
+  const insertLine =
+    drag && dropIntent && dropIntent.kind !== 'inside'
+      ? { y: dropIntent.lineY, left: dropIntent.lineLeft, width: dropIntent.lineWidth }
+      : null;
 
   /** 空白区域（根目录）作为落点的提示高亮 */
   const rootDropActive = !!drag && !!dropIntent && dropIntent.kind === 'inside' && dropIntent.dirRelPath === '';
@@ -1365,6 +1382,52 @@ export function KnowledgeTab(props: {
           </>
         )}
       </div>
+
+      {/* 拖拽插入指示线：贯穿整行的 accent 横线 + 两端圆点（对齐 PC 端插入线视觉） */}
+      {insertLine && (
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'fixed',
+            left: insertLine.left + 2,
+            width: Math.max(0, insertLine.width - 4),
+            top: insertLine.y - 1.5,
+            height: 3,
+            zIndex: 89,
+            pointerEvents: 'none',
+            borderRadius: 999,
+            background: 'var(--accent)',
+            boxShadow: '0 0 0 1px var(--accent-soft), 0 0 10px 0 var(--accent)',
+          }}
+        >
+          <span
+            style={{
+              position: 'absolute',
+              left: -3,
+              top: -3,
+              width: 9,
+              height: 9,
+              borderRadius: '50%',
+              background: 'var(--accent)',
+              border: '1.5px solid var(--surface)',
+              boxSizing: 'border-box',
+            }}
+          />
+          <span
+            style={{
+              position: 'absolute',
+              right: -3,
+              top: -3,
+              width: 9,
+              height: 9,
+              borderRadius: '50%',
+              background: 'var(--accent)',
+              border: '1.5px solid var(--surface)',
+              boxSizing: 'border-box',
+            }}
+          />
+        </div>
+      )}
 
       {/* 拖拽幽灵：横向固定在原行位置（与行同宽），只随手指上下移动，保证视觉上「抓住的是这一行」 */}
       {drag && (

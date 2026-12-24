@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  ALargeSmall,
   BarChart3,
   BookOpen,
   CalendarDays,
   CheckCircle2,
-  Cloud,
   Lightbulb,
   RefreshCw,
   Search,
+  Settings,
 } from 'lucide-react';
 import type { Note, Task, TaskStatus } from '@/domain/types';
 import type { MobileTab, TaskListFilter, TaskSubView } from '@/app-types';
@@ -25,7 +24,7 @@ import { TaskEditorDrawer, type TaskEditorDefaults } from '@/components/TaskEdit
 import { NoteEditorDrawer } from '@/components/NoteEditorDrawer';
 import { SyncSheet } from '@/components/SyncSheet';
 import { SearchSheet } from '@/components/SearchSheet';
-import { AppearancePanel } from '@/components/AppearancePanel';
+import { SettingsSheet } from '@/components/SettingsSheet';
 import { Toast } from '@/components/Toast';
 import { UpdateBanner } from '@/components/UpdateBanner';
 import {
@@ -86,7 +85,7 @@ function HeaderIconButton(props: {
 /**
  * 移动端应用外壳：
  * - 首屏 hydrate IndexedDB，应用偏好（诗境 / 深浅 / 强调色）到根节点；
- * - 顶栏（锚点标记 + 页签标题 + 同步状态点 + 搜索 / 刷新 / 主题 / 设置）；
+ * - 顶栏（页签图标随 tab 切换 + 同步状态点 + 搜索 / 立即同步 / 设置）；
  * - 五等分底部滑块导航；
  * - 全局浮层：待办编辑、随手记编辑、同步设置、全局搜索、Toast；
  * - 跨午夜自动刷新「今天」，回到前台 / 联网自动拉取。
@@ -105,7 +104,7 @@ export function App() {
 
   const [tab, setTab] = useState<MobileTab>('knowledge');
   const [today, setToday] = useState(() => currentToday());
-  /** 当前生效的明暗极性（用于顶栏太阳/月亮图标） */
+  /** 当前生效的明暗极性（设置面板中固定诗境的深浅提示使用） */
   const [polarity, setPolarity] = useState<'light' | 'dark'>('light');
 
   /* ---------- 待办页内部状态（与原型一致） ---------- */
@@ -127,7 +126,7 @@ export function App() {
   });
   const [syncOpen, setSyncOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [appearanceOpen, setAppearanceOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   /** 全局搜索选中的知识库文档：切到知识库页后由 KnowledgeTab 打开并自增 seq 复用 */
   const [docOpenRequest, setDocOpenRequest] = useState<{ relPath: string; seq: number } | null>(null);
   /** Android 原生壳的新版本检查结果（仅 available 时有值） */
@@ -206,7 +205,7 @@ export function App() {
 
   /* ---------- 顶栏动作 ---------- */
 
-  /** 手动刷新：未配置同步时直接打开设置 */
+  /** 手动刷新：未配置同步时打开设置并进入 Gitee 同步设置 */
   const handleManualSync = useCallback(async () => {
     if (syncing) return;
     const ok = await syncNow();
@@ -214,6 +213,7 @@ export function App() {
     else {
       const state = useWorkbench.getState();
       if (state.syncError === '请先配置 Gitee 仓库与私人令牌') {
+        setSettingsOpen(false);
         setSyncOpen(true);
       } else {
         showToast(state.syncError ?? '同步失败', 'err');
@@ -373,14 +373,8 @@ export function App() {
               className={syncing ? 'ap-spin' : undefined}
             />
           </HeaderIconButton>
-          <HeaderIconButton
-            label="外观与字号"
-            onClick={() => setAppearanceOpen((v) => !v)}
-          >
-            <ALargeSmall size={18} strokeWidth={1.9} />
-          </HeaderIconButton>
-          <HeaderIconButton label="同步设置" onClick={() => setSyncOpen(true)}>
-            <Cloud size={17} strokeWidth={1.9} />
+          <HeaderIconButton label="设置" onClick={() => setSettingsOpen(true)}>
+            <Settings size={18} strokeWidth={1.9} />
           </HeaderIconButton>
         </div>
       </header>
@@ -522,10 +516,14 @@ export function App() {
       </nav>
 
       {/* 全局浮层 */}
-      <AppearancePanel
-        open={appearanceOpen}
-        onClose={() => setAppearanceOpen(false)}
+      <SettingsSheet
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
         polarity={polarity}
+        onOpenSync={() => {
+          setSettingsOpen(false);
+          setSyncOpen(true);
+        }}
       />
       <TaskEditorDrawer
         open={taskEditor.open}

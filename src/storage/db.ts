@@ -312,6 +312,99 @@ export async function savePinnedDocs(list: string[]): Promise<void> {
   await kvSet('pinnedDocs', unique);
 }
 
+/** 单个缓存分区的占用统计（条目数 / 字节数 / 其中尚未推送的条目数） */
+export interface CachePartitionStats {
+  count: number;
+  bytes: number;
+  /** 尚未推送的脏条目数量（仅文档缓存分区可能非零；清理时需保留以免丢失本地编辑） */
+  dirtyCount: number;
+}
+
+/** 知识库本地缓存的整体占用统计（供「设置 — 存储空间」展示） */
+export interface CacheStats {
+  /** Markdown / HTML 正文缓存 */
+  docs: CachePartitionStats;
+  /** PDF 等二进制文档缓存 */
+  docBlobs: CachePartitionStats;
+  /** 图片等附件缓存 */
+  assets: CachePartitionStats;
+}
+
+/** Blob 字节大小（测试环境或异常对象缺 size 时按 0 处理） */
+function blobSize(blob: unknown): number {
+  const size = (blob as { size?: unknown } | null | undefined)?.size;
+  return typeof size === 'number' && Number.isFinite(size) ? size : 0;
+}
+
+/** 统计知识库三类本地缓存（docs / docBlobs / assets）的条目数与占用字节数 */
+export async function getCacheStats(): Promise<CacheStats> {
+  const db = await getDb();
+  const [docs, docBlobs, assets] = await Promise.all([
+    db.getAll('docs'),
+    db.getAll('docBlobs'),
+    db.getAll('assets'),
+  ]);
+  let docsBytes = 0;
+  let docsDirty = 0;
+  for (const item of docs as CachedDoc[]) {
+    const content = typeof item?.content === 'string' ? item.content : '';
+    // 用 UTF-8 字节数近似估算正文占用（与 IndexedDB 实际存储量级一致）
+    docsBytes += new TextEncoder().encode(content).length;
+    if (item?.dirty) docsDirty += 1;
+  }
+  let blobBytes = 0;
+  for (const item of docBlobs as CachedDocBlob[]) blobBytes += blobSize(item?.blob);
+  let assetBytes = 0;
+  for (const item of assets as CachedAsset[]) assetBytes += blobSize(item?.blob);
+  return {
+    docs: { count: docs.length, bytes: docsBytes, dirtyCount: docsDirty },
+    docBlobs: { count: docBlobs.length, bytes: blobBytes, dirtyCount: 0 },
+    assets: { count: assets.length, bytes: assetBytes, dirtyCount: 0 },
+  };
+}
+
+/**
+ * 清理知识库正文缓存（docs store）：
+ * 保留尚未推送的本地编辑（dirty=true），避免用户未同步的改动被清掉。
+ * 返回实际删除的条目数与释放的字节数。
+ */
+export async function clearDocCache(): Promise<{ removed: number; bytes: number }> {
+  const db = await getDb();
+  const all = (await db.getAll('docs')) as CachedDoc[];
+  let removed = 0;
+  let bytes = 0;
+  for (const item of all) {
+    if (item?.dirty) continue;
+    const content = typeof item?.content === 'string' ? item.content : '';
+    await db.delete('docs', item.relPath);
+    removed += 1;
+    bytes += new TextEncoder().encode(content).length;
+  }
+  return { removed, bytes };
+}
+
+/** 清理 PDF 等二进制文档缓存（docBlobs store），返回删除条目数与释放字节数 */
+export async function clearDocBlobCache(): Promise<{ removed: number; bytes: number }> {
+  const db = await getDb();
+  const all = (await db.getAll('docBlobs')) as CachedDocBlob[];
+  let bytes = 0;
+  for (const item of all) bytes += blobSize(item?.blob);
+  const removed = all.length;
+  await db.clear('docBlobs');
+  return { removed, bytes };
+}
+
+/** 清理图片附件缓存（assets store），返回删除条目数与释放字节数 */
+export async function clearAssetCache(): Promise<{ removed: number; bytes: number }> {
+  const db = await getDb();
+  const all = (await db.getAll('assets')) as CachedAsset[];
+  let bytes = 0;
+  for (const item of all) bytes += blobSize(item?.blob);
+  const removed = all.length;
+  await db.clear('assets');
+  return { removed, bytes };
+}
+
 /** 读取 localStorage 中的同步配置镜像（解析失败或结构不合法返回 null） */
 function readSyncConfigMirror(): SyncConfig | null {
   try {
