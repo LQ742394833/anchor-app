@@ -298,14 +298,15 @@ export function App() {
 
   /* ---------- 顶栏动作 ---------- */
 
-  /** 手动刷新：未配置同步时打开设置并进入 Gitee 同步设置 */
+  /** 手动刷新：未配置同步时打开同步设置抽屉 */
   const handleManualSync = useCallback(async () => {
     if (syncing) return;
     const ok = await syncNow();
     if (ok) showToast('同步完成');
     else {
       const state = useWorkbench.getState();
-      if (state.syncError === '请先配置 Gitee 仓库与私人令牌') {
+      // 未配置同步：各数据源的提示文案前缀一致（「请先配置 Gitee/GitHub/GitLab 仓库与私人令牌」）
+      if (state.syncError && state.syncError.includes('请先配置')) {
         setSettingsOpen(false);
         setSyncOpen(true);
       } else {

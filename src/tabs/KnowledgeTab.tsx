@@ -40,6 +40,7 @@ import {
   type DocOrderMap,
   type DocTreeNode,
 } from '@/domain/docs';
+import { SYNC_PROVIDER_LABEL } from '@/app-types';
 import { isMarkdownDocPath } from '@/domain/docSync';
 import { dropZoneKey, resolveDropZone, type DropZone } from '@/domain/docDrag';
 import { DocReaderDrawer } from '@/components/DocReaderDrawer';
@@ -251,6 +252,8 @@ export function KnowledgeTab(props: {
   }, [expanded]);
 
   const configured = !!syncConfig.repo.trim() && !!syncConfig.token.trim();
+  /** 当前数据源展示名（未配置时也按已选数据源显示，避免界面写死 Gitee） */
+  const providerLabel = SYNC_PROVIDER_LABEL[syncConfig.provider] ?? SYNC_PROVIDER_LABEL.gitee;
   const today = todayStr();
 
   /** 远端目录索引里的真实文件 */
@@ -1289,7 +1292,7 @@ export function KnowledgeTab(props: {
           <BookOpen size={14} strokeWidth={2} style={{ flexShrink: 0 }} />
           <span style={{ flex: 1, minWidth: 0 }}>
             {!configured
-              ? '尚未配置同步：知识库目录需从 Gitee 仓库同步获取'
+              ? `尚未配置同步：知识库目录需从 ${providerLabel} 仓库同步获取`
               : syncState.lastSyncAt
                 ? `目录索引同步于 ${formatClock(syncState.lastSyncAt, 'zh', today)} · 共 ${files.length} 篇`
                 : '尚未同步：完成一次同步后可在此浏览目录索引'}
@@ -1365,7 +1368,7 @@ export function KnowledgeTab(props: {
               </>
             ) : (
               <>
-                <div>还没有配置 Gitee 同步</div>
+                <div>还没有配置 {providerLabel} 同步</div>
                 <div
                   style={{
                     fontSize: 'calc(12.5px * var(--fs))',

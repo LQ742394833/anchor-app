@@ -34,7 +34,15 @@ import type {
   ToastMsg,
   UiPrefs,
 } from '@/app-types';
-import { SyncError } from '@/app-types';
+import { SYNC_PROVIDER_LABEL, SyncError } from '@/app-types';
+
+/**
+ * 当前配置对应的数据源展示名（Gitee / GitHub / GitLab）。
+ * 用于未配置同步等提示文案，避免界面与错误信息里写死某一家。
+ */
+function providerLabelOf(config: SyncConfig): string {
+  return SYNC_PROVIDER_LABEL[config.provider] ?? SYNC_PROVIDER_LABEL.gitee;
+}
 import {
   DEFAULT_PREFS,
   EMPTY_SYNC_CONFIG,
@@ -69,7 +77,8 @@ import {
   type SyncState,
 } from '@/storage/db';
 import { createTransport } from '@/sync/transport';
-import { GiteeClient, normalizeRepoPath, parseRepoPath } from '@/sync/gitee';
+import { createRemoteClient, type RemoteClient } from '@/sync/remote';
+import { normalizeRepoPath } from '@/sync/repoPath';
 import { runSync, testConnection } from '@/sync/engine';
 import { buildAttachmentFileName, DOC_DIR_PLACEHOLDER_NAME, isMarkdownDocPath } from '@/domain/docSync';
 import { compressImageBeforeUpload } from '@/domain/imageCompress';
@@ -879,12 +888,10 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
         return { content: resolved, fromCache: true };
       }
       if (!configured) {
-        return { error: '尚未配置 Gitee 同步，无法拉取文档正文' };
+        return { error: `尚未配置 ${providerLabelOf(config)} 同步，无法拉取文档正文` };
       }
       try {
-        const transport = createTransport();
-        const { owner, repo } = parseRepoPath(config.repo);
-        const client = new GiteeClient(transport, { owner, repo, token: config.token.trim() });
+        const client = createRemoteClient(config, createTransport(config.provider));
         const res = await client.getFileContent(`docs/${clean}`, config.branch || 'main');
         const now = Date.now();
         const baseSha = res.sha ?? remoteSha ?? undefined;
@@ -926,12 +933,10 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
         return { content: cached.content, fromCache: true };
       }
       if (!configured) {
-        return { error: '尚未配置 Gitee 同步，无法拉取文档正文' };
+        return { error: `尚未配置 ${providerLabelOf(config)} 同步，无法拉取文档正文` };
       }
       try {
-        const transport = createTransport();
-        const { owner, repo } = parseRepoPath(config.repo);
-        const client = new GiteeClient(transport, { owner, repo, token: config.token.trim() });
+        const client = createRemoteClient(config, createTransport(config.provider));
         const res = await client.getFileContent(`docs/${clean}`, config.branch || 'main');
         const entry = {
           relPath: clean,
@@ -960,11 +965,9 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
       if (cached && (!configured || !remoteSha || !cached.sha || cached.sha === remoteSha)) {
         return { blob: cached.blob, fromCache: true };
       }
-      if (!configured) throw new Error('尚未配置 Gitee 同步，无法拉取文件');
+      if (!configured) throw new Error(`尚未配置 ${providerLabelOf(config)} 同步，无法拉取文件`);
       if (!remoteSha) throw new Error('缺少远端基线文件，请先同步后再试');
-      const transport = createTransport();
-      const { owner, repo } = parseRepoPath(config.repo);
-      const client = new GiteeClient(transport, { owner, repo, token: config.token.trim() });
+      const client = createRemoteClient(config, createTransport(config.provider));
       const bytes = await client.getBlobBytes(remoteSha);
       const mime = isPdfDocPath(clean) ? 'application/pdf' : 'application/octet-stream';
       const blob = new Blob(
@@ -1014,9 +1017,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
         if (!isSyncConfigured(config) || !remoteSha) {
           return cached ? URL.createObjectURL(cached.blob) : null;
         }
-        const transport = createTransport();
-        const { owner, repo } = parseRepoPath(config.repo);
-        const client = new GiteeClient(transport, { owner, repo, token: config.token.trim() });
+        const client = createRemoteClient(config, createTransport(config.provider));
         const bytes = await client.getBlobBytes(remoteSha);
         const blob = new Blob([
           bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
@@ -1032,7 +1033,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
     async uploadImageAttachment(file) {
       const config = get().syncConfig;
       if (!isSyncConfigured(config)) {
-        get().showToast('请先配置 Gitee 同步后再上传图片', 'err');
+        get().showToast(`请先配置 ${providerLabelOf(config)} 同步后再上传图片`, 'err');
         return null;
       }
       const mime = (file.type || '').toLowerCase();
@@ -1056,9 +1057,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
       const { id, relPath } = buildAttachmentFileName(ext, Date.now());
       try {
         const bytes = new Uint8Array(await finalFile.arrayBuffer());
-        const transport = createTransport();
-        const { owner, repo } = parseRepoPath(config.repo);
-        const client = new GiteeClient(transport, { owner, repo, token: config.token.trim() });
+        const client = createRemoteClient(config, createTransport(config.provider));
         const res = await client.putBytes(relPath, bytes, {
           branch: config.branch || 'main',
           message: `sync(anchor-mobile): upload ${id}`,
@@ -1170,14 +1169,13 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
 
       const config = get().syncConfig;
       if (!isSyncConfigured(config)) {
-        return fail('请先配置 Gitee 同步后再移动知识库文件或目录');
+        return fail(`请先配置 ${providerLabelOf(config)} 同步后再移动知识库文件或目录`);
       }
 
       const prevState = get().syncState;
       const branch = config.branch || 'main';
       const message = `sync(anchor-mobile): move ${srcNorm} → ${dstNorm}`;
-      const { owner, repo } = parseRepoPath(config.repo);
-      const client = new GiteeClient(createTransport(), { owner, repo, token: config.token.trim() });
+      const client = createRemoteClient(config, createTransport(config.provider));
 
       // 目录移动时收集整棵子树的文件（文档 + `docs/` 内资源文件；不覆盖 `docs/meta.json`）
       const prefix = `${srcNorm}/`;
@@ -1243,7 +1241,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
 
       // 0) 远端一致性预检：移动涉及「新建后删除旧路径」，必须先确认旧路径未被另一端（PC）更新，
       //    否则删除旧路径可能误删 PC 刚写入的新内容。拉取最新分支树逐项比对基线 sha。
-      let precheckRemoteTree: Awaited<ReturnType<GiteeClient['getTree']>> = [];
+      let precheckRemoteTree: Awaited<ReturnType<RemoteClient['getTree']>> = [];
       try {
         const head = await client.getBranch(branch);
         precheckRemoteTree = await client.getTree(head.sha);
@@ -1712,14 +1710,13 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
 
       const config = get().syncConfig;
       if (!isSyncConfigured(config)) {
-        return fail('请先配置 Gitee 同步后再删除知识库文件或目录');
+        return fail(`请先配置 ${providerLabelOf(config)} 同步后再删除知识库文件或目录`);
       }
 
       const prevState = get().syncState;
       const branch = config.branch || 'main';
       const message = `delete(anchor-mobile): ${norm}`;
-      const { owner, repo } = parseRepoPath(config.repo);
-      const client = new GiteeClient(createTransport(), { owner, repo, token: config.token.trim() });
+      const client = createRemoteClient(config, createTransport(config.provider));
 
       const fileEntries = impact.filter((e) => !e.isDir);
       const shas = new Map<string, string>();
@@ -1738,7 +1735,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
 
       // 远端一致性预检：确认要删除的文档没有被另一端（PC）在本地基线之后更新过；
       // 同时保留远端树，供目录删除时定位不在索引里的 `.keep` 占位文件与 `docs/` 内资源文件。
-      let remoteTree: Awaited<ReturnType<GiteeClient['getTree']>> = [];
+      let remoteTree: Awaited<ReturnType<RemoteClient['getTree']>> = [];
       try {
         const head = await client.getBranch(branch);
         remoteTree = await client.getTree(head.sha);
@@ -1900,7 +1897,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
       }
       const config = get().syncConfig;
       if (!isSyncConfigured(config)) {
-        return fail('请先配置 Gitee 同步后再新建知识库文档或目录');
+        return fail(`请先配置 ${providerLabelOf(config)} 同步后再新建知识库文档或目录`);
       }
 
       // 同名查重（大小写不敏感，兼容 PC 端 macOS/Windows 文件系统）
@@ -1920,8 +1917,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
 
       const prevState = get().syncState;
       const branch = config.branch || 'main';
-      const { owner, repo } = parseRepoPath(config.repo);
-      const client = new GiteeClient(createTransport(), { owner, repo, token: config.token.trim() });
+      const client = createRemoteClient(config, createTransport(config.provider));
       const now = Date.now();
 
       // 空目录无法在 Git 仓库中直接创建，写入 `.keep` 占位文件（PC 端扫描会忽略点开头文件但保留目录）
@@ -2028,7 +2024,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
       if (!isMarkdownDocFile(norm)) return fail('仅支持为 Markdown 文档创建副本');
       if (get().syncing) return fail('同步进行中，请稍后再试');
       const config = get().syncConfig;
-      if (!isSyncConfigured(config)) return fail('请先配置 Gitee 同步后再创建副本');
+      if (!isSyncConfigured(config)) return fail(`请先配置 ${providerLabelOf(config)} 同步后再创建副本`);
       const entries = get().docsTree;
       const newRelPath = resolveDuplicateDocRelPath(
         entries.map((e) => e.relPath),
@@ -2037,8 +2033,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
       );
       const prevState = get().syncState;
       const branch = config.branch || 'main';
-      const { owner, repo } = parseRepoPath(config.repo);
-      const client = new GiteeClient(createTransport(), { owner, repo, token: config.token.trim() });
+      const client = createRemoteClient(config, createTransport(config.provider));
       let content: string;
       try {
         const cached = await getCachedDoc(norm);
@@ -2157,8 +2152,8 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
     async saveSyncSettings(config) {
       const next: SyncConfig = {
         ...config,
-        // 兼容用户粘贴完整 Gitee 地址，统一落成 owner/repo 形式
-        repo: normalizeRepoPath(config.repo),
+        // 兼容用户粘贴完整仓库地址，按当前数据源规则归一化（GitLab 保留多级 group/sub/repo）
+        repo: normalizeRepoPath(config.repo, config.provider),
         branch: config.branch.trim() || 'main',
         token: config.token.trim(),
       };
@@ -2177,7 +2172,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
 
     async testSync(config) {
       try {
-        const transport = createTransport();
+        const transport = createTransport(config.provider);
         const res = await testConnection(config, transport);
         return { ok: true, branch: res.branch };
       } catch (err) {
@@ -2192,12 +2187,12 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
       const { syncConfig, syncing } = get();
       if (syncing) return false;
       if (!isSyncConfigured(syncConfig)) {
-        set({ syncError: '请先配置 Gitee 仓库与私人令牌' });
+        set({ syncError: `请先配置 ${providerLabelOf(syncConfig)} 仓库与私人令牌` });
         return false;
       }
       set({ syncing: true, syncError: null });
       try {
-        const transport = createTransport();
+        const transport = createTransport(syncConfig.provider);
         const result = await runSync(
           syncConfig,
           {

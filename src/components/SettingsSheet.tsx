@@ -22,7 +22,7 @@ import {
 import type { ReactNode } from 'react';
 import type { AccentColor, PoeticSkinId, ThemeMode } from '@/domain/types';
 import type { FontScale } from '@/app-types';
-import { FONT_SCALE_LABEL } from '@/app-types';
+import { FONT_SCALE_LABEL, SYNC_PROVIDER_LABEL } from '@/app-types';
 import { POETIC_THEMES, getPoeticThemePreset } from '@/domain/poeticThemes';
 import { CHANGELOG, CHANGELOG_TYPE_LABEL, getCurrentChangelog } from '@/domain/changelog';
 import { useWorkbench } from '@/store/workbench';
@@ -378,7 +378,7 @@ function StorageRow(props: {
  * 设置抽屉：顶栏右侧「设置」入口的全部内容，采用「分组主列表 + 二级详情页」两段式导航
  * （对齐主流 App 设置页的分组列表样式）：
  * - 外观与偏好：主题设置（浅色 / 深色 / 自动 + 11 套诗境 + 5 档强调色）、字体设置（4 档字号）；
- * - 数据与存储：Gitee 同步设置（打开 SyncSheet）、存储空间（总占用 + 全部清除 + 四类分区）；
+ * - 数据与存储：远程同步设置（打开 SyncSheet，按当前数据源显示 Gitee/GitHub/GitLab）、存储空间（总占用 + 全部清除 + 四类分区）；
  * - 关于：关于锚点（版本信息 + 原生端检查更新）、当前版本（点击进入更新日志）。
  *
  * 协作对象：`useWorkbench` 的 prefs / updatePrefs / syncConfig；App 负责开合与打开 SyncSheet。
@@ -388,13 +388,15 @@ export function SettingsSheet(props: {
   onClose: () => void;
   /** 当前生效的明暗极性（固定诗境时用于预览卡与提示） */
   polarity: 'light' | 'dark';
-  /** 打开 Gitee 同步设置抽屉 */
+  /** 打开远程同步设置抽屉 */
   onOpenSync: () => void;
 }) {
   const { open, onClose, polarity, onOpenSync } = props;
   const prefs = useWorkbench((s) => s.prefs);
   const updatePrefs = useWorkbench((s) => s.updatePrefs);
   const syncConfig = useWorkbench((s) => s.syncConfig);
+  /** 当前数据源展示名（Gitee / GitHub / GitLab），界面文案统一取这里 */
+  const syncProviderLabel = SYNC_PROVIDER_LABEL[syncConfig.provider] ?? SYNC_PROVIDER_LABEL.gitee;
   const workspace = useWorkbench((s) => s.workspace);
   const syncState = useWorkbench((s) => s.syncState);
   const showToast = useWorkbench((s) => s.showToast);
@@ -433,7 +435,7 @@ export function SettingsSheet(props: {
     const payload = exportWorkspaceBackup();
     const fileName = buildBackupFileName();
     downloadTextFile(fileName, JSON.stringify(payload, null, 2));
-    showToast(`已导出备份 ${fileName}（不含 Gitee 令牌）`);
+    showToast(`已导出备份 ${fileName}（不含同步令牌）`);
   };
 
   /** 读取用户选择的备份文件并校验：合法则进入二次确认，非法直接提示错误 */
@@ -694,10 +696,10 @@ export function SettingsSheet(props: {
                   <NavRow
                     divider={false}
                     icon={<Cloud size={17} strokeWidth={1.9} />}
-                    title="Gitee 同步设置"
+                    title={`${syncProviderLabel} 同步设置`}
                     value={configured ? `${syncConfig.repo} · ${syncConfig.branch}` : '尚未配置'}
                     onClick={onOpenSync}
-                    ariaLabel="Gitee 同步设置"
+                    ariaLabel={`${syncProviderLabel} 同步设置`}
                   />
                   <NavRow
                     icon={<Database size={17} strokeWidth={1.9} />}
@@ -1060,8 +1062,8 @@ export function SettingsSheet(props: {
               >
                 <Check size={13} strokeWidth={2} style={{ flexShrink: 0, color: 'var(--accent)', marginTop: 2 }} />
                 <span>
-                  清除缓存不影响 Gitee 仓库与 PC 端数据，也不会删除待办、随手记与同步配置；若要连令牌一起清除，请到「Gitee
-                  同步设置 — 危险操作」。
+                  清除缓存不影响 {syncProviderLabel} 仓库与 PC 端数据，也不会删除待办、随手记与同步配置；若要连令牌一起清除，请到「同步设置
+                  — 危险操作」。
                 </span>
               </div>
             </>
@@ -1261,8 +1263,8 @@ export function SettingsSheet(props: {
         title="清除全部本地缓存？"
         message={
           docsDirty > 0
-            ? `将清除知识库正文、PDF、图片附件与离线资源缓存，并保留 ${docsDirty} 篇尚未推送的本地编辑。不影响 Gitee 仓库与 PC 端数据，清除后文件在下次打开时按需重新下载。`
-            : '将清除知识库正文、PDF、图片附件与离线资源缓存。不影响 Gitee 仓库与 PC 端数据，清除后文件在下次打开时按需重新下载。'
+            ? `将清除知识库正文、PDF、图片附件与离线资源缓存，并保留 ${docsDirty} 篇尚未推送的本地编辑。不影响 ${syncProviderLabel} 仓库与 PC 端数据，清除后文件在下次打开时按需重新下载。`
+            : `将清除知识库正文、PDF、图片附件与离线资源缓存。不影响 ${syncProviderLabel} 仓库与 PC 端数据，清除后文件在下次打开时按需重新下载。`
         }
         confirmText="确认清除"
         danger
@@ -1279,7 +1281,7 @@ export function SettingsSheet(props: {
         title="从备份恢复本机数据？"
         message={
           restoreCandidate
-            ? `将用备份（导出于 ${restoreCandidate.exportedAt || '未知时间'}）覆盖当前本机的待办、项目、随手记与偏好设置。Gitee 仓库与已同步的远端内容不受影响；恢复后本机数据会标记为待推送。Gitee 令牌不在备份中，无需重配。`
+            ? `将用备份（导出于 ${restoreCandidate.exportedAt || '未知时间'}）覆盖当前本机的待办、项目、随手记与偏好设置。${syncProviderLabel} 仓库与已同步的远端内容不受影响；恢复后本机数据会标记为待推送。${syncProviderLabel} 令牌不在备份中，无需重配。`
             : ''
         }
         confirmText={restoring ? '正在恢复…' : '确认覆盖恢复'}

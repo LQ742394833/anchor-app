@@ -8,13 +8,33 @@ import type { AccentColor, Attachment, Lang, PoeticSkinId, ThemeMode } from '@/d
 /** 仓库中允许移动端读写的四个 JSON 分片键 */
 export type ShardKey = 'meta' | 'tasks' | 'projects' | 'notes';
 
+/**
+ * 同步数据源提供方：
+ * - gitee：Gitee OpenAPI v5（浏览器经同源代理，原生端直连）；
+ * - github：GitHub REST API v3（支持 CORS，浏览器与原生端均直连）；
+ * - gitlab：GitLab API v4（仅支持 gitlab.com，支持 CORS）。
+ */
+export type SyncProvider = 'gitee' | 'github' | 'gitlab';
+
+/** 全部受支持的数据源（用于界面三选一与归一化校验） */
+export const SYNC_PROVIDERS: readonly SyncProvider[] = ['gitee', 'github', 'gitlab'];
+
+/** 某家数据源的展示名称与仓库/令牌的说明文案（界面与错误提示统一取这里） */
+export const SYNC_PROVIDER_LABEL: Record<SyncProvider, string> = {
+  gitee: 'Gitee',
+  github: 'GitHub',
+  gitlab: 'GitLab',
+};
+
 /** 同步配置（存储在本地 IndexedDB，Token 仅保存在私人设备） */
 export interface SyncConfig {
-  /** Gitee 仓库路径 `owner/repo` */
+  /** 数据源提供方，默认 gitee（兼容旧配置：缺省时按 gitee 处理） */
+  provider: SyncProvider;
+  /** 仓库路径：Gitee/GitHub 为 `owner/repo`，GitLab 为 `group/sub/repo` 或 `owner/repo` */
   repo: string;
   /** 同步分支，默认 main */
   branch: string;
-  /** Gitee 私人令牌（projects 权限） */
+  /** 私人令牌（Gitee 需 projects 权限；GitHub fine-grained 需 Contents 读写） */
   token: string;
   /** 回到前台/启动时是否自动拉取 */
   autoPull: boolean;

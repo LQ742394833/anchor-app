@@ -41,6 +41,19 @@ export const CHANGELOG_TYPE_LABEL: Record<ChangelogItem['type'], string> = {
  */
 export const CHANGELOG: ReadonlyArray<ChangelogEntry> = [
   {
+    version: '1.5.0',
+    date: '2026-12-24',
+    title: '同步数据源三选一：Gitee / GitHub / GitLab',
+    items: [
+      { type: 'feat', text: '同步设置新增「数据源」三选一：除 Gitee 外，现在也可以选 GitHub 或 GitLab 作为同步仓库' },
+      { type: 'feat', text: 'GitHub 支持超过 1MB 的图片 / PDF 附件写入：小文件照常上传，大文件自动改走分块提交，不再因大小限制失败' },
+      { type: 'feat', text: 'GitLab 支持多级分组路径（group/sub/repo），项目路径整段填写即可识别' },
+      { type: 'feat', text: '可直接粘贴完整仓库地址：按当前数据源自动截取路径，填错平台地址会明确提示' },
+      { type: 'opt', text: '同步设置里的标题、仓库路径提示、令牌说明与通道说明随所选数据源自动切换，测试连接与错误提示同步显示对应平台名称' },
+      { type: 'opt', text: '设置页与知识库的同步入口文案随当前数据源显示；备份导出提示改为「不含同步令牌」' },
+    ],
+  },
+  {
     version: '1.4.0',
     date: '2026-12-24',
     title: '提醒来了 + 回收站 + 复盘归档',

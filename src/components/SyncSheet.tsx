@@ -4,8 +4,57 @@ import { BottomSheet, SheetHeader } from '@/components/sheet';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { useWorkbench } from '@/store/workbench';
 import { formatClock, todayStr } from '@/domain/date';
-import { normalizeRepoPath } from '@/sync/gitee';
-import type { SyncConfig } from '@/app-types';
+import { normalizeRepoPath } from '@/sync/repoPath';
+import {
+  SYNC_PROVIDER_LABEL,
+  SYNC_PROVIDERS,
+  type SyncConfig,
+  type SyncProvider,
+} from '@/app-types';
+
+/** 各数据源的界面文案：仓库路径提示、令牌说明、通道说明（随 provider 切换） */
+const PROVIDER_META: Record<
+  SyncProvider,
+  {
+    repoLabel: string;
+    repoPlaceholder: string;
+    repoHint: string;
+    tokenLabel: string;
+    tokenHint: string;
+    channel: string;
+  }
+> = {
+  gitee: {
+    repoLabel: '仓库路径 (owner/repo)',
+    repoPlaceholder: 'xiaoaijun/my-daily-report',
+    repoHint:
+      '填写与 PC 端 Anchor 同步数据同一个仓库（owner/repo），可直接粘贴完整 Gitee 地址会自动截取；不要填源码仓库。',
+    tokenLabel: 'Gitee 私人令牌 (Private Token)',
+    tokenHint:
+      '令牌只存在本机（IndexedDB + 本地镜像），不随同步写入仓库；只读场景需要 projects 权限，编辑文档需要额外权限。',
+    channel: '浏览器 / PWA 走同源边缘代理，原生端走 Capacitor 直连',
+  },
+  github: {
+    repoLabel: '仓库路径 (owner/repo)',
+    repoPlaceholder: 'your-name/anchor-data',
+    repoHint:
+      '填写同步数据仓库（owner/repo），可直接粘贴完整 GitHub 地址会自动截取；不要填源码仓库。超过 1MB 的文件会自动改走 Git Data API 写入。',
+    tokenLabel: 'GitHub 访问令牌 (Fine-grained PAT)',
+    tokenHint:
+      '令牌只存在本机；Fine-grained token 需为该仓库授予 Contents 读写权限（Read and write），Classic token 需 repo 权限。',
+    channel: '浏览器与原生端均直连 api.github.com（GitHub 官方支持 CORS）',
+  },
+  gitlab: {
+    repoLabel: '项目路径 (group/sub/repo)',
+    repoPlaceholder: 'my-group/sub-group/anchor-data',
+    repoHint:
+      '填写项目完整路径（支持多级组 group/sub/repo），可直接粘贴完整 GitLab 地址会自动截取；目前仅支持 gitlab.com，不支持自建实例。',
+    tokenLabel: 'GitLab 访问令牌 (Personal Access Token)',
+    tokenHint:
+      '令牌只存在本机；需要该项目的 read_repository 与 write_repository 权限（或 api 权限）。',
+    channel: '浏览器与原生端均直连 gitlab.com/api/v4（GitLab 支持 CORS）',
+  },
+};
 
 /** 测试连接的结果状态 */
 type TestState =
@@ -15,8 +64,9 @@ type TestState =
   | { kind: 'err'; message: string };
 
 /**
- * Gitee 同步设置抽屉：
- * - 仓库路径 / 分支 / 私人令牌 / 自动拉取与自动推送开关；
+ * 远程同步设置抽屉（Gitee / GitHub / GitLab 三数据源）：
+ * - 数据源三选一（切换后按数据源重置仓库路径与测试结果）；
+ * - 仓库路径 / 分支 / 私人令牌 / 自动拉取与自动推送开关（文案随数据源切换）；
  * - 测试连接、立即双向同步、显示上次同步时间与待推送队列；
  * - 危险操作：清除本地令牌与全部本地缓存（二次确认）。
  */
@@ -79,10 +129,22 @@ export function SyncSheet(props: { open: boolean; onClose: () => void; onWiped: 
     autoSave(next);
   }
 
+  /** 切换数据源：立即落盘，并清空上一次测试结果（不同平台 API 不通用） */
+  function handleProviderChange(provider: SyncProvider) {
+    if (provider === form.provider) return;
+    const next: SyncConfig = { ...form, provider };
+    setForm(next);
+    setTestState({ kind: 'idle' });
+    selfWritingRef.current = true;
+    void saveSyncSettings(next).catch(() => {
+      selfWritingRef.current = false;
+    });
+  }
+
   /** 失焦时自动保存：统一归一化仓库路径后写入本机（无需「保存配置」按钮） */
   function autoSave(nextForm?: SyncConfig) {
     const src = nextForm ?? form;
-    const normalized: SyncConfig = { ...src, repo: normalizeRepoPath(src.repo) };
+    const normalized: SyncConfig = { ...src, repo: normalizeRepoPath(src.repo, src.provider) };
     if (normalized.repo !== src.repo) setForm(normalized);
     selfWritingRef.current = true;
     void saveSyncSettings(normalized).catch(() => {
@@ -93,8 +155,8 @@ export function SyncSheet(props: { open: boolean; onClose: () => void; onWiped: 
 
   async function handleTest() {
     setTestState({ kind: 'testing' });
-    // 与解析同款归一化：允许用户直接粘贴完整 Gitee 地址
-    const normalized = { ...form, repo: normalizeRepoPath(form.repo) };
+    // 与解析同款归一化：允许用户直接粘贴完整仓库地址（按当前数据源剥离域名前缀）
+    const normalized = { ...form, repo: normalizeRepoPath(form.repo, form.provider) };
     const res = await testSync(normalized);
     if (res.ok) {
       setForm(normalized);
@@ -108,7 +170,7 @@ export function SyncSheet(props: { open: boolean; onClose: () => void; onWiped: 
 
   async function handleSyncNow() {
     // 同步前把当前表单再落盘一次，避免用户刚输入仓库路径还未失焦即点同步
-    const normalized = { ...form, repo: normalizeRepoPath(form.repo) };
+    const normalized = { ...form, repo: normalizeRepoPath(form.repo, form.provider) };
     setForm(normalized);
     selfWritingRef.current = true;
     await saveSyncSettings(normalized);
@@ -129,12 +191,14 @@ export function SyncSheet(props: { open: boolean; onClose: () => void; onWiped: 
   }
 
   const pendingCount = syncState.dirtyShards?.length ?? 0;
+  const providerLabel = SYNC_PROVIDER_LABEL[form.provider] ?? SYNC_PROVIDER_LABEL.gitee;
+  const meta = PROVIDER_META[form.provider] ?? PROVIDER_META.gitee;
 
   return (
     <>
       <BottomSheet open={open} onClose={onClose} maxHeight="88%" label="同步设置">
         <SheetHeader
-          title="Gitee 远程同步设置"
+          title={`${providerLabel} 远程同步设置`}
           onCancel={onClose}
           cancelText="关闭"
         />
@@ -167,9 +231,7 @@ export function SyncSheet(props: { open: boolean; onClose: () => void; onWiped: 
           >
             <div>
               当前通道：
-              <strong style={{ color: 'var(--text-1)' }}>
-                浏览器 / PWA 走同源边缘代理，原生端走 Capacitor 直连
-              </strong>
+              <strong style={{ color: 'var(--text-1)' }}>{meta.channel}</strong>
             </div>
             <div>
               上次同步：
@@ -237,9 +299,50 @@ export function SyncSheet(props: { open: boolean; onClose: () => void; onWiped: 
             </div>
           )}
 
+          {/* 数据源三选一：Gitee / GitHub / GitLab */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            <span style={{ fontSize: 'calc(12px * var(--fs))', fontWeight: 600, color: 'var(--text-2)' }}>
+              数据源
+            </span>
+            <div
+              className="ap-lg ap-lg-field"
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(3, 1fr)',
+                padding: 3,
+                borderRadius: 11,
+              }}
+            >
+              {SYNC_PROVIDERS.map((p) => {
+                const active = form.provider === p;
+                return (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => handleProviderChange(p)}
+                    className={active ? 'ap-lg ap-lg-lens' : undefined}
+                    style={{
+                      border: 0,
+                      background: 'transparent',
+                      padding: '6px 0',
+                      borderRadius: 8,
+                      fontSize: 'calc(13px * var(--fs))',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      color: active ? 'var(--text-1)' : 'var(--text-3)',
+                      transition: 'color 160ms var(--ease)',
+                    }}
+                  >
+                    {SYNC_PROVIDER_LABEL[p]}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
             <label htmlFor="sync-repo" style={{ fontSize: 'calc(12px * var(--fs))', fontWeight: 600, color: 'var(--text-2)' }}>
-              仓库路径 (owner/repo)
+              {meta.repoLabel}
             </label>
             <input
               id="sync-repo"
@@ -247,13 +350,13 @@ export function SyncSheet(props: { open: boolean; onClose: () => void; onWiped: 
               value={form.repo}
               onChange={(e) => patch({ repo: e.target.value })}
               onBlur={() => autoSave()}
-              placeholder="xiaoaijun/my-daily-report"
+              placeholder={meta.repoPlaceholder}
               autoComplete="off"
               spellCheck={false}
               style={{ width: '100%', minWidth: 0, boxSizing: 'border-box' }}
             />
             <div style={{ fontSize: 'calc(11.5px * var(--fs))', color: 'var(--text-3)', lineHeight: 1.6 }}>
-              填写与 PC 端 Anchor 同步数据同一个仓库（owner/repo），可直接粘贴完整 Gitee 地址会自动截取；不要填源码仓库。
+              {meta.repoHint}
             </div>
           </div>
 
@@ -296,7 +399,7 @@ export function SyncSheet(props: { open: boolean; onClose: () => void; onWiped: 
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
             <label htmlFor="sync-token" style={{ fontSize: 'calc(12px * var(--fs))', fontWeight: 600, color: 'var(--text-2)' }}>
-              Gitee 私人令牌 (Private Token)
+              {meta.tokenLabel}
             </label>
             <div style={{ position: 'relative', width: '100%' }}>
               <input
@@ -339,7 +442,7 @@ export function SyncSheet(props: { open: boolean; onClose: () => void; onWiped: 
               </button>
             </div>
             <div style={{ fontSize: 'calc(11.5px * var(--fs))', color: 'var(--text-3)', lineHeight: 1.6 }}>
-              令牌只存在本机（IndexedDB + 本地镜像），不随同步写入仓库；只读场景需要 projects 权限，编辑文档需要额外权限。
+              {meta.tokenHint}
             </div>
           </div>
 
@@ -511,7 +614,7 @@ export function SyncSheet(props: { open: boolean; onClose: () => void; onWiped: 
             <div style={{ fontSize: 'calc(12px * var(--fs))', fontWeight: 600, color: 'var(--status-red)' }}>危险操作</div>
             <div style={{ fontSize: 'calc(11.5px * var(--fs))', color: 'var(--text-3)', lineHeight: 1.6 }}>
               清除后会删除本机 IndexedDB 中的工作区快照、同步令牌、知识库目录与偏好设置，
-              <strong style={{ color: 'var(--text-2)' }}>不影响 Gitee 仓库与 PC 端数据</strong>；清除后需重新配置同步并重新拉取。
+              <strong style={{ color: 'var(--text-2)' }}>不影响 {providerLabel} 仓库与 PC 端数据</strong>；清除后需重新配置同步并重新拉取。
             </div>
             <button
               type="button"
@@ -536,7 +639,7 @@ export function SyncSheet(props: { open: boolean; onClose: () => void; onWiped: 
       <ConfirmDialog
         open={confirmWipe}
         title="清除本地令牌与全部本地数据？"
-        message="将清空本机 IndexedDB 中的工作区快照、同步令牌、知识库目录索引与偏好设置，并重置界面主题为默认。此操作不可撤销，但不会修改 Gitee 仓库与 PC 端数据。"
+        message={`将清空本机 IndexedDB 中的工作区快照、同步令牌、知识库目录索引与偏好设置，并重置界面主题为默认。此操作不可撤销，但不会修改 ${providerLabel} 仓库与 PC 端数据。`}
         confirmText="确认清除"
         danger
         onConfirm={() => void handleWipe()}

@@ -4,7 +4,7 @@
 
 <h1 align="center">Anchor Mobile · 锚点移动端</h1>
 
-<p align="center"><strong>Anchor（PC 版）的手机端搭档：离线优先的 PWA + Android 原生壳，与桌面端通过你自己的 Gitee 私有仓库无损双向同步。</strong></p>
+<p align="center"><strong>Anchor（PC 版）的手机端搭档：离线优先的 PWA + Android 原生壳，与桌面端通过你自己的私有仓库（Gitee / GitHub / GitLab）无损双向同步。</strong></p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/React-19-149ECA?style=flat-square" alt="React 19" />
@@ -60,7 +60,7 @@
 | 特性 | 说明 |
 | --- | --- |
 | **离线优先** | 所有工作区数据先落手机本地 IndexedDB，断网照常读写，联网后自动补推 |
-| **数据无损双向同步** | 与 PC 端共用同一个 Gitee 私有仓库，按 `id` + `updatedAt` 做 LWW 合并，任何一端都不覆盖另一端 |
+| **数据无损双向同步** | 与 PC 端共用同一个私有仓库（Gitee / GitHub / GitLab 任选），按 `id` + `updatedAt` 做 LWW 合并，任何一端都不覆盖另一端 |
 | **PC 零改动** | 不改 PC 任何代码、不依赖 PC 开机、不依赖 PC 进程，PC 端甚至不需要知道手机端存在 |
 | **完整知识库** | 目录树在线新建、拖拽排序、移动到…、收藏置顶；Markdown 编辑，PDF 连续滚动预览，HTML 只读预览（禁脚本） |
 | **零成本多端** | PWA 一条链接即可在 iOS / Android 浏览器使用；Android 另有签名 APK，由 GitHub Actions 自动构建与分发 |
@@ -82,16 +82,16 @@
 
 Anchor 是本地优先的个人工作台：PC 端（Tauri 2 + React 19 + Rust）负责重活（本地 MCP 智能体、截图 OCR、离线翻译、剪贴板历史、桌面悬浮便签、外部挂载知识库等），移动端只做「手机该做的事」——看、记、勾、改。
 
-两端**不直接通信**，而是各自与同一个 Gitee 私有数据仓库同步。这个仓库本来就是 PC 端的存储后端，移动端只是以「遵守数据契约的第二个写入方」身份接入：
+两端**不直接通信**，而是各自与同一个私有数据仓库同步（数据源支持 Gitee / GitHub / GitLab 三选一，默认 Gitee）。这个仓库本来就是 PC 端的存储后端，移动端只是以「遵守数据契约的第二个写入方」身份接入：
 
 ```mermaid
 flowchart LR
     PC["Anchor PC 端<br/>Tauri 2 桌面应用"]
     MO["Anchor Mobile<br/>PWA / Android APK"]
-    GIT[("Gitee 私有仓库<br/>meta.json · tasks.json<br/>projects.json · notes.json<br/>docs/** · attachments/**")]
+    GIT[("私有数据仓库（Gitee / GitHub / GitLab）<br/>meta.json · tasks.json<br/>projects.json · notes.json<br/>docs/** · attachments/**")]
 
     PC <-->|"PC 既有的 Git 同步"| GIT
-    MO <-->|"REST API v5 / Git Trees / Contents"| GIT
+    MO <-->|"REST API / Trees / Contents"| GIT
 
     style PC fill:#2A2E3A,stroke:#9A7330,color:#F0E6D2
     style MO fill:#2A2E3A,stroke:#3DA5D9,color:#F0E6D2
@@ -157,17 +157,17 @@ flowchart LR
 | **剪贴板历史** | ✅ | ❌ PC 专属 |
 | **桌面悬浮便签** | ✅ | ❌ PC 专属（移动端不写 `stickies.json`） |
 | **外部挂载知识库目录** | ✅ | ❌ PC 专属（`docRoots` 不进 Git） |
-| 同步方式 | PC 既有 Git 同步 | 浏览器走同源代理 / 原生壳直连 Gitee API |
+| 同步方式 | PC 既有 Git 同步 | Gitee 浏览器走同源代理、原生直连；GitHub / GitLab 直连官方 API |
 | 分发 | 桌面安装包 | PWA 链接 + GitHub Releases APK |
 
 ### 2.5 与 PC 的「互不干扰」约定
 
 1. **PC 不被修改**：移动端仓库（`anchor-app`）独立于 PC 仓库（`anchor`），PC 侧零代码变更；
-2. **PC 不必开机**：手机只与 Gitee 通信，PC 关不关机不影响手机读写；
+2. **PC 不必开机**：手机只与所选数据源仓库通信，PC 关不关机不影响手机读写；
 3. **互不覆盖**：合并是「同一实体按 `updatedAt` 取新」，不是整文件覆盖，两端同时改不同条目不会互相抹掉；
 4. **同一文档两端同时改**：不静默覆盖，生成 `<stem>.conflict-YYYYMMDD-HHMMSS.md` 冲突副本，由人决定取舍；
 5. **默认外观一致**：默认「满船星河（`frost-night`）+ 航标绿（`green`）」，与 PC 1.8 的默认选择相同，换设备不突兀；
-6. **数据各自独立**：PWA 与 APK 在手机上各用各的 IndexedDB，互不共享；它们通过同一个 Gitee 仓库汇总成一份数据。
+6. **数据各自独立**：PWA 与 APK 在手机上各用各的 IndexedDB，互不共享；它们通过同一个远端仓库汇总成一份数据。
 
 ---
 
@@ -183,7 +183,7 @@ flowchart LR
 | **状态层** | `src/store/workbench.ts`（Zustand） | 工作区 CRUD、知识库文档/目录/PDF 缓存、收藏置顶、`showToast(text, tone, action)`、同步动作编排、`useSyncIndicator` 状态指示 |
 | **领域层** | `src/domain/*` | 与 PC 同源的纯函数：合并、日期、农历、日程、复盘、搜索、文档树、链接重写、图片压缩等 |
 | **本地存储** | `src/storage/db.ts`（`idb`）、`src/lib/runtimeCache.ts` | IndexedDB `anchor-mobile-db` **v3**：`kv` / `docs` / `assets` / `docBlobs` 四个 store；Cache Storage `anchor-pdf-cmaps`；localStorage 备份键 `anchor_mobile_prefs_v1`、`anchor_mobile_sync_v1` |
-| **同步层** | `src/sync/engine.ts`、`manager.ts`、`transport.ts` | Pull → Merge → Push、增量与冲突重试、自动拉取 / 自动推送触发器、传输通道抽象 |
+| **同步层** | `src/sync/engine.ts`、`manager.ts`、`transport.ts`、`remote.ts`、`repoPath.ts` | Pull → Merge → Push、增量与冲突重试、自动拉取 / 自动推送触发器、传输通道抽象、多数据源客户端（`gitee.ts` / `github.ts` / `gitlab.ts`）与统一工厂 |
 | **服务层** | `src/services/updater.ts`、`codeHighlight.ts`、`src/lib/share.ts` | App 内更新检查（GitHub Releases）、按需代码高亮、版本号读取、iOS 分享 |
 | **分发层** | `server.mjs`、`functions/`、`.github/workflows/` | 静态托管 + Gitee 边缘代理、Android 签名构建与 Release 发布 |
 
@@ -273,7 +273,7 @@ flowchart LR
   - 悬停折叠目录自动展开后放入 → 跨目录移动（`moveDocEntry`：新路径写入 → 旧路径删除，并重写全库相对链接与附件相对深度）；
   - 提示文案：「长按拖拽可调整顺序或移动；也可点行尾 ⋯ 使用「移动到…」」；
 - **删除**：`ConfirmDialog` 危险态二次确认；`deleteDocEntry` 预检远端 sha、并发 3 路 DELETE，失败项入 `pendingDeletes` 下次同步补删；
-- **空态**：提示「尚未配置 Gitee 同步，或仓库 docs/ 下暂无 Markdown/PDF 文档」。
+- **空态**：提示「尚未配置同步（按当前数据源显示 Gitee / GitHub / GitLab），或仓库 docs/ 下暂无 Markdown/PDF 文档」。
 
 ### 4.5 文档阅读与编辑
 
@@ -355,13 +355,13 @@ flowchart LR
 
 - **主列表分组**：
   - **外观与偏好**：主题设置（值如「深色 · 满船星河」）、字体设置；
-  - **数据与存储**：Gitee 同步设置（值显示 `repo · branch`）、存储空间（值显示当前总占用）；
-  - **关于**：关于锚点（值「PWA」或「Android」）、当前版本（值 `v1.4.0`）、**仅 iOS** 额外显示「分享给好友」（右侧「发给微信好友」）；
+  - **数据与存储**：远程同步设置（标题随当前数据源显示，值显示 `repo · branch`）、存储空间（值显示当前总占用）；
+  - **关于**：关于锚点（值「PWA」或「Android」）、当前版本（值 `v1.5.0`）、**仅 iOS** 额外显示「分享给好友」（右侧「发给微信好友」）；
 - **主题设置**：浅色 / 深色 / 自动三态分段（不再禁用任何一档）+ **11 套诗境皮肤** 2 列网格 + **5 档强调色**；固定极性诗境与显式深浅指向相反时回落通用 `nautical` 板；
 - **字体设置**：小 / 正常 / 大 / 超大 4 档（`data-font` + `--fs` 0.875 / 1 / 1.125 / 1.25），下方预览「锚点 · 记录每一天」；
 - **存储空间**：总占用 + 「全部清除」+ 4 项分项清理（`StorageRow`）：知识库文档缓存（保留未同步的 dirty 文档）、PDF 文档缓存、图片附件缓存、离线资源缓存（只清 `anchor-*` 前缀运行时缓存，不碰 Workbox 预缓存）；
 - **关于锚点**：应用信息、「当前版本」→ 更新日志、更新方式（原生端为「检查更新」，PWA 为「自动」）；
-- **更新日志**：离线内置 `src/domain/changelog.ts`，倒序展示 `1.4.0 / 1.3.1 / 1.3.0 / 1.2.0 / 1.1.0 / 1.0.1`，当前版本带 accent 徽标、最新版本带「最新」徽标，条目按「新增 / 修复 / 优化」着色；
+- **更新日志**：离线内置 `src/domain/changelog.ts`，倒序展示 `1.5.0 / 1.4.0 / 1.3.1 / 1.3.0 / 1.2.0 / 1.1.0 / 1.0.1`，当前版本带 accent 徽标、最新版本带「最新」徽标，条目按「新增 / 修复 / 优化」着色；
 - **分享给好友（仅 iOS）**：`src/lib/share.ts` 的 `isIOSDevice()` 判定，`shareAppLink()` 优先 `navigator.share`，取消视为放弃，其它情况回退复制链接并 Toast「已复制分享链接，可粘贴给微信好友」。
 
 **11 套诗境皮肤**（与 PC 同源）：海月潮生 `nautical`（动态极性）、雨过天青 `lapis`、茂林修竹 `bamboo`、云帆沧海 `briefing`、红炉点雪 `column`、方塘一鉴 `academic`、晴窗日暖 `flexoki`、秋水文章 `newsprint`、松烟点绛 `xuan`、满船星河 `frost-night`（默认，固定深色）、淡墨留白 `pure-print`。
@@ -376,15 +376,26 @@ flowchart LR
   <img src="docs/images/screen-sync-sheet-dark.png" width="300" alt="同步设置抽屉（深色）" />
 </p>
 
-- **入口**：顶栏「立即同步」（未配置时直接打开本抽屉），或 设置 →「Gitee 同步设置」；
-- **通道**：显示当前通道（「浏览器 / PWA 走同源边缘代理，原生端走 Capacitor 直连」）、上次同步时间、待推送队列、错误条；
-- **仓库配置**：可粘贴完整 Gitee 地址自动归一化为 `owner/repo`（`normalizeRepoPath`）、分支（**默认 `main`**）、同步模式显示（自动拉取·自动推送 / 手动拉取·手动推送）；
-- **令牌**：默认掩码输入 + 眼睛切换明文（图标内嵌输入框右侧），仅存本机（IndexedDB + localStorage 镜像）；
+- **入口**：顶栏「立即同步」（未配置时直接打开本抽屉），或 设置 →「远程同步设置」（标题随当前数据源显示）；
+- **数据源**：顶部三选一「Gitee / GitHub / GitLab」，切换即落盘并清空上一次测试结果；标题与通道说明随数据源切换；
+- **通道**：显示当前通道（Gitee：浏览器走同源边缘代理、原生端走 Capacitor 直连；GitHub / GitLab：两端均直连官方 API）、上次同步时间、待推送队列、错误条；
+- **仓库配置**：可粘贴完整仓库地址自动归一化为 `owner/repo`（GitLab 允许多级 `group/sub/repo`，`normalizeRepoPath(input, provider)`）、分支（**默认 `main`**）、同步模式显示（自动拉取·自动推送 / 手动拉取·手动推送）；
+- **令牌**：默认掩码输入 + 眼睛切换明文（图标内嵌输入框右侧），仅存本机（IndexedDB + localStorage 镜像）；三家权限要求不同，见下方「数据源与权限」；
 - **自动保存**：**没有「保存配置」按钮**——输入框失焦即保存、开关切换即保存；「测试连接」成功文案为「连接成功：分支 X（配置已自动保存）」；
 - **自动拉取**：开启后回到前台 / 联网，距上次同步超过 5 分钟静默触发；
 - **自动推送**：开启后本地修改 2.5 秒去抖自动推送；
 - **操作行**：左侧窄按钮「测试连接」+ 右侧主按钮「立即双向同步」；
-- **危险操作**：「清除本地令牌与全部本地数据」需二次确认，只清本机，不动 Gitee 仓库与 PC 数据。
+- **危险操作**：「清除本地令牌与全部本地数据」需二次确认，只清本机，不动远端仓库与 PC 数据。
+
+**数据源与权限**
+
+| 数据源 | 仓库路径 | 令牌类型与权限 | 请求方式与限制 |
+| --- | --- | --- | --- |
+| Gitee（默认） | `owner/repo` | 私人令牌（Private Token），需 `projects` 权限 | 浏览器经同源代理 `/api/gitee/*`，原生端直连 `gitee.com/api/v5/` |
+| GitHub | `owner/repo` | Fine-grained PAT，为该仓库授予 Contents 读写（Classic token 需 `repo`） | 两端直连 `api.github.com`（官方支持 CORS）；**单个文件 >1MB 自动改走 Git Data API**（blob → tree → commit → 更新 ref，冲突重试最多 3 次）；树被截断（`truncated`）时报错 |
+| GitLab | `group/sub/repo`（两段及以上） | Personal Access Token，需 `read_repository` + `write_repository`（或 `api`） | 两端直连 `gitlab.com/api/v4`（支持 CORS）；**仅支持 gitlab.com**，不支持自建实例；文件树按每页 100 分页；写入 / 删除用 `last_commit_id` 乐观锁，冲突时整轮重试 |
+
+> 旧版仅配置了 Gitee 的用户升级后数据源自动按 `gitee` 处理，无需重新配置。三家共用同一套文件契约，PC 端无需改动，任一数据源都能与移动端互通。
 
 ---
 
@@ -412,14 +423,20 @@ flowchart LR
 | 48 小时提醒 | 顶栏状态徽标在超过 48 小时未成功同步时变为橙色提醒 |
 | 提交信息 | `sync(anchor-mobile): YYYY-MM-DD HH:mm` |
 | 附件 | 上传写入 `attachments/`，删除仅解绑引用，不删远端文件 |
-| 令牌 | 只存本机，随请求走 `Authorization` 头透传，不写仓库、不进日志 |
+| 令牌 | 只存本机；Gitee 走查询参数 `access_token`，GitHub / GitLab 走 `Authorization: Bearer` 请求头；不写仓库、不进日志 |
 
-### 5.3 传输通道抽象（`sync/transport.ts`）
+### 5.3 传输通道与多数据源（`sync/transport.ts` / `remote.ts`）
 
-| 运行形态 | 通道 | 说明 |
-| --- | --- | --- |
-| 浏览器 / PWA | 同源 `/api/gitee/*` | 由 `server.mjs` 或边缘函数 `functions/api/gitee/[[path]].js` 转发到 `https://gitee.com/api/v5/`；方法白名单 `GET/POST/PUT/DELETE/OPTIONS`，对原始路径与解码后路径各做一次穿越校验，校验 `origin` / `pathname`，不打印令牌 |
-| Android 原生壳 | `CapacitorHttp` 直连 | 直接请求 `https://gitee.com/api/v5/`，不依赖代理（`CapacitorHttp.enabled = true`、`androidScheme: 'https'`） |
+| 数据源 | 运行形态 | 通道 | 说明 |
+| --- | --- | --- | --- |
+| Gitee | 浏览器 / PWA | 同源 `/api/gitee/*` | 由 `server.mjs` 或边缘函数 `functions/api/gitee/[[path]].js` 转发到 `https://gitee.com/api/v5/`；方法白名单 `GET/POST/PUT/DELETE/OPTIONS`，对原始路径与解码后路径各做一次穿越校验，校验 `origin` / `pathname`，不打印令牌 |
+| Gitee | Android 原生壳 | `CapacitorHttp` 直连 | 直接请求 `https://gitee.com/api/v5/`，不依赖代理（`CapacitorHttp.enabled = true`、`androidScheme: 'https'`） |
+| GitHub | 浏览器 / 原生壳 | `DirectTransport` 直连 | `fetch` / `CapacitorHttp` 直连 `https://api.github.com`，认证走 `Authorization: Bearer`；403 且 `x-ratelimit-remaining: 0` 单独归类为「接口限流」 |
+| GitLab | 浏览器 / 原生壳 | `DirectTransport` 直连 | `fetch` / `CapacitorHttp` 直连 `https://gitlab.com/api/v4`，认证走 `Authorization: Bearer`；项目路径与文件路径整段 URL 编码 |
+
+- `createTransport(provider)` 按数据源选通道与基地址（缺省 `gitee`）；
+- `createRemoteClient(config, transport)` 是业务层唯一入口，统一返回实现 `RemoteClient` 接口的客户端（8 个方法：`getBranch / getTree / getBlobText / getBlobBytes / getFileContent / putBytes / putFile / deleteFile`）；
+- 错误经 `mapRemoteHttpError` 统一映射，文案带数据源名称；`repoPath.ts` 负责按数据源校验与归一化仓库路径。
 
 ### 5.4 本地存储结构（IndexedDB `anchor-mobile-db` v3）
 
@@ -487,13 +504,13 @@ sequenceDiagram
 ```bash
 # 1. 改 package.json 的 version，并在 src/domain/changelog.ts 追加同版本条目
 # 2. 提交后打标签（标签版本号即 CI 注入构建产物的版本号）
-git tag v1.4.0
-git push origin v1.4.0
+git tag v1.5.0
+git push origin v1.5.0
 
 # 3. 等待 GitHub Actions "Android Release" 完成，Release 自动生成 APK 与 sha256
 ```
 
-当前版本 **1.4.0**（`vite.config.ts` 构建期注入 `VITE_APP_VERSION` / `VITE_APP_VERSION_CODE`，env 优先、缺省取 `package.json` 的 `version`）。
+当前版本 **1.5.0**（`vite.config.ts` 构建期注入 `VITE_APP_VERSION` / `VITE_APP_VERSION_CODE`，env 优先、缺省取 `package.json` 的 `version`）。
 
 ---
 
@@ -521,11 +538,12 @@ npm run cap:sync
 npm run android:build
 ```
 
-**同步配置三步**：
+**同步配置四步**：
 
-1. 在 Gitee 创建（或复用 PC 正在使用的）私有仓库，例如 `your-name/my-daily-report`；
-2. 生成具有 `projects` 读写权限的私人令牌；
-3. 打开 App → 设置 →「Gitee 同步设置」（或顶栏「立即同步」）→ 粘贴仓库地址（自动归一化为 `owner/repo`）→ 填分支（默认 `main`）→ 粘贴令牌 → 「测试连接」→ 输入即自动保存（无需点保存）→ 「立即双向同步」。
+1. 在 Gitee / GitHub / GitLab 任选一家创建（或复用 PC 正在使用的）私有仓库，例如 `your-name/my-daily-report`（GitLab 可用 `group/sub/repo`）；
+2. 生成对应平台、具备读写权限的令牌（权限见 4.10「数据源与权限」）；
+3. 打开 App → 设置 →「远程同步设置」（或顶栏「立即同步」）→ 顶部选择数据源 → 粘贴仓库地址（自动归一化为 `owner/repo`）→ 填分支（默认 `main`）→ 粘贴令牌 → 「测试连接」→ 输入即自动保存（无需点保存）；
+4. 点「立即双向同步」完成首轮拉取。
 
 ---
 
@@ -549,12 +567,14 @@ anchor-app/
 │   ├── store/workbench.ts       # Zustand 工作台：CRUD、收藏置顶、同步动作编排、状态指示
 │   ├── domain/                  # 与 PC 同源的纯函数
 │   │   ├── docDrag.ts           # 知识库拖拽落点判定（上下 20% 插入 / 中间 60% 移入）
-│   │   ├── changelog.ts         # 离线更新日志（当前 1.4.0 / 1.3.1 / 1.3.0 / 1.2.0 / 1.1.0 / 1.0.1）
+│   │   ├── changelog.ts         # 离线更新日志（当前 1.5.0 / 1.4.0 / 1.3.1 / 1.3.0 / 1.2.0 / 1.1.0 / 1.0.1）
 │   │   ├── poeticThemes.ts      # 11 套诗境皮肤 + 5 档强调色变量
 │   │   ├── search.ts            # searchWorkspace + searchDocs
 │   │   ├── docs.ts / docSync.ts / docMove.ts / docRoots.ts / projectColor.ts / imageCompress.ts
 │   │   └── …                    # 合并、日期、农历、日程、复盘、任务正文、便签、版本比较
 │   ├── sync/                    # engine.ts（同步引擎）/ manager.ts（自动触发）/ transport.ts（通道抽象）
+│   │                            # remote.ts（RemoteClient 接口 + 工厂）/ repoPath.ts（路径归一化）
+│   │                            # gitee.ts / github.ts / gitlab.ts（三家数据源客户端）
 │   ├── storage/db.ts            # IndexedDB v3（kv / docs / assets / docBlobs）与 localStorage 存储层
 │   ├── services/                # updater.ts（更新检查 + 版本号读取）/ codeHighlight.ts（代码高亮）
 │   └── lib/                     # runtimeCache.ts（Cache Storage 统计清理）/ share.ts（iOS 分享）/ clipboard.ts
@@ -573,21 +593,25 @@ anchor-app/
 
 ## 九、测试
 
-单元测试使用 Vitest，当前共 **21 个测试文件 / 183 个用例**，覆盖：
+单元测试使用 Vitest，当前共 **30 个测试文件 / 272 个用例**，覆盖：
 
 | 模块 | 用例数 | 模块 | 用例数 |
 | --- | ---: | --- | ---: |
 | `changelog` | 3 | `date` | 5 |
-| `docDrag` | 7 | `docMove` | 26 |
-| `docRoots` | 8 | `docSync` | 9 |
-| `docs` | 17 | `lunar` | 2 |
-| `merge` | 5 | `poeticThemes` | 5 |
-| `review` | 2 | `schedule` | 4 |
-| `search` | 7 | `stickies` | 6 |
-| `taskContent` | 4 | `updater` | 5 |
-| `runtimeCache` | 2 | `share` | 6 |
-| `cacheStats` | 4 | `workbench` | 29 |
-| `engine` | 27 | | |
+| `digest` | 3 | `docDrag` | 7 |
+| `docMove` | 26 | `docRoots` | 8 |
+| `docSync` | 9 | `docs` | 17 |
+| `lunar` | 2 | `merge` | 5 |
+| `poeticThemes` | 5 | `reminders` | 6 |
+| `review` | 2 | `reviewArchive` | 6 |
+| `schedule` | 4 | `search` | 7 |
+| `stickies` | 6 | `taskContent` | 4 |
+| `updater` | 5 | `backup` | 6 |
+| `runtimeCache` | 2 | `share` | 9 |
+| `cacheStats` | 4 | `workbench` | 34 |
+| `engine` | 27 | `github` | 13 |
+| `gitlab` | 16 | `remote` | 13 |
+| `repoPath` | 7 | `transport` | 11 |
 
 ```bash
 npm run test          # 单次运行
@@ -598,15 +622,16 @@ npm run test:watch    # 监听模式
 
 ## 十、已实现边界与已知限制
 
-**已实现（当前线上 v1.2.0）**
+**已实现（当前线上 v1.5.0）**
 
 - 5 个页签的完整核心链路：待办的列表 / 状态看板 / **项目看板**三视图、日程月历与未排期池、知识库目录树与文档阅读编辑、随手记、复盘；
 - 知识库全能力：新建文档 / 新建目录、行尾 `⋯` 操作面板、拖拽排序与跨目录移动（体感重做）、**「移动到…」目标目录面板**、**移动 / 排序可撤销**、**文件与目录收藏置顶**、重命名、创建副本、删除，含全库相对链接重写；
 - 文档预览：Markdown 渲染与编辑、**PDF 连续滚动预览**（pdfjs-dist + CMap 离线字体）、**HTML 只读预览**（禁用脚本）；
-- **设置分组列表 + 二级页**：主题（三态 + 11 套诗境 + 5 档强调色）、字体（4 档）、Gitee 同步（自动保存）、存储空间（分项清理）、关于锚点、离线更新日志；
-- **真实版本号**：`package.json` 1.2.0 + 构建期注入，设置与关于页显示 `v1.2.0`，更新日志离线内置；
+- **设置分组列表 + 二级页**：主题（三态 + 11 套诗境 + 5 档强调色）、字体（4 档）、远程同步（自动保存）、回收站、存储空间（分项清理）、关于锚点、离线更新日志；
+- **真实版本号**：`package.json` 1.5.0 + 构建期注入，设置与关于页显示 `v1.5.0`，更新日志离线内置；
 - 全局搜索覆盖任务 / 项目 / 随手记 / 知识库文档（标题、路径、已缓存正文）；
-- 与 PC 同一数据契约的双向同步（增量、合并、冲突重试、冲突副本、自动拉取与自动推送）；
+- 与 PC 同一数据契约的双向同步（增量、合并、冲突重试、冲突副本、自动拉取与自动推送），数据源支持 Gitee / GitHub / GitLab 三选一；
+- v1.4.0 新增：Android 待办到期本地提醒、回收站、复盘归档、今日摘要（iOS 仅有今日摘要）；
 - **iOS 分享给好友**（Web Share 优先，回退复制链接）；
 - PWA 自动更新与 Android APK 自动构建 / 发布 / App 内更新提示。
 
@@ -617,21 +642,23 @@ npm run test:watch    # 监听模式
 | 知识库多选与批量操作 | 未实现，仅支持单文件 / 单目录操作 |
 | 可编辑格式 | 仅 Markdown（`.md / .markdown`）可编辑；PDF / HTML 仅只读预览，HTML 预览禁用脚本 |
 | 全局搜索正文范围 | 知识库正文仅检索**已缓存**的文档；未缓存正文的文档只按标题 / 路径命中 |
-| PWA 与 APK 数据 | 各自独立的本地 IndexedDB，通过同一个 Gitee 仓库汇总，不直接互通 |
+| PWA 与 APK 数据 | 各自独立的本地 IndexedDB，通过同一个远端仓库汇总，不直接互通 |
 | iOS 形态 | 仅 PWA（添加到主屏幕），无原生 IPA；「分享给好友」入口也只在 iOS 显示 |
-| 版本号显示 | 当前 `1.2.0`（`package.json`）；构建期 `VITE_APP_VERSION` / `VITE_APP_VERSION_CODE` 覆盖，未注入时显示「未注入版本号」 |
+| 版本号显示 | 当前 `1.5.0`（`package.json`）；构建期 `VITE_APP_VERSION` / `VITE_APP_VERSION_CODE` 覆盖，未注入时显示「未注入版本号」 |
+| 同步数据源 | Gitee / GitHub / GitLab（仅 `gitlab.com`，不支持自建实例）；GitHub 无 1MB 单文件上限（大文件走 Git Data API，每次多 4 个请求）；知识库文档不入回收站（删除直接改远端） |
+| 本地提醒 | 仅 Android 原生壳（`@capacitor/local-notifications`）；iOS PWA 无本地通知能力，只有打开应用时的「今日摘要」 |
 | 覆盖安装升级 | 依赖同一签名密钥；密钥丢失则无法覆盖升级，只能卸载重装（本地未同步数据会丢） |
-| 解析统计 | `index.html` 引入了 `@tencent-ai/workbuddy-analytics` 统计脚本；业务数据仍只存在本机与用户自己的 Gitee 仓库 |
+| 解析统计 | `index.html` 引入了 `@tencent-ai/workbuddy-analytics` 统计脚本；业务数据仍只存在本机与用户自己的私有仓库 |
 
 ---
 
 ## 十一、安全与隐私
 
-- **数据归属**：待办、项目、随手记、知识库正文与附件只存在两处——手机本地 IndexedDB、你自己的 Gitee 私有仓库；项目本身不运行任何业务后端；
-- **令牌**：Gitee 令牌仅保存在本机（IndexedDB `kv` + localStorage 镜像），随请求经 `Authorization` 头透传，不写仓库、不进日志、不上传第三方；
-- **代理防护**：`server.mjs` 与边缘函数 `functions/api/gitee/[[path]].js` 对 `/api/gitee/*` 做方法白名单、原始 + 解码双道路径穿越校验、`origin` / `pathname` 校验，避免被当作开放代理或 SSRF 跳板；
+- **数据归属**：待办、项目、随手记、知识库正文与附件只存在两处——手机本地 IndexedDB、你自己的私有仓库（Gitee / GitHub / GitLab）；项目本身不运行任何业务后端；
+- **令牌**：同步令牌（Gitee / GitHub / GitLab 任意一家）仅保存在本机（IndexedDB `kv` + localStorage 镜像），不写仓库、不进日志、不上传第三方；Gitee 走查询参数 `access_token`，GitHub / GitLab 走 `Authorization: Bearer` 请求头；
+- **代理防护**：`server.mjs` 与边缘函数 `functions/api/gitee/[[path]].js` 对 `/api/gitee/*` 做方法白名单、原始 + 解码双道路径穿越校验、`origin` / `pathname` 校验，避免被当作开放代理或 SSRF 跳板；**该代理仅用于 Gitee，上游主机固定为 `gitee.com`**，GitHub / GitLab 由客户端直连官方 API，不经代理；
 - **写权限最小化**：引擎按分片判断差异后才写，`stickies.json` 与 `docRoots` 永不写入；
-- **危险操作确认**：「清除本地令牌与全部本地数据」需二次确认，只清本机，不动 Gitee 仓库与 PC 数据；
+- **危险操作确认**：「清除本地令牌与全部本地数据」需二次确认，只清本机，不动远端仓库与 PC 数据；
 - **静态资源**：`server.mjs` 对静态文件做 MIME 表匹配（含 `.mjs`，保障 PDF.js worker 以 `text/javascript` 返回）与路径越界回退首页处理；
 - **HTML 预览隔离**：知识库 HTML 文档以 `<iframe sandbox="">` 渲染，禁用脚本、内联事件与同源访问。
 

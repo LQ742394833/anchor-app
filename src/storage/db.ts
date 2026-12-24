@@ -96,14 +96,20 @@ export const EMPTY_SYNC_STATE: SyncState = {
   lastHeadSha: null,
 };
 
-/** 默认同步配置（未配置时 repo / token 为空） */
+/** 默认同步配置（未配置时 repo / token 为空；数据源默认 gitee，兼容旧版配置） */
 export const EMPTY_SYNC_CONFIG: SyncConfig = {
+  provider: 'gitee',
   repo: '',
   branch: 'main',
   token: '',
   autoPull: true,
   autoPush: false,
 };
+
+/** 校验并归一化数据源：非法值（含旧配置缺省）一律回落 gitee */
+export function normalizeProvider(value: unknown): SyncConfig['provider'] {
+  return value === 'github' || value === 'gitlab' || value === 'gitee' ? value : 'gitee';
+}
 
 /** 默认界面偏好：满船星河 + 航标绿强调 + 跟随系统深浅 + 中文 + 正常字号（与 PC 端默认配置对齐） */
 export const PREFS_VERSION = 2;
@@ -414,6 +420,7 @@ function readSyncConfigMirror(): SyncConfig | null {
     if (!parsed || typeof parsed !== 'object') return null;
     return {
       ...EMPTY_SYNC_CONFIG,
+      provider: normalizeProvider(parsed.provider),
       repo: typeof parsed.repo === 'string' ? parsed.repo : '',
       branch: typeof parsed.branch === 'string' && parsed.branch.trim() ? parsed.branch : 'main',
       token: typeof parsed.token === 'string' ? parsed.token : '',
@@ -441,7 +448,13 @@ function writeSyncConfigMirror(config: SyncConfig): void {
  * - 用户在界面主动清空配置时，镜像会同步清空，不会复活旧值。
  */
 export async function getSyncConfig(): Promise<SyncConfig> {
-  const stored: SyncConfig = { ...EMPTY_SYNC_CONFIG, ...((await kvGet<SyncConfig>('syncConfig')) ?? {}) };
+  const raw = (await kvGet<SyncConfig>('syncConfig')) ?? {};
+  // 旧版本写入的配置没有 provider 字段（或值非法），统一归一化为 gitee
+  const stored: SyncConfig = {
+    ...EMPTY_SYNC_CONFIG,
+    ...raw,
+    provider: normalizeProvider((raw as Partial<SyncConfig>).provider),
+  };
   if (hasSyncCredentials(stored)) return stored;
   const mirror = readSyncConfigMirror();
   if (mirror && hasSyncCredentials(mirror)) {
@@ -453,9 +466,11 @@ export async function getSyncConfig(): Promise<SyncConfig> {
 
 /** 保存同步配置（同时写 IndexedDB 与 localStorage 镜像，并申请持久化存储） */
 export async function saveSyncConfig(config: SyncConfig): Promise<void> {
-  await kvSet('syncConfig', config);
-  writeSyncConfigMirror(config);
-  if (hasSyncCredentials(config)) ensurePersistentStorage();
+  // 落盘前再归一化一次数据源，避免调用方传入非法值污染本地配置
+  const normalized: SyncConfig = { ...config, provider: normalizeProvider(config.provider) };
+  await kvSet('syncConfig', normalized);
+  writeSyncConfigMirror(normalized);
+  if (hasSyncCredentials(normalized)) ensurePersistentStorage();
 }
 
 /** 读取同步状态 */

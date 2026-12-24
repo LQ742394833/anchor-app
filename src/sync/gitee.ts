@@ -1,66 +1,30 @@
 import { SyncError } from '@/app-types';
 import type { HttpTransport } from './transport';
+import {
+  base64ToBytes,
+  base64ToUtf8,
+  bytesToBase64,
+  encodeRepoFilePath,
+  utf8ToBase64,
+  type ContentWriteResult,
+  type RemoteBranch,
+  type RemoteClient,
+  type RemoteClientOptions,
+  type RemoteTreeEntry,
+  type RemoteWriteOptions,
+} from './remote';
+import { normalizeRepoPath, parseRepoPath } from './repoPath';
 
 /**
- * Gitee OpenAPI v5 轻量客户端。
- * 只封装同步引擎需要的 5 个接口：分支 HEAD、递归文件树、Blob 读取、新增文件、更新文件。
+ * Gitee OpenAPI v5 客户端（RemoteClient 的一家实现）。
+ * 只封装同步引擎需要的接口：分支 HEAD、递归文件树、Blob 读取、contents 读写删。
  * 所有请求由注入的 `HttpTransport` 发出（浏览器走同源边缘代理，Capacitor 走原生直连）。
+ *
+ * 兼容性：编码工具与共享类型统一定义在 `./remote`，这里原样再导出，旧 import 路径不受影响。
  */
 
-/** 仓库中远端文件树的单条记录 */
-export interface RemoteTreeEntry {
-  path: string;
-  /** git blob sha */
-  sha: string;
-  /** 文件字节数，目录为 0 */
-  size: number;
-  /** blob / tree */
-  type: string;
-}
-
-/** 远端分支信息 */
-export interface RemoteBranch {
-  name: string;
-  /** 分支 HEAD 指向的 commit sha */
-  sha: string;
-}
-
-/** 内容接口返回（POST/PUT contents） */
-export interface ContentWriteResult {
-  /** 新建/更新后的文件 blob sha（部分响应可能缺失） */
-  sha: string | null;
-}
-
-/** UTF-8 文本编码为 Base64（分片拼接，避免大文件触发 String.fromCharCode 参数上限） */
-export function utf8ToBase64(text: string): string {
-  const bytes = new TextEncoder().encode(text);
-  return bytesToBase64(bytes);
-}
-
-/** 字节数组编码为 Base64 */
-export function bytesToBase64(bytes: Uint8Array): string {
-  let binary = '';
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
-  }
-  return btoa(binary);
-}
-
-/** Base64 解码为 UTF-8 文本（Gitee Blob 接口返回 content 为 base64） */
-export function base64ToUtf8(base64: string): string {
-  return new TextDecoder('utf-8').decode(base64ToBytes(base64));
-}
-
-/** Base64 解码为字节数组 */
-export function base64ToBytes(base64: string): Uint8Array {
-  const binary = atob(base64.replace(/\s+/g, ''));
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
-}
+export { base64ToBytes, base64ToUtf8, bytesToBase64, utf8ToBase64, normalizeRepoPath, parseRepoPath };
+export type { ContentWriteResult, RemoteBranch, RemoteTreeEntry };
 
 /** 把 HTTP 错误响应归类为 SyncError（供 UI 给出可读提示） */
 function toSyncError(status: number, data: unknown, fallback: string): SyncError {
@@ -87,46 +51,14 @@ function toSyncError(status: number, data: unknown, fallback: string): SyncError
 }
 
 /**
- * 归一化仓库路径：
- * - 兼容用户直接粘贴完整仓库地址（`https://gitee.com/owner/repo`、`git@gitee.com:owner/repo.git`）；
- * - 去掉查询串 / hash、`.git` 后缀与首尾斜杠；
- * - 非 Gitee 域名不做剥离，交由 parseRepoPath 报格式错误。
+ * 归一化仓库路径与解析逻辑已统一收口到 `./repoPath`（按数据源区分规则）；
+ * 本文件保留原导出名，保证旧 import（`@/sync/gitee`）行为不变。
  */
-export function normalizeRepoPath(input: string): string {
-  let s = input.trim();
-  if (!s) return '';
-  s = s.replace(/[?#].*$/, '');
-  s = s.replace(/^(?:https?:\/\/)?(?:www\.)?gitee\.com\//i, '');
-  s = s.replace(/^git@gitee\.com:/i, '');
-  s = s.replace(/\.git$/i, '');
-  s = s.replace(/^\/+|\/+$/g, '');
-  return s;
-}
 
-/** 解析 `owner/repo` 形式的仓库路径（自动兼容完整 Gitee 地址），非法时抛 SyncError(config) */
-export function parseRepoPath(repo: string): { owner: string; repo: string } {
-  const normalized = normalizeRepoPath(repo);
-  const parts = normalized.split('/');
-  if (
-    parts.length !== 2 ||
-    !parts[0] ||
-    !parts[1] ||
-    /\s/.test(normalized) ||
-    parts.some((p) => !/^[A-Za-z0-9._-]+$/.test(p))
-  ) {
-    throw new SyncError(
-      'config',
-      0,
-      '仓库路径格式应为 owner/repo（例如 xiaoaijun/my-daily-report），可直接粘贴 Gitee 仓库地址，但不要填源码仓库',
-    );
-  }
-  return { owner: parts[0], repo: parts[1] };
-}
-
-export class GiteeClient {
+export class GiteeClient implements RemoteClient {
   constructor(
     private readonly transport: HttpTransport,
-    private readonly opts: { owner: string; repo: string; token: string },
+    private readonly opts: RemoteClientOptions,
   ) {}
 
   /** 发起请求并做状态码校验；access_token 仅作为查询参数随请求发出 */
@@ -204,10 +136,7 @@ export class GiteeClient {
 
   /** 通过内容接口读取指定路径的文件（返回文本与当前 blob sha，便于重新拉取最新基线） */
   async getFileContent(path: string, branch: string): Promise<{ text: string; sha: string | null }> {
-    const encodedPath = path
-      .split('/')
-      .map((seg) => encodeURIComponent(seg))
-      .join('/');
+    const encodedPath = encodeRepoFilePath(path);
     const data = await this.call<{ content?: string; encoding?: string; sha?: string }>(
       'GET',
       `repos/${this.opts.owner}/${this.opts.repo}/contents/${encodedPath}`,
@@ -228,12 +157,9 @@ export class GiteeClient {
   async putBytes(
     path: string,
     bytes: Uint8Array,
-    opts: { branch: string; message: string; sha?: string | null },
+    opts: RemoteWriteOptions,
   ): Promise<ContentWriteResult> {
-    const encodedPath = path
-      .split('/')
-      .map((seg) => encodeURIComponent(seg))
-      .join('/');
+    const encodedPath = encodeRepoFilePath(path);
     const body = {
       content: bytesToBase64(bytes),
       message: opts.message,
@@ -263,12 +189,9 @@ export class GiteeClient {
   async putFile(
     path: string,
     contentText: string,
-    opts: { branch: string; message: string; sha?: string | null },
+    opts: RemoteWriteOptions,
   ): Promise<ContentWriteResult> {
-    const encodedPath = path
-      .split('/')
-      .map((seg) => encodeURIComponent(seg))
-      .join('/');
+    const encodedPath = encodeRepoFilePath(path);
     const body = {
       content: utf8ToBase64(contentText),
       message: opts.message,
@@ -298,10 +221,7 @@ export class GiteeClient {
     path: string,
     opts: { branch: string; message: string; sha: string },
   ): Promise<void> {
-    const encodedPath = path
-      .split('/')
-      .map((seg) => encodeURIComponent(seg))
-      .join('/');
+    const encodedPath = encodeRepoFilePath(path);
     await this.call<unknown>(
       'DELETE',
       `repos/${this.opts.owner}/${this.opts.repo}/contents/${encodedPath}`,

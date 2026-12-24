@@ -19,6 +19,7 @@ import type { HttpTransport, TransportRequest, TransportResponse } from '../tran
 
 /** 测试用配置：仓库 owner/repo，分支 main，假令牌 */
 const CONFIG: SyncConfig = {
+  provider: 'gitee',
   repo: 'tester/anchor-data',
   branch: 'main',
   token: 'fake-token',

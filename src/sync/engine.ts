@@ -1,11 +1,17 @@
-import { SyncError, type ShardKey, type SyncConfig, type SyncOutcome } from '@/app-types';
+import {
+  SYNC_PROVIDER_LABEL,
+  SyncError,
+  type ShardKey,
+  type SyncConfig,
+  type SyncOutcome,
+} from '@/app-types';
 import { normalizeDocRelPath, type DocEntry } from '@/domain/docs';
 import { extractRelativeMdLinkTargets } from '@/domain/docMove';
 import { buildConflictCopyRelPath, isManageableDocPath, isMarkdownDocPath } from '@/domain/docSync';
 import { createEmptyWorkspace, mergeWorkspaces } from '@/domain/merge';
 import { todayStr } from '@/domain/date';
 import type { Meta, Note, Project, Task, WorkspaceData } from '@/domain/types';
-import { GiteeClient, parseRepoPath, type RemoteTreeEntry } from './gitee';
+import { createRemoteClient, type RemoteClient, type RemoteTreeEntry } from './remote';
 import type { HttpTransport } from './transport';
 import {
   deleteCachedDoc,
@@ -209,8 +215,7 @@ async function attemptSync(
   transport: HttpTransport,
 ): Promise<SyncRunResult> {
   const startedAt = Date.now();
-  const { owner, repo } = parseRepoPath(config.repo);
-  const client = new GiteeClient(transport, { owner, repo, token: config.token.trim() });
+  const client = createRemoteClient(config, transport);
 
   // 1. 拉取分支 HEAD 与全仓文件树（仅 1 次请求）
   const branch = await client.getBranch(config.branch || 'main');
@@ -418,7 +423,7 @@ async function attemptSync(
 
 /** 文档同步上下文 */
 interface DocSyncContext {
-  client: GiteeClient;
+  client: RemoteClient;
   branch: string;
   message: string;
   docsBaseShas: Record<string, string>;
@@ -614,7 +619,7 @@ export async function runSync(
   transport: HttpTransport,
 ): Promise<SyncRunResult> {
   if (!config.repo.trim() || !config.token.trim()) {
-    throw new SyncError('config', 0, '请先填写 Gitee 仓库路径与私人令牌');
+    throw new SyncError('config', 0, `请先填写 ${SYNC_PROVIDER_LABEL[config.provider] ?? SYNC_PROVIDER_LABEL.gitee} 仓库路径与私人令牌`);
   }
 
   let lastErr: unknown = null;
@@ -633,14 +638,27 @@ export async function runSync(
 
 /** 测试连接：验证仓库路径、分支与令牌是否可用 */
 export async function testConnection(
-  config: Pick<SyncConfig, 'repo' | 'branch' | 'token'>,
+  config: Pick<SyncConfig, 'repo' | 'branch' | 'token'> & {
+    provider?: SyncConfig['provider'];
+  },
   transport: HttpTransport,
 ): Promise<{ ok: true; branch: string; sha: string }> {
+  // 未指定数据源时沿用旧行为（按 gitee 处理）；数据源只影响提示文案与客户端构造，不参与连接校验
+  const provider = config.provider ?? 'gitee';
   if (!config.repo.trim() || !config.token.trim()) {
-    throw new SyncError('config', 0, '请先填写 Gitee 仓库路径与私人令牌');
+    throw new SyncError('config', 0, `请先填写 ${SYNC_PROVIDER_LABEL[provider]} 仓库路径与私人令牌`);
   }
-  const { owner, repo } = parseRepoPath(config.repo);
-  const client = new GiteeClient(transport, { owner, repo, token: config.token.trim() });
+  const client = createRemoteClient(
+    {
+      provider,
+      repo: config.repo,
+      branch: config.branch,
+      token: config.token,
+      autoPull: false,
+      autoPush: false,
+    },
+    transport,
+  );
   const branch = await client.getBranch(config.branch || 'main');
   return { ok: true, branch: branch.name, sha: branch.sha };
 }
