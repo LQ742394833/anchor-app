@@ -41,6 +41,16 @@ export const CHANGELOG_TYPE_LABEL: Record<ChangelogItem['type'], string> = {
  */
 export const CHANGELOG: ReadonlyArray<ChangelogEntry> = [
   {
+    version: '1.3.1',
+    date: '2026-12-24',
+    title: '旧机型兼容性兜底：不再白屏',
+    items: [
+      { type: 'fix', text: '修复部分 Android 手机安装后白屏：系统 WebView 版本过低时改为显示可读的「启动诊断」页面，给出更新 WebView 的指引与诊断信息，不再整页空白' },
+      { type: 'fix', text: '启动阶段发生异常时直接展示错误信息与「重新加载」按钮，便于定位问题' },
+      { type: 'opt', text: '为旧版 WebView 补齐脚本运行时能力，并降低脚本语法目标，提升老旧机型启动成功率' },
+    ],
+  },
+  {
     version: '1.3.0',
     date: '2026-12-24',
     title: '数据安全感 + 效率提升 + 细节打磨',

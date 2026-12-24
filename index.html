@@ -16,6 +16,345 @@
     <title>锚点 Anchor</title>
     <script>
       /*
+       * 启动兜底与旧内核诊断脚本（必须保持 ES5 语法，且在业务模块加载前同步执行）。
+       * 职责：
+       * 1. 对缺失的新 JS API 做最小补丁（仅补缺失项，不改变现代环境行为）；
+       * 2. 探测 @layer / color-mix 等 CSS 能力，系统 WebView 内核过旧时直接渲染可读诊断页而不是白屏；
+       * 3. 监听启动期脚本错误、未处理 Promise 拒绝与启动超时，应用未成功挂载时把错误信息渲染成可读卡片。
+       * 协作对象：src/main.tsx（读取 __anchorCompatBlocked 跳过挂载、挂载成功后写入 __anchorBooted）。
+       */
+      (function () {
+        var w = window;
+        var missingApis = [];
+
+        // ---------- 1. 最小 API 补丁（只补缺失项） ----------
+        // highlight.js / lowlight 在模块顶层调用 Object.hasOwn，缺失时 React 根本没机会挂载
+        if (typeof Object.hasOwn !== 'function') {
+          missingApis.push('Object.hasOwn');
+          Object.hasOwn = function (obj, prop) {
+            if (obj === null || obj === undefined) {
+              throw new TypeError('Cannot convert undefined or null to object');
+            }
+            return Object.prototype.hasOwnProperty.call(Object(obj), prop);
+          };
+        }
+        if (typeof String.prototype.replaceAll !== 'function') {
+          missingApis.push('String.prototype.replaceAll');
+          String.prototype.replaceAll = function (search, replacement) {
+            if (Object.prototype.toString.call(search) === '[object RegExp]') {
+              if (!search.global) {
+                throw new TypeError('replaceAll must be called with a global RegExp');
+              }
+              return this.replace(search, replacement);
+            }
+            return this.split(String(search)).join(String(replacement));
+          };
+        }
+        if (typeof Array.prototype.at !== 'function') {
+          missingApis.push('Array.prototype.at');
+          Object.defineProperty(Array.prototype, 'at', {
+            configurable: true,
+            writable: true,
+            value: function (index) {
+              var len = this.length >>> 0;
+              var n = Number(index) || 0;
+              if (n < 0) n += len;
+              if (n < 0 || n >= len) return undefined;
+              return this[n];
+            },
+          });
+        }
+        if (typeof String.prototype.at !== 'function') {
+          missingApis.push('String.prototype.at');
+          Object.defineProperty(String.prototype, 'at', {
+            configurable: true,
+            writable: true,
+            value: function (index) {
+              var s = String(this);
+              var n = Number(index) || 0;
+              if (n < 0) n += s.length;
+              if (n < 0 || n >= s.length) return undefined;
+              return s.charAt(n);
+            },
+          });
+        }
+        if (typeof w.crypto === 'undefined' || typeof w.crypto.randomUUID !== 'function') {
+          missingApis.push('crypto.randomUUID');
+          if (typeof w.crypto !== 'undefined' && typeof w.crypto.getRandomValues === 'function') {
+            try {
+              Object.defineProperty(w.crypto, 'randomUUID', {
+                configurable: true,
+                writable: true,
+                value: function () {
+                  var bytes = new Uint8Array(16);
+                  w.crypto.getRandomValues(bytes);
+                  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+                  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+                  var hex = [];
+                  for (var i = 0; i < 16; i += 1) {
+                    var h = bytes[i].toString(16);
+                    hex.push(h.length === 1 ? '0' + h : h);
+                  }
+                  return hex.slice(0, 4).join('') + '-' + hex.slice(4, 6).join('') + '-' +
+                    hex.slice(6, 8).join('') + '-' + hex.slice(8, 10).join('') + '-' + hex.slice(10, 16).join('');
+                },
+              });
+            } catch (e) {}
+          }
+        }
+        // FIXME: JSON 退化实现不支持函数、循环引用、Date/Map 等特殊类型，仅作启动兜底，业务代码不应依赖其完整语义
+        if (typeof w.structuredClone !== 'function') {
+          missingApis.push('structuredClone');
+          w.structuredClone = function (value) {
+            if (value === undefined) return undefined;
+            return JSON.parse(JSON.stringify(value));
+          };
+        }
+        if (typeof Promise !== 'undefined' && typeof Promise.withResolvers !== 'function') {
+          missingApis.push('Promise.withResolvers');
+          Promise.withResolvers = function () {
+            var resolveFn;
+            var rejectFn;
+            var promise = new Promise(function (resolve, reject) {
+              resolveFn = resolve;
+              rejectFn = reject;
+            });
+            return { promise: promise, resolve: resolveFn, reject: rejectFn };
+          };
+        }
+
+        // ---------- 2. CSS 能力探测 ----------
+        // Tailwind v4 产物：@layer 需 Chromium ≥ 99，color-mix() 需 Chromium ≥ 111；缺失时整份样式会失效导致白屏
+        var hasLayer = typeof w.CSSLayerBlockRule !== 'undefined';
+        var hasColorMix = !!(w.CSS && typeof w.CSS.supports === 'function' && w.CSS.supports('color', 'color-mix(in srgb, red, blue)'));
+        var compatOk = hasLayer && hasColorMix;
+        if (!compatOk) w.__anchorCompatBlocked = true;
+
+        // ---------- 3. 诊断页渲染 ----------
+        var diagShown = false;
+        var diagKind = '';
+        var diagDetails = [];
+
+        var KIND_META = {
+          webview: {
+            title: '当前系统 WebView 版本过低',
+            summary: '锚点依赖较新的系统内核渲染界面，当前设备的 WebView 内核过旧，页面无法正常显示。请更新「Android System WebView」或「Chrome」后重新打开应用。',
+          },
+          error: {
+            title: '锚点启动时出错',
+            summary: '应用在启动阶段发生异常。可先点「重新加载」重试；若反复出现，请把下方诊断信息复制反馈给开发者。',
+          },
+          timeout: {
+            title: '锚点启动超时',
+            summary: '应用长时间没有完成初始化。可先点「重新加载」重试；若仍无响应，请先把系统 WebView 更新到最新版本。',
+          },
+        };
+
+        function escapeHtml(text) {
+          return String(text === null || text === undefined ? '' : text)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+        }
+
+        function matchVersion(re, fallback) {
+          var m = re.exec(navigator.userAgent || '');
+          return m ? m[1] : fallback;
+        }
+
+        function collectInfo() {
+          var meta = KIND_META[diagKind] || KIND_META.error;
+          var lines = [];
+          lines.push('问题类型：' + meta.title);
+          lines.push('时间：' + new Date().toLocaleString());
+          lines.push('User-Agent：' + (navigator.userAgent || '(未知)'));
+          lines.push('Android 版本：' + matchVersion(/Android\s+([\d.]+)/, '未识别'));
+          lines.push('Chrome / WebView 内核版本：' + matchVersion(/Chrome\/([\d.]+)/, '未识别'));
+          lines.push('CSS @layer（需 Chromium ≥ 99）：' + (hasLayer ? '支持' : '不支持'));
+          lines.push('CSS color-mix()（需 Chromium ≥ 111）：' + (hasColorMix ? '支持' : '不支持'));
+          lines.push('已补丁的缺失 API：' + (missingApis.length ? missingApis.join('、') : '无'));
+          for (var i = 0; i < diagDetails.length; i += 1) {
+            if (diagDetails[i]) lines.push('---');
+            if (diagDetails[i]) lines.push(diagDetails[i]);
+          }
+          return lines.join('\n');
+        }
+
+        function updateDiagInfo() {
+          var el = document.getElementById('anchor-diag-info');
+          if (el) el.textContent = collectInfo();
+        }
+
+        function fallbackCopy(text, done) {
+          try {
+            var ta = document.createElement('textarea');
+            ta.value = text;
+            ta.setAttribute('readonly', 'readonly');
+            ta.style.position = 'fixed';
+            ta.style.top = '0';
+            ta.style.left = '0';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            ta.setSelectionRange(0, ta.value.length);
+            var ok = document.execCommand('copy');
+            document.body.removeChild(ta);
+            done(!!ok);
+          } catch (e) {
+            done(false);
+          }
+        }
+
+        function bindDiagButtons() {
+          var reloadBtn = document.getElementById('anchor-diag-reload');
+          var copyBtn = document.getElementById('anchor-diag-copy');
+          if (reloadBtn) {
+            reloadBtn.onclick = function () {
+              w.location.reload();
+            };
+          }
+          if (copyBtn) {
+            copyBtn.onclick = function () {
+              var status = document.getElementById('anchor-diag-status');
+              var mark = function (ok) {
+                if (status) {
+                  status.textContent = ok ? '已复制诊断信息，可直接粘贴反馈。' : '复制失败，请手动长按上方诊断信息复制。';
+                }
+              };
+              var text = collectInfo();
+              if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+                navigator.clipboard.writeText(text).then(function () {
+                  mark(true);
+                }, function () {
+                  fallbackCopy(text, mark);
+                });
+              } else {
+                fallbackCopy(text, mark);
+              }
+            };
+          }
+        }
+
+        function renderDiagnostic(kind, detail) {
+          // 脚本位于 head，可能早于 body 解析；延迟到 DOMContentLoaded 再渲染
+          if (!document.body) {
+            document.addEventListener('DOMContentLoaded', function () {
+              renderDiagnostic(kind, detail);
+            });
+            return;
+          }
+          if (diagShown) {
+            if (detail) {
+              diagDetails.push(detail);
+              updateDiagInfo();
+            }
+            return;
+          }
+          diagShown = true;
+          diagKind = kind;
+          if (detail) diagDetails.push(detail);
+
+          var meta = KIND_META[kind] || KIND_META.error;
+          var root = document.getElementById('mobile-root');
+          if (!root) {
+            root = document.createElement('div');
+            root.id = 'mobile-root';
+            document.body.appendChild(root);
+          }
+          // 诊断页全部使用内联样式：CSS 产物在旧内核上整体失效时仍保证可读
+          document.documentElement.style.background = '#0E0E14';
+          document.body.style.margin = '0';
+          document.body.style.background = '#0E0E14';
+
+          var html = '';
+          html += '<div style="min-height:100vh;box-sizing:border-box;padding:28px 20px 40px;background:#0E0E14;color:#E8E8EE;font:14px/1.7 -apple-system,BlinkMacSystemFont,\'HarmonyOS Sans SC\',\'PingFang SC\',\'Microsoft YaHei\',sans-serif;">';
+          html += '<div style="max-width:560px;margin:0 auto;">';
+          html += '<div style="display:inline-block;padding:2px 8px;border-radius:999px;background:#2A1F12;color:#E0B25A;font-size:12px;margin-bottom:12px;">启动诊断</div>';
+          html += '<div style="font-size:20px;font-weight:700;margin:0 0 8px;line-height:1.4;">' + escapeHtml(meta.title) + '</div>';
+          html += '<div style="color:#A9AEBB;margin:0 0 18px;">' + escapeHtml(meta.summary) + '</div>';
+          if (kind === 'webview') {
+            html += '<div style="border:1px solid #2B3140;border-radius:12px;background:#151823;padding:12px 16px;margin:0 0 14px;">';
+            html += '<div style="color:#8B92A3;font-size:12px;margin:0 0 6px;">如何解决</div>';
+            html += '<ol style="margin:0;padding-left:20px;color:#C9CEDB;">';
+            html += '<li>打开手机「应用商店」，搜索「Android System WebView」与「Chrome」，都更新到最新版本。</li>';
+            html += '<li>部分机型由系统自带「WebView 服务」提供内核，可在「设置 → 应用 → 显示系统应用」中查看 Android System WebView / WebView 服务的版本。</li>';
+            html += '<li>更新完成后回到本应用，点下方「重新加载」；若仍提示，请重启手机后再试。</li>';
+            html += '</ol>';
+            html += '</div>';
+          }
+          html += '<div style="border:1px solid #2B3140;border-radius:12px;background:#151823;padding:12px 16px;margin:0 0 14px;">';
+          html += '<div style="color:#8B92A3;font-size:12px;margin:0 0 6px;">诊断信息</div>';
+          html += '<pre id="anchor-diag-info" style="margin:0;white-space:pre-wrap;word-break:break-all;font:12px/1.65 ui-monospace,SFMono-Regular,Consolas,monospace;color:#C9CEDB;"></pre>';
+          html += '</div>';
+          html += '<div style="display:flex;gap:10px;flex-wrap:wrap;">';
+          html += '<button id="anchor-diag-reload" type="button" style="flex:1;min-width:120px;height:42px;border-radius:10px;border:1px solid #3A4254;background:#1B2030;color:#E8E8EE;font-size:14px;">重新加载</button>';
+          html += '<button id="anchor-diag-copy" type="button" style="flex:1;min-width:120px;height:42px;border-radius:10px;border:0;background:#D6A84B;color:#1A1408;font-size:14px;font-weight:600;">复制诊断信息</button>';
+          html += '</div>';
+          html += '<div id="anchor-diag-status" style="color:#8B92A3;font-size:12px;margin-top:10px;min-height:18px;"></div>';
+          html += '</div></div>';
+          root.innerHTML = html;
+
+          updateDiagInfo();
+          bindDiagButtons();
+        }
+
+        // ---------- 4. 启动期错误监听 ----------
+        function handleError(ev) {
+          var target = ev && ev.target;
+          var detail = '';
+          if (target && target !== w && target !== document) {
+            // 只关心同源入口脚本加载失败，忽略第三方脚本（统计 SDK 等）、图片、样式等资源错误
+            if (target.tagName !== 'SCRIPT') return;
+            var src = target.src || '';
+            var origin = location.origin || (location.protocol + '//' + location.host);
+            if (!src || src.indexOf(origin) !== 0) return;
+            detail = '入口脚本加载失败：' + src;
+          } else {
+            if (w.__anchorBooted) return;
+            var err = ev && ev.error ? ev.error : null;
+            var msg = (ev && ev.message) || (err && err.message) || '未知脚本错误';
+            detail = '错误：' + msg;
+            if (ev && ev.filename) {
+              detail += '\n位置：' + ev.filename + ':' + (ev.lineno || 0) + ':' + (ev.colno || 0);
+            }
+            if (err && err.stack) {
+              detail += '\n堆栈：\n' + err.stack;
+            }
+          }
+          renderDiagnostic(w.__anchorCompatBlocked ? 'webview' : 'error', detail);
+        }
+
+        function handleRejection(ev) {
+          if (w.__anchorBooted) return;
+          var reason = ev && ev.reason;
+          var msg = '未处理的 Promise 拒绝：' + (reason && reason.message ? reason.message : (typeof reason === 'string' ? reason : '未知原因'));
+          if (reason && reason.stack) msg += '\n堆栈：\n' + reason.stack;
+          renderDiagnostic(w.__anchorCompatBlocked ? 'webview' : 'error', msg);
+        }
+
+        w.addEventListener('error', handleError, true);
+        w.addEventListener('unhandledrejection', handleRejection);
+
+        // CSS 能力不足：等 body 可渲染后直接展示诊断页（React 会被 __anchorCompatBlocked 挡住不挂载）
+        function bootCheck() {
+          if (!compatOk) renderDiagnostic('webview', '');
+        }
+        if (document.readyState === 'loading') {
+          document.addEventListener('DOMContentLoaded', bootCheck);
+        } else {
+          bootCheck();
+        }
+
+        // 启动超时看门狗：10 秒内既未成功挂载、也未进入兼容性拦截，则展示诊断页避免一直白屏
+        w.setTimeout(function () {
+          if (w.__anchorBooted || w.__anchorCompatBlocked || diagShown) return;
+          renderDiagnostic('timeout', '');
+        }, 10000);
+      })();
+    </script>
+    <script>
+      /*
        * 首帧主题预挂载：在业务 JS 加载前先按本地缓存偏好写入 data-skin / data-theme / data-accent，
        * 避免冷启动闪白（与 PC 端 index.html 的首帧脚本同思路，但只读取移动端自己的偏好键）。
        */

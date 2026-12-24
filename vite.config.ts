@@ -144,6 +144,9 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    // 语法降级目标：老旧 Android WebView（内核低于 Chrome 87）可能无法解析新语法，
+    // 交给 esbuild 转译到 Chrome 80 / Safari 13 可解析的层级（只降语法，缺失 API 由 index.html 首帧补丁兜底）
+    target: ['es2019', 'chrome80', 'safari13'],
     rollupOptions: {
       output: {
         // 把 React 运行时与图标库拆成稳定分包，业务代码更新不失效缓存
