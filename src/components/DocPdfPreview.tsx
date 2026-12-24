@@ -119,16 +119,23 @@ export function DocPdfPreview(props: { relPath: string }) {
   const [currentPage, setCurrentPage] = useState(1);
   const [visiblePages, setVisiblePages] = useState<Set<number>>(() => new Set([1, 2]));
 
+  // 滚动容器只会在 PDF 加载完成后才挂载：用回调 ref 同步到状态，等容器真正出现后再监听宽度
+  // TODO 待重做：旧写法在挂载时 hostRef.current 为 null 直接 return，导致「适合宽度」永远按 100% 渲染、页面左右被裁切
+  const [hostEl, setHostEl] = useState<HTMLDivElement | null>(null);
+  const setHost = useCallback((el: HTMLDivElement | null) => {
+    hostRef.current = el;
+    setHostEl(el);
+  }, []);
+
   // 容器宽度变化时重算「适宽」缩放
   useEffect(() => {
-    const el = hostRef.current;
-    if (!el) return;
-    const sync = () => setContainerWidth(el.clientWidth);
+    if (!hostEl) return;
+    const sync = () => setContainerWidth(hostEl.clientWidth);
     sync();
     const ro = new ResizeObserver(sync);
-    ro.observe(el);
+    ro.observe(hostEl);
     return () => ro.disconnect();
-  }, []);
+  }, [hostEl]);
 
   // 读取并解析 PDF
   useEffect(() => {
@@ -353,7 +360,7 @@ export function DocPdfPreview(props: { relPath: string }) {
 
       {/* 页面滚动区 */}
       <div
-        ref={hostRef}
+        ref={setHost}
         className="m-scroll"
         onScroll={handleScroll}
         style={{ flex: 1, minHeight: 0, overflow: 'auto', paddingBottom: 8, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}

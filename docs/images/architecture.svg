@@ -34,12 +34,13 @@
   </g>
   <rect x="320" y="176" width="48" height="27" rx="8" fill="#EAF2F7"/>
   <text x="344" y="194" text-anchor="middle" font-size="12.5" fill="#33475A">复盘</text>
-  <text x="68" y="232" font-size="11.5" fill="#4A616A">顶栏：全局搜索 · 同步刷新 · 深浅切换 · 外观字号 · 同步设置</text>
-  <text x="68" y="256" font-size="11.5" fill="#4A616A">浮层：待办编辑 / 随手记编辑 / 文档阅读 / 搜索 / 外观 / 同步</text>
-  <text x="68" y="290" font-size="11" fill="#81969E">React 19 · TypeScript · Vite · Zustand · lucide-react · idb</text>
+  <text x="68" y="226" font-size="11.5" fill="#4A616A">顶栏：全局搜索 · 立即同步（同步中旋转）· 设置</text>
+  <text x="68" y="248" font-size="11.5" fill="#4A616A">设置：主题 / 字体 / 同步 / 存储空间 / 关于 / 更新日志</text>
+  <text x="68" y="270" font-size="11.5" fill="#4A616A">浮层：编辑抽屉 / 文档阅读 / 移动到… / 搜索 / 同步</text>
+  <text x="68" y="298" font-size="11" fill="#81969E">React 19 · TS · Vite · Zustand · idb · pdfjs-dist</text>
 
   <!-- 卡片 B：本地存储 -->
-  <rect x="48" y="316" width="340" height="222" rx="14" fill="#FFFFFF" stroke="#DCE4EA" stroke-width="1.4" filter="url(#shadow)"/>
+  <rect x="48" y="316" width="340" height="262" rx="14" fill="#FFFFFF" stroke="#DCE4EA" stroke-width="1.4" filter="url(#shadow)"/>
   <text x="68" y="348" font-size="15.5" font-weight="700" fill="#16212B">本地存储 · 离线优先</text>
   <line x1="68" y1="361" x2="368" y2="361" stroke="#E8EEF2" stroke-width="1"/>
   <g font-size="11.5">
@@ -48,22 +49,26 @@
     <circle cx="74" cy="416" r="3.5" fill="#2B7FA8"/>
     <text x="86" y="420" fill="#33475A"><tspan font-weight="700">docs</tspan> — 按需拉取的 Markdown 正文与基线 SHA</text>
     <circle cx="74" cy="444" r="3.5" fill="#2B7FA8"/>
-    <text x="86" y="448" fill="#33475A"><tspan font-weight="700">assets</tspan> — 图片附件与文档资源的 Blob 缓存</text>
+    <text x="86" y="448" fill="#33475A"><tspan font-weight="700">assets</tspan> — 图片附件 Blob 缓存（含 sha 校验）</text>
+    <circle cx="74" cy="472" r="3.5" fill="#2B7FA8"/>
+    <text x="86" y="476" fill="#33475A"><tspan font-weight="700">docBlobs</tspan> — PDF 等二进制文档缓存</text>
+    <circle cx="74" cy="500" r="3.5" fill="#2B7FA8"/>
+    <text x="86" y="504" fill="#33475A"><tspan font-weight="700">kv</tspan> — 另含收藏置顶 <tspan font-weight="700">pinnedDocs</tspan></text>
   </g>
-  <text x="68" y="482" font-size="11" fill="#81969E">IndexedDB「anchor-mobile-db v2」</text>
-  <text x="68" y="503" font-size="11" fill="#81969E">localStorage 偏好首帧缓存 + 同步配置镜像</text>
-  <text x="68" y="524" font-size="11" fill="#81969E">申请持久化存储，断网也能秒开并继续编辑</text>
+  <text x="68" y="530" font-size="11" fill="#81969E">IndexedDB「anchor-mobile-db v3」· 四个 store</text>
+  <text x="68" y="549" font-size="11" fill="#81969E">Cache Storage「anchor-pdf-cmaps」PDF 字体运行时缓存</text>
+  <text x="68" y="568" font-size="11" fill="#81969E">localStorage 偏好首帧缓存 + 同步配置镜像</text>
 
   <!-- 卡片 C：分发形态 -->
-  <rect x="48" y="554" width="340" height="170" rx="14" fill="#FFFFFF" stroke="#DCE4EA" stroke-width="1.4" filter="url(#shadow)"/>
-  <text x="68" y="586" font-size="15.5" font-weight="700" fill="#16212B">分发形态 · 同一份前端产物</text>
-  <line x1="68" y1="599" x2="368" y2="599" stroke="#E8EEF2" stroke-width="1"/>
-  <text x="68" y="626" font-size="12" font-weight="700" fill="#1F9D63">PWA</text>
-  <text x="104" y="626" font-size="11.5" fill="#33475A">iOS / Android 添加到主屏幕，永久免签名</text>
-  <text x="104" y="646" font-size="11" fill="#81969E">Service Worker 自动更新</text>
-  <text x="68" y="676" font-size="12" font-weight="700" fill="#B7791F">APK</text>
-  <text x="104" y="676" font-size="11.5" fill="#33475A">Android 原生壳（Capacitor 7）</text>
-  <text x="104" y="696" font-size="11" fill="#81969E">GitHub Actions 签名构建，Releases 分发</text>
+  <rect x="48" y="590" width="340" height="170" rx="14" fill="#FFFFFF" stroke="#DCE4EA" stroke-width="1.4" filter="url(#shadow)"/>
+  <text x="68" y="622" font-size="15.5" font-weight="700" fill="#16212B">分发形态 · 同一份前端产物</text>
+  <line x1="68" y1="635" x2="368" y2="635" stroke="#E8EEF2" stroke-width="1"/>
+  <text x="68" y="662" font-size="12" font-weight="700" fill="#1F9D63">PWA</text>
+  <text x="104" y="662" font-size="11.5" fill="#33475A">iOS / Android 添加到主屏幕，永久免签名</text>
+  <text x="104" y="682" font-size="11" fill="#81969E">Service Worker 自动更新</text>
+  <text x="68" y="712" font-size="12" font-weight="700" fill="#B7791F">APK</text>
+  <text x="104" y="712" font-size="11.5" fill="#33475A">Android 原生壳（Capacitor 7）</text>
+  <text x="104" y="732" font-size="11" fill="#81969E">GitHub Actions 签名构建，Releases 分发</text>
 
   <!-- ================= 中列 ================= -->
   <!-- 卡片 D：通道抽象 -->
@@ -97,11 +102,12 @@
   <text x="590" y="565" text-anchor="middle" font-size="11" fill="#8A5A16" font-weight="600">Markdown 两端同改 → 自动生成冲突副本，不覆盖任何一方</text>
 
   <!-- 卡片 F：更新通道 -->
-  <rect x="416" y="612" width="348" height="112" rx="14" fill="#FFFFFF" stroke="#DCE4EA" stroke-width="1.4" filter="url(#shadow)"/>
+  <rect x="416" y="612" width="348" height="136" rx="14" fill="#FFFFFF" stroke="#DCE4EA" stroke-width="1.4" filter="url(#shadow)"/>
   <text x="436" y="644" font-size="15.5" font-weight="700" fill="#16212B">版本更新通道</text>
   <line x1="436" y1="657" x2="744" y2="657" stroke="#E8EEF2" stroke-width="1"/>
   <text x="436" y="682" font-size="11.5" fill="#33475A">PWA：Service Worker 自动更新，打开即最新</text>
   <text x="436" y="704" font-size="11.5" fill="#33475A">APK：启动查 GitHub Releases → 提示条 / 手动检查</text>
+  <text x="436" y="730" font-size="11" fill="#81969E">构建期注入版本号（v1.2.0），更新日志离线内置</text>
 
   <!-- ================= 右列 ================= -->
   <!-- 卡片 G：仓库数据契约 -->
@@ -115,7 +121,7 @@
 
   <rect x="812" y="210" width="4" height="15" rx="2" fill="#2B7FA8"/>
   <text x="824" y="222" font-size="12" font-weight="700" fill="#1E5E7E">按需读写</text>
-  <text x="888" y="222" font-size="11.5" fill="#33475A">docs/**（Markdown 阅读编辑、整理）</text>
+  <text x="888" y="222" font-size="11.5" fill="#33475A">docs/**（Markdown 编辑 · PDF/HTML 只读预览）</text>
 
   <rect x="812" y="242" width="4" height="15" rx="2" fill="#B7791F"/>
   <text x="824" y="254" font-size="12" font-weight="700" fill="#8A5A16">只增不删</text>
@@ -138,7 +144,7 @@
   <line x1="812" y1="495" x2="1112" y2="495" stroke="#E8EEF2" stroke-width="1"/>
   <g font-size="11.5" fill="#33475A">
     <circle cx="818" cy="518" r="3.5" fill="#7C8FA1"/>
-    <text x="830" y="522">本地优先工作台 v1.8.x，数据保存在本机</text>
+    <text x="830" y="522">本地优先工作台（数据保存在本机）</text>
     <circle cx="818" cy="546" r="3.5" fill="#7C8FA1"/>
     <text x="830" y="550">通过 git pull / push 与仓库双向同步</text>
     <circle cx="818" cy="574" r="3.5" fill="#7C8FA1"/>
@@ -146,10 +152,11 @@
     <circle cx="818" cy="602" r="3.5" fill="#7C8FA1"/>
     <text x="830" y="606">PC 代码零改动，严格共享同一份数据契约</text>
   </g>
-  <rect x="812" y="626" width="300" height="54" rx="9" fill="#F6F8FA" stroke="#E3E9EE" stroke-width="1"/>
-  <text x="824" y="648" font-size="10.5" fill="#5A6B78">桌面专属、移动端不做：MCP 智能体 · 截图 OCR ·</text>
-  <text x="824" y="667" font-size="10.5" fill="#5A6B78">剪贴板历史 · 悬浮便签 · 外部挂载知识库目录</text>
-  <text x="812" y="700" font-size="10.5" fill="#81969E">视觉同源：11 套古典诗境 · 液态玻璃 · 等深线底纹</text>
+  <rect x="812" y="622" width="300" height="68" rx="9" fill="#F6F8FA" stroke="#E3E9EE" stroke-width="1"/>
+  <text x="824" y="642" font-size="10.5" fill="#5A6B78">桌面专属、移动端不做：MCP 智能体 · 截图 OCR ·</text>
+  <text x="824" y="660" font-size="10.5" fill="#5A6B78">剪贴板历史 · 悬浮便签 · 外部挂载知识库目录</text>
+  <text x="824" y="680" font-size="10.5" fill="#1E5E7E">PC 端官网：779235394.github.io/anchor</text>
+  <text x="812" y="712" font-size="10.5" fill="#81969E">视觉同源：11 套古典诗境 · 液态玻璃 · 等深线底纹</text>
 
   <!-- ================= 连接箭头 ================= -->
   <line x1="388" y1="216" x2="412" y2="216" stroke="#7C8FA1" stroke-width="1.7" marker-end="url(#arrow)"/>
