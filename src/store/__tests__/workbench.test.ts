@@ -18,6 +18,7 @@ import {
 import { createEmptyWorkspace } from '@/domain/merge';
 import { shiftDate, todayStr } from '@/domain/date';
 import type { Task } from '@/domain/types';
+import { isActive } from '@/domain/types';
 import type { DocEntry } from '@/domain/docs';
 
 /**
@@ -929,5 +930,54 @@ describe('store/workbench 知识库新建 / 重命名 / 副本 / 收藏 / 引用
     expect(fetched.fromCache).toBe(false);
     expect(fetched.blob.type).toBe('application/pdf');
     expect(await fetched.blob.text()).toBe('PDF-BYTES');
+  });
+
+  it('restoreTask 只恢复处于软删除态的任务，未删除或不存在的返回 false', async () => {
+    const task = makeTask('soft-deleted');
+    useWorkbench.setState({
+      workspace: { ...useWorkbench.getState().workspace, tasks: [task] },
+    });
+
+    // 未删除 → 拒绝
+    expect(useWorkbench.getState().restoreTask('soft-deleted')).toBe(false);
+    // 不存在 → 拒绝
+    expect(useWorkbench.getState().restoreTask('ghost')).toBe(false);
+
+    useWorkbench.getState().softDeleteTask('soft-deleted');
+    expect(useWorkbench.getState().workspace.tasks[0].deletedAt).toBeTypeOf('number');
+    expect(isActive(useWorkbench.getState().workspace.tasks[0])).toBe(false);
+
+    expect(useWorkbench.getState().restoreTask('soft-deleted')).toBe(true);
+    const restored = useWorkbench.getState().workspace.tasks[0];
+    expect(restored.deletedAt).toBeUndefined();
+    expect(isActive(restored)).toBe(true);
+    // 已恢复后再调用 → 无删除标记可撤，返回 false
+    expect(useWorkbench.getState().restoreTask('soft-deleted')).toBe(false);
+  });
+
+  it('导出备份后再导入：工作区与收藏恢复且标记为待推送，备份不含令牌', async () => {
+    useWorkbench.setState({
+      workspace: {
+        ...useWorkbench.getState().workspace,
+        tasks: [makeTask('t1', { title: '保留的待办' })],
+      },
+      pinnedDocs: ['a.md'],
+      syncConfig: { ...EMPTY_SYNC_CONFIG, repo: 'o/r', token: 'secret-token-value' },
+    });
+    const payload = useWorkbench.getState().exportWorkspaceBackup();
+    expect(JSON.stringify(payload)).not.toContain('secret-token-value');
+
+    // 清空本地后导入
+    useWorkbench.setState({
+      workspace: createEmptyWorkspace(todayStr()),
+      pinnedDocs: [],
+      syncState: { ...EMPTY_SYNC_STATE },
+    });
+    await useWorkbench.getState().importWorkspaceBackup(payload);
+    expect(useWorkbench.getState().workspace.tasks.map((t) => t.id)).toEqual(['t1']);
+    expect(useWorkbench.getState().pinnedDocs).toEqual(['a.md']);
+    const state = useWorkbench.getState().syncState;
+    expect(state.dirty).toBe(true);
+    expect(state.dirtyShards).toEqual(['meta.json', 'tasks.json', 'projects.json', 'notes.json']);
   });
 });

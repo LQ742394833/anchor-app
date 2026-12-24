@@ -88,6 +88,30 @@ export default defineConfig({
           { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
           { src: 'icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
+        // 长按主屏图标直达指定页签：URL 带 hash，由 main.tsx 启动时读取并切换 tab（iOS 不支持 shortcuts，仅 Android/桌面生效）
+        shortcuts: [
+          {
+            name: '新建待办',
+            short_name: '新待办',
+            description: '打开待办页并新建一条待办',
+            url: '/?shortcut=new-task',
+            icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }],
+          },
+          {
+            name: '新建随手记',
+            short_name: '随手记',
+            description: '打开随手记页并新建一条记录',
+            url: '/?shortcut=new-note',
+            icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }],
+          },
+          {
+            name: '知识库',
+            short_name: '知识库',
+            description: '直接进入知识库页签',
+            url: '/?shortcut=knowledge',
+            icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }],
+          },
+        ],
       },
       workbox: {
         // 静态资源预缓存，弱网/断网可秒开；/api/* 请求不拦截。

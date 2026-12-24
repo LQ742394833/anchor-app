@@ -22,6 +22,32 @@ type ResultItem = LocalHit | {
   subtitle: string;
 };
 
+/** 最近搜索记录的 localStorage 键与上限 */
+const RECENT_SEARCH_KEY = 'anchor_search_recent_v1';
+const RECENT_SEARCH_MAX = 8;
+
+/** 读取最近搜索记录；内容损坏或结构不对时回落空数组（不抛出） */
+function readRecentSearches(): string[] {
+  try {
+    const raw = window.localStorage.getItem(RECENT_SEARCH_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).slice(0, RECENT_SEARCH_MAX);
+  } catch {
+    return [];
+  }
+}
+
+/** 写入最近搜索记录（去重、置顶、截断）并落盘 */
+function saveRecentSearches(list: string[]): void {
+  try {
+    window.localStorage.setItem(RECENT_SEARCH_KEY, JSON.stringify(list.slice(0, RECENT_SEARCH_MAX)));
+  } catch {
+    // 隐私模式写入失败时忽略：记录只在本次会话内有效
+  }
+}
+
 /**
  * 全局搜索抽屉：
  * - 复用 PC `domain/search.ts` 的 `searchWorkspace` 检索任务 / 项目 / 随手记（排除桌面便签）；
@@ -44,6 +70,13 @@ export function SearchSheet(props: {
   /** 已缓存知识库正文（打开搜索时异步加载一次，供正文检索） */
   const [cachedContents, setCachedContents] = useState<Map<string, string>>(new Map());
   const [docHits, setDocHits] = useState<DocSearchHit[]>([]);
+  /** 最近搜索记录（localStorage 持久化，最多 8 条，点选即回填） */
+  const [recentSearches, setRecentSearches] = useState<string[]>(() => readRecentSearches());
+  /** 本次搜索中命中「正文」的文档数（用于提示正文检索范围仅限已缓存文档） */
+  const docBodyHitCount = useMemo(
+    () => docHits.filter((d) => d.matchedIn === 'content').length,
+    [docHits],
+  );
 
   // 每次打开重置关键词并刷新已缓存正文索引
   useEffect(() => {
@@ -98,10 +131,23 @@ export function SearchSheet(props: {
   }, [query, docsTree, cachedContents]);
 
   function pick(item: ResultItem) {
+    // 选中结果即视为一次有效搜索：写入最近搜索（空白不回填）
+    const q = query.trim();
+    if (q) {
+      const next = [q, ...recentSearches.filter((x) => x !== q)].slice(0, RECENT_SEARCH_MAX);
+      setRecentSearches(next);
+      saveRecentSearches(next);
+    }
     if (item.kind === 'doc') onPickDoc(item.relPath);
     else if (item.kind === 'task') onPickTask(item.entityId);
     else if (item.kind === 'project') onPickProject(item.entityId);
     else onPickNote(item.entityId);
+  }
+
+  /** 清空最近搜索记录 */
+  function clearRecentSearches() {
+    setRecentSearches([]);
+    saveRecentSearches([]);
   }
 
   return (
@@ -205,9 +251,75 @@ export function SearchSheet(props: {
         }}
       >
         {!query.trim() ? (
-          <div style={{ padding: '56px 0', textAlign: 'center', fontSize: 'calc(13.5px * var(--fs))', color: 'var(--text-3)' }}>
-            输入关键词检索待办、项目、随手记与知识库文档
-          </div>
+          recentSearches.length > 0 ? (
+            /* 空态展示最近搜索：一键回填，避免每次从头敲 */
+            <div style={{ padding: '4px 2px' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  padding: '0 0 8px',
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: 'calc(11px * var(--fs))',
+                    fontWeight: 600,
+                    color: 'var(--text-3)',
+                  }}
+                >
+                  最近搜索
+                </span>
+                <button
+                  type="button"
+                  onClick={clearRecentSearches}
+                  className="ap-tap"
+                  style={{
+                    border: 0,
+                    background: 'transparent',
+                    padding: '2px 4px',
+                    fontSize: 'calc(11.5px * var(--fs))',
+                    fontWeight: 500,
+                    color: 'var(--text-3)',
+                    cursor: 'pointer',
+                  }}
+                >
+                  清除
+                </button>
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                {recentSearches.map((kw) => (
+                  <button
+                    key={kw}
+                    type="button"
+                    onClick={() => setQuery(kw)}
+                    className="ap-tap"
+                    style={{
+                      border: '0.5px solid var(--line)',
+                      borderRadius: 999,
+                      padding: '6px 12px',
+                      background: 'var(--surface)',
+                      color: 'var(--text-2)',
+                      fontSize: 'calc(12.5px * var(--fs))',
+                      cursor: 'pointer',
+                      maxWidth: '100%',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {kw}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div style={{ padding: '56px 0', textAlign: 'center', fontSize: 'calc(13.5px * var(--fs))', color: 'var(--text-3)' }}>
+              输入关键词检索待办、项目、随手记与知识库文档
+            </div>
+          )
         ) : docHits.length === 0 && hits.length === 0 ? (
           <div style={{ padding: '56px 0', textAlign: 'center', fontSize: 'calc(13.5px * var(--fs))', color: 'var(--text-3)' }}>
             未找到匹配内容
@@ -276,6 +388,26 @@ export function SearchSheet(props: {
                 </div>
               </button>
             ))}
+            {/* 正文检索范围说明：知识库正文只有打开过的文档会缓存在本机，未打开过的只按标题/路径匹配。
+                仅在「有文档结果」且「没有正文命中」时提示，避免用户误判为「没有这篇文档」。 */}
+            {docHits.length > 0 && docBodyHitCount === 0 && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: 5,
+                  padding: '0 2px',
+                  fontSize: 'calc(11px * var(--fs))',
+                  lineHeight: 1.5,
+                  color: 'var(--text-3)',
+                }}
+              >
+                <span style={{ flexShrink: 0, marginTop: 1 }}>ℹ</span>
+                <span>
+                  当前仅检索已打开过的文档正文；未打开过的文档只按标题与路径匹配，打开一次后会纳入正文检索。
+                </span>
+              </div>
+            )}
             {docHits.length > 0 && hits.length > 0 && (
               <div
                 style={{

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   BookOpen,
   ChevronRight,
@@ -153,6 +153,8 @@ type PromptState =
 export function KnowledgeTab(props: {
   /** 外部（全局搜索）请求打开的文档；通过 requestId 允许多次打开同一篇 */
   openRequest?: { relPath: string; seq: number } | null;
+  /** 空态「去配置同步」按钮：由 App 打开 Gitee 同步设置抽屉 */
+  onRequestSync?: () => void;
 }) {
   const docsTree = useWorkbench((s) => s.docsTree);
   const workspace = useWorkbench((s) => s.workspace);
@@ -290,21 +292,6 @@ export function KnowledgeTab(props: {
       (f) => f.name.toLowerCase().includes(q) || f.relPath.toLowerCase().includes(q),
     );
   }, [files, query]);
-
-  /** 按当前展开状态把目录树摊平成可见行 */
-  const visibleRows = useMemo(() => {
-    const out: Array<{ node: DocTreeNode; depth: number }> = [];
-    const walk = (nodes: DocTreeNode[], depth: number) => {
-      for (const node of nodes) {
-        out.push({ node, depth });
-        if (node.entry.isDir && expanded[node.entry.relPath] && node.children.length > 0) {
-          walk(node.children, depth + 1);
-        }
-      }
-    };
-    walk(tree, 0);
-    return out;
-  }, [tree, expanded]);
 
   const searching = query.trim().length > 0;
   // 只要本地已有目录索引就展示目录树（未配置同步时也允许浏览已同步的索引）
@@ -967,6 +954,228 @@ export function KnowledgeTab(props: {
   /** 空白区域（根目录）作为落点的提示高亮 */
   const rootDropActive = !!drag && !!dropIntent && dropIntent.kind === 'inside' && dropIntent.dirRelPath === '';
 
+  /**
+   * 递归渲染目录树节点：
+   * 目录行后紧跟折叠容器（.ap-dir-collapse），通过 CSS Grid 的 grid-template-rows 在 0fr/1fr 间过渡实现展开/收起动画。
+   * 子节点始终保留在 DOM 中（收起时高度 0、不参与命中），因此拖拽落点计算与按路径查找行都不受影响；
+   * 收起时给容器加 aria-hidden，避免辅助技术读到不可见内容。
+   * @param nodes 当前层级的节点数组
+   * @param depth 层级深度（根为 0），用于缩进与子节点递归
+   */
+  const renderNodes = (nodes: DocTreeNode[], depth: number): ReactNode =>
+    nodes.map((node) => {
+      const e = node.entry;
+      const hasChildren = e.isDir && node.children.length > 0;
+      const isOpen = !!expanded[e.relPath];
+      const isMd = isMarkdownDocFile(e.name);
+      const isPdf = isPdfDocPath(e.name);
+      const isHtml = isHtmlDocPath(e.name);
+      const isPinned = !e.isDir && pinnedDocs.includes(e.relPath);
+      const indent = 10 + Math.min(depth, 6) * 13;
+      const dragStyle = rowDragStyle(e.relPath);
+
+      // 目录行：渲染后追加折叠容器，包裹其全部子节点（保持组件树引用稳定，展开/收起时子节点不被卸载）
+      if (e.isDir) {
+        return (
+          <Fragment key={e.relPath}>
+            <div
+              role="button"
+              tabIndex={0}
+              data-doc-row-path={e.relPath}
+              data-doc-row-dir="1"
+              aria-expanded={hasChildren ? isOpen : false}
+              onPointerDown={(ev) => handleRowPointerDown(ev, e)}
+              onClick={() =>
+                handleRowClick(() => {
+                  if (hasChildren) toggleDir(e.relPath);
+                })
+              }
+              onKeyDown={(ev) => {
+                if (ev.key === 'Enter' || ev.key === ' ') {
+                  ev.preventDefault();
+                  handleRowClick(() => {
+                    if (hasChildren) toggleDir(e.relPath);
+                  });
+                }
+              }}
+              style={{
+                width: '100%',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 5,
+                padding: '9px 2px 9px ' + `${indent}px`,
+                border: 0,
+                background: 'transparent',
+                textAlign: 'left',
+                cursor: hasChildren ? 'pointer' : 'default',
+                color: 'var(--text-1)',
+                userSelect: 'none',
+                WebkitUserSelect: 'none',
+                WebkitTouchCallout: 'none',
+                ...dragStyle,
+              }}
+            >
+              <span
+                style={{
+                  display: 'flex',
+                  color: 'var(--text-3)',
+                  flexShrink: 0,
+                  transform: isOpen ? 'rotate(90deg)' : 'none',
+                  // 与高度过渡同一时长/缓动，让箭头旋转和子节点展开同时结束
+                  transition: 'transform 240ms var(--ease)',
+                  opacity: hasChildren ? 1 : 0,
+                }}
+              >
+                <ChevronRight size={15} strokeWidth={2} />
+              </span>
+              <span
+                style={{
+                  display: 'flex',
+                  color: 'var(--accent)',
+                  flexShrink: 0,
+                  opacity: isOpen ? 1 : 0.85,
+                }}
+              >
+                {isOpen && hasChildren ? (
+                  <FolderOpen size={17} strokeWidth={1.8} />
+                ) : (
+                  <Folder size={17} strokeWidth={1.8} />
+                )}
+              </span>
+              <span
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  fontSize: 'calc(14px * var(--fs))',
+                  fontWeight: 600,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {e.name}
+              </span>
+              {pinnedDocs.includes(e.relPath) && (
+                <Star
+                  size={12}
+                  strokeWidth={2.2}
+                  style={{ color: 'var(--status-orange)', flexShrink: 0 }}
+                  aria-hidden="true"
+                />
+              )}
+              <span
+                className="ap-din"
+                style={{
+                  fontSize: 'calc(11.5px * var(--fs))',
+                  color: 'var(--text-3)',
+                  flexShrink: 0,
+                }}
+              >
+                {folderCounts.get(e.relPath) ?? node.children.length}
+              </span>
+              <RowActionButton
+                label={`操作目录 ${e.name}`}
+                onActivate={() => openActions(e)}
+              />
+            </div>
+            {hasChildren && (
+              <div
+                className={`ap-dir-collapse${isOpen ? ' ap-dir-open' : ''}`}
+                aria-hidden={!isOpen}
+              >
+                <div className="ap-dir-collapse-inner">{renderNodes(node.children, depth + 1)}</div>
+              </div>
+            )}
+          </Fragment>
+        );
+      }
+
+      // 文件行：点击打开只读/可编辑阅读抽屉
+      return (
+        <div
+          key={e.relPath}
+          role="button"
+          tabIndex={0}
+          data-doc-row-path={e.relPath}
+          data-doc-row-dir="0"
+          onPointerDown={(ev) => handleRowPointerDown(ev, e)}
+          onClick={() => handleRowClick(() => openDoc(e.relPath))}
+          onKeyDown={(ev) => {
+            if (ev.key === 'Enter' || ev.key === ' ') {
+              ev.preventDefault();
+              handleRowClick(() => openDoc(e.relPath));
+            }
+          }}
+          style={{
+            width: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 5,
+            padding: '9px 2px 9px ' + `${indent + 20}px`,
+            border: 0,
+            background: 'transparent',
+            textAlign: 'left',
+            cursor: 'pointer',
+            color: 'var(--text-1)',
+            userSelect: 'none',
+            WebkitUserSelect: 'none',
+            WebkitTouchCallout: 'none',
+            ...dragStyle,
+          }}
+        >
+          <span
+            style={{
+              display: 'flex',
+              flexShrink: 0,
+              color: isMd ? 'var(--accent)' : isPdf ? 'var(--status-green)' : 'var(--status-orange)',
+            }}
+          >
+            {isHtml ? (
+              <FileCode2 size={16} strokeWidth={1.8} />
+            ) : (
+              <FileText size={16} strokeWidth={1.8} />
+            )}
+          </span>
+          <span
+            style={{
+              flex: 1,
+              minWidth: 0,
+              fontSize: 'calc(13.5px * var(--fs))',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {stripDocExtension(e.name)}
+          </span>
+          {isPinned && (
+            <Star
+              size={12}
+              strokeWidth={2.2}
+              style={{ color: 'var(--status-orange)', flexShrink: 0 }}
+              aria-hidden="true"
+            />
+          )}
+          {!isMd && (
+            <span
+              className="ap-din"
+              style={{
+                fontSize: 'calc(10.5px * var(--fs))',
+                color: isPdf ? 'var(--status-green)' : 'var(--status-orange)',
+                flexShrink: 0,
+              }}
+            >
+              {isPdf ? 'PDF' : 'HTML'}
+            </span>
+          )}
+          <RowActionButton
+            label={`操作文档 ${e.name}`}
+            onActivate={() => openActions(e)}
+          />
+        </div>
+      );
+    });
+
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
       {/* 头部：搜索 + 同步目录状态 + 展开控制 */}
@@ -1128,9 +1337,48 @@ export function KnowledgeTab(props: {
             <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 8, color: 'var(--text-4)' }}>
               <FolderClosed size={28} strokeWidth={1.6} />
             </div>
-            {configured
-              ? '已配置同步但暂无目录索引，点击右上角刷新执行一次同步'
-              : '尚未配置 Gitee 同步，或仓库 docs/ 下暂无 Markdown/PDF 文档'}
+            {configured ? (
+              <>
+                <div>已配置同步但暂无目录索引</div>
+                <div style={{ fontSize: 'calc(12.5px * var(--fs))', color: 'var(--text-4)' }}>
+                  点击右上角刷新图标执行一次同步，即可看到仓库 docs/ 下的文档目录
+                </div>
+              </>
+            ) : (
+              <>
+                <div>还没有配置 Gitee 同步</div>
+                <div
+                  style={{
+                    fontSize: 'calc(12.5px * var(--fs))',
+                    color: 'var(--text-4)',
+                    marginTop: 2,
+                  }}
+                >
+                  配好后即可浏览仓库 docs/ 下的 Markdown / PDF 文档
+                </div>
+                <button
+                  type="button"
+                  onClick={() => props.onRequestSync?.()}
+                  className="ap-tap"
+                  style={{
+                    marginTop: 14,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    padding: '9px 18px',
+                    borderRadius: 999,
+                    border: 0,
+                    background: 'var(--accent)',
+                    color: 'var(--accent-ink)',
+                    fontSize: 'calc(13px * var(--fs))',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  去配置同步
+                </button>
+              </>
+            )}
           </div>
         ) : searching ? (
           filtered.length === 0 ? (
@@ -1262,15 +1510,16 @@ export function KnowledgeTab(props: {
                     onClick={() =>
                       handleRowClick(() => {
                         if (e.isDir) {
-                          // 目录：展开并在目录树中滚动定位到目标行
+                          // 目录：展开祖先目录并滚动定位到目标行（展开动画 240ms，延后到动画结束再定位，
+                          // 否则目标行在高度过渡期间位置还在变化，滚动会停在旧坐标）
                           expandAncestors(e.relPath);
                           setExpanded((prev) => ({ ...prev, [e.relPath]: true }));
-                          requestAnimationFrame(() => {
+                          window.setTimeout(() => {
                             const row = listRef.current?.querySelector(
                               `[data-doc-row-path="${CSS.escape(e.relPath)}"][data-doc-row-dir="1"]`,
                             ) as HTMLElement | null;
                             row?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-                          });
+                          }, 260);
                         } else {
                           openDoc(e.relPath);
                         }
@@ -1343,204 +1592,7 @@ export function KnowledgeTab(props: {
                 flexDirection: 'column',
               }}
             >
-              {visibleRows.map(({ node, depth }) => {
-                const e = node.entry;
-                const hasChildren = e.isDir && node.children.length > 0;
-                const isOpen = !!expanded[e.relPath];
-                const isMd = isMarkdownDocFile(e.name);
-                const isPdf = isPdfDocPath(e.name);
-                const isHtml = isHtmlDocPath(e.name);
-                const isPinned = !e.isDir && pinnedDocs.includes(e.relPath);
-                const indent = 10 + Math.min(depth, 6) * 13;
-                const dragStyle = rowDragStyle(e.relPath);
-                if (e.isDir) {
-                return (
-                  <div
-                    key={e.relPath}
-                    role="button"
-                    tabIndex={0}
-                    data-doc-row-path={e.relPath}
-                    data-doc-row-dir="1"
-                    aria-expanded={hasChildren ? isOpen : false}
-                    onPointerDown={(ev) => handleRowPointerDown(ev, e)}
-                    onClick={() =>
-                      handleRowClick(() => {
-                        if (hasChildren) toggleDir(e.relPath);
-                      })
-                    }
-                    onKeyDown={(ev) => {
-                      if (ev.key === 'Enter' || ev.key === ' ') {
-                        ev.preventDefault();
-                        handleRowClick(() => {
-                          if (hasChildren) toggleDir(e.relPath);
-                        });
-                      }
-                    }}
-                    style={{
-                      width: '100%',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 5,
-                      padding: '9px 2px 9px ' + `${indent}px`,
-                      border: 0,
-                      background: 'transparent',
-                      textAlign: 'left',
-                      cursor: hasChildren ? 'pointer' : 'default',
-                      color: 'var(--text-1)',
-                      userSelect: 'none',
-                      WebkitUserSelect: 'none',
-                      WebkitTouchCallout: 'none',
-                      ...dragStyle,
-                    }}
-                  >
-                    <span
-                      style={{
-                        display: 'flex',
-                        color: 'var(--text-3)',
-                        flexShrink: 0,
-                        transform: isOpen ? 'rotate(90deg)' : 'none',
-                        transition: 'transform 0.15s ease',
-                        opacity: hasChildren ? 1 : 0,
-                      }}
-                    >
-                      <ChevronRight size={15} strokeWidth={2} />
-                    </span>
-                    <span
-                      style={{
-                        display: 'flex',
-                        color: 'var(--accent)',
-                        flexShrink: 0,
-                        opacity: isOpen ? 1 : 0.85,
-                      }}
-                    >
-                      {isOpen && hasChildren ? (
-                        <FolderOpen size={17} strokeWidth={1.8} />
-                      ) : (
-                        <Folder size={17} strokeWidth={1.8} />
-                      )}
-                    </span>
-                    <span
-                      style={{
-                        flex: 1,
-                        minWidth: 0,
-                        fontSize: 'calc(14px * var(--fs))',
-                        fontWeight: 600,
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {e.name}
-                    </span>
-                    {pinnedDocs.includes(e.relPath) && (
-                      <Star
-                        size={12}
-                        strokeWidth={2.2}
-                        style={{ color: 'var(--status-orange)', flexShrink: 0 }}
-                        aria-hidden="true"
-                      />
-                    )}
-                    <span
-                      className="ap-din"
-                      style={{
-                        fontSize: 'calc(11.5px * var(--fs))',
-                        color: 'var(--text-3)',
-                        flexShrink: 0,
-                      }}
-                    >
-                      {folderCounts.get(e.relPath) ?? node.children.length}
-                    </span>
-                    <RowActionButton
-                      label={`操作目录 ${e.name}`}
-                      onActivate={() => openActions(e)}
-                    />
-                  </div>
-                );
-              }
-              return (
-                <div
-                  key={e.relPath}
-                  role="button"
-                  tabIndex={0}
-                  data-doc-row-path={e.relPath}
-                  data-doc-row-dir="0"
-                  onPointerDown={(ev) => handleRowPointerDown(ev, e)}
-                  onClick={() => handleRowClick(() => openDoc(e.relPath))}
-                  onKeyDown={(ev) => {
-                    if (ev.key === 'Enter' || ev.key === ' ') {
-                      ev.preventDefault();
-                      handleRowClick(() => openDoc(e.relPath));
-                    }
-                  }}
-                  style={{
-                    width: '100%',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 5,
-                    padding: '9px 2px 9px ' + `${indent + 20}px`,
-                    border: 0,
-                    background: 'transparent',
-                    textAlign: 'left',
-                    cursor: 'pointer',
-                    color: 'var(--text-1)',
-                    userSelect: 'none',
-                    WebkitUserSelect: 'none',
-                    WebkitTouchCallout: 'none',
-                    ...dragStyle,
-                  }}
-                >
-                  <span
-                    style={{
-                      display: 'flex',
-                      flexShrink: 0,
-                      color: isMd ? 'var(--accent)' : isPdf ? 'var(--status-green)' : 'var(--status-orange)',
-                    }}
-                  >
-                    {isHtml ? (
-                      <FileCode2 size={16} strokeWidth={1.8} />
-                    ) : (
-                      <FileText size={16} strokeWidth={1.8} />
-                    )}
-                  </span>
-                  <span
-                    style={{
-                      flex: 1,
-                      minWidth: 0,
-                      fontSize: 'calc(13.5px * var(--fs))',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {stripDocExtension(e.name)}
-                  </span>
-                  {isPinned && (
-                    <Star
-                      size={12}
-                      strokeWidth={2.2}
-                      style={{ color: 'var(--status-orange)', flexShrink: 0 }}
-                      aria-hidden="true"
-                    />
-                  )}
-                  {!isMd && (
-                    <span
-                      className="ap-din"
-                      style={{
-                        fontSize: 'calc(10.5px * var(--fs))',
-                        color: isPdf ? 'var(--status-green)' : 'var(--status-orange)',
-                        flexShrink: 0,
-                      }}
-                    >
-                      {isPdf ? 'PDF' : 'HTML'}
-                    </span>
-                  )}
-                  <RowActionButton
-                    label={`操作文档 ${e.name}`}
-                    onActivate={() => openActions(e)}
-                  />
-                </div>
-              );
-            })}
+              {renderNodes(tree, 0)}
             </div>
           </>
         )}

@@ -254,6 +254,8 @@ export interface DocSearchHit {
   title: string;
   /** 命中位置说明（路径 / 正文片段） */
   subtitle: string;
+  /** 命中来源：标题 / 路径 / 已缓存正文。用于界面提示「正文检索仅限已打开过的文档」 */
+  matchedIn: 'title' | 'path' | 'content';
 }
 
 /**
@@ -288,8 +290,11 @@ export function searchDocs(
       title: baseName || item.name,
       subtitle,
       rank: titleHit ? 0 : contentIdx >= 0 ? 1 : 2,
+      matchedIn: titleHit ? 'title' : contentIdx >= 0 ? 'content' : 'path',
     });
   }
   hits.sort((a, b) => a.rank - b.rank || a.relPath.localeCompare(b.relPath));
-  return hits.slice(0, limit).map(({ relPath, title, subtitle }) => ({ relPath, title, subtitle }));
+  return hits
+    .slice(0, limit)
+    .map(({ relPath, title, subtitle, matchedIn }) => ({ relPath, title, subtitle, matchedIn }));
 }

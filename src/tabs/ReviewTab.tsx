@@ -9,6 +9,7 @@ import {
   FileText,
   Lightbulb,
   ListPlus,
+  Share2,
 } from 'lucide-react';
 import type { TaskStatus } from '@/domain/types';
 import {
@@ -25,6 +26,7 @@ import { getTaskDisplayTitle, getTaskSecondaryPreview } from '@/domain/taskConte
 import { getBaseName, getParentRelPath, stripMdExtension } from '@/domain/docs';
 import { useActiveProjects, useActiveTasks, useWorkbench } from '@/store/workbench';
 import { STATUS_LABEL } from '@/components/StatusRoute';
+import { isIOSDevice, shareText } from '@/lib/share';
 
 /** 颗粒度分段：日 / 周 / 月 / 年 / 自定义 */
 const GRANULARITIES: ReadonlyArray<{ key: ReviewGranularity; label: string }> = [
@@ -247,6 +249,25 @@ export function ReviewTab() {
     const md = generateReviewMarkdown(review, workspace, today, prefs.lang);
     const ok = await copyText(md);
     showToast(ok ? '已复制复盘 Markdown 报告' : '复制失败，请检查浏览器剪贴板权限', ok ? 'ok' : 'err');
+  }
+
+  /** 仅 iOS 显示系统分享入口：直接调起分享面板把复盘报告发给微信好友 */
+  const showShare = isIOSDevice();
+
+  /** 通过系统分享面板分享当前周期的复盘报告（不支持时回退复制） */
+  async function handleShareMarkdown() {
+    const md = generateReviewMarkdown(review, workspace, today, prefs.lang);
+    const res = await shareText(md, `锚点复盘 · ${review.period.label}`);
+    if (res.canceled) return; // 用户主动取消分享面板，不提示失败
+    if (res.mode === 'share' && res.ok) {
+      showToast('已调起系统分享');
+      return;
+    }
+    if (res.mode === 'copy' && res.ok) {
+      showToast('当前环境不支持系统分享，已复制报告文本');
+      return;
+    }
+    showToast('分享失败，请稍后重试', 'err');
   }
 
   /** 切换到上一 / 下一周期；自定义模式下不提供翻页 */
@@ -1124,6 +1145,34 @@ export function ReviewTab() {
           </div>
         )}
       </div>
+
+      {/* iOS 系统分享：直接调起分享面板把复盘报告发给微信好友；主按钮在左、分享按钮在右 */}
+      {showShare && (
+        <button
+          type="button"
+          onClick={() => void handleShareMarkdown()}
+          aria-label="系统分享复盘报告"
+          title="系统分享复盘报告"
+          className="m-fab-bottom ap-ease"
+          style={{
+            position: 'absolute',
+            right: 80,
+            width: 44,
+            height: 44,
+            borderRadius: '50%',
+            border: '0.5px solid var(--line)',
+            background: 'var(--surface)',
+            color: 'var(--text-1)',
+            display: 'grid',
+            placeItems: 'center',
+            boxShadow: 'var(--shadow-md)',
+            zIndex: 30,
+            cursor: 'pointer',
+          }}
+        >
+          <Share2 size={19} strokeWidth={2} />
+        </button>
+      )}
 
       {/* 复制 Markdown 汇报：右下角悬浮按钮（与待办页 FAB 同规格），避免占用头部宝贵高度 */}
       <button

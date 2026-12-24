@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Check,
   ChevronLeft,
   ChevronRight,
   Cloud,
   Database,
+  Download,
   FileText,
   History,
   Image as ImageIcon,
@@ -15,6 +16,7 @@ import {
   Share2,
   Trash2,
   Type,
+  Upload,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { AccentColor, PoeticSkinId, ThemeMode } from '@/domain/types';
@@ -46,6 +48,12 @@ import {
   shouldShowUpdatePrompt,
 } from '@/services/updater';
 import { isIOSDevice, shareAppLink } from '@/lib/share';
+import {
+  buildBackupFileName,
+  downloadTextFile,
+  parseBackupText,
+  type BackupPayload,
+} from '@/lib/backup';
 
 /** 字号档位顺序（小 → 超大） */
 const FONT_SCALES: ReadonlyArray<FontScale> = ['sm', 'md', 'lg', 'xl'];
@@ -387,6 +395,8 @@ export function SettingsSheet(props: {
   const syncConfig = useWorkbench((s) => s.syncConfig);
   const syncState = useWorkbench((s) => s.syncState);
   const showToast = useWorkbench((s) => s.showToast);
+  const exportWorkspaceBackup = useWorkbench((s) => s.exportWorkspaceBackup);
+  const importWorkspaceBackup = useWorkbench((s) => s.importWorkspaceBackup);
   const native = isNativeShell();
   /** 仅 iOS 设备显示「分享给好友」入口（Android 侧不需要） */
   const showShare = isIOSDevice();
@@ -399,12 +409,54 @@ export function SettingsSheet(props: {
   const [stats, setStats] = useState<StorageStats | null>(null);
   const [busyPartition, setBusyPartition] = useState<CachePartition | 'all' | null>(null);
   const [confirmAll, setConfirmAll] = useState(false);
+  /** 待确认恢复的备份载荷（用户选完文件后先校验，再二次确认是否覆盖本机数据） */
+  const [restoreCandidate, setRestoreCandidate] = useState<BackupPayload | null>(null);
+  /** 恢复执行中标记，避免重复点击 */
+  const [restoring, setRestoring] = useState(false);
+  /** 隐藏的备份文件选择框（「从备份恢复」入口触发） */
+  const backupInputRef = useRef<HTMLInputElement | null>(null);
 
   // 每次打开抽屉回到主列表，避免停留在上次的二级页
   useEffect(() => {
     if (!open) return;
     setPage(null);
+    setRestoreCandidate(null);
   }, [open]);
+
+  /** 导出本机数据为 JSON 备份文件（不含 Gitee 令牌） */
+  const handleExportBackup = () => {
+    const payload = exportWorkspaceBackup();
+    const fileName = buildBackupFileName();
+    downloadTextFile(fileName, JSON.stringify(payload, null, 2));
+    showToast(`已导出备份 ${fileName}（不含 Gitee 令牌）`);
+  };
+
+  /** 读取用户选择的备份文件并校验：合法则进入二次确认，非法直接提示错误 */
+  const handlePickBackupFile = async (file: File | null | undefined) => {
+    if (!file) return;
+    const text = await file.text();
+    const parsed = parseBackupText(text);
+    if (!parsed.ok) {
+      showToast(`无法恢复：${parsed.error}`, 'err');
+      return;
+    }
+    setRestoreCandidate(parsed.payload);
+  };
+
+  /** 确认恢复：覆盖本机数据并进入待推送队列 */
+  const handleConfirmRestore = async () => {
+    if (!restoreCandidate || restoring) return;
+    setRestoring(true);
+    try {
+      await importWorkspaceBackup(restoreCandidate);
+      setRestoreCandidate(null);
+      showToast('已从备份恢复，数据已进入待同步队列');
+    } catch (err) {
+      showToast(`恢复失败：${err instanceof Error ? err.message : String(err)}`, 'err');
+    } finally {
+      setRestoring(false);
+    }
+  };
 
   /** 刷新存储统计 */
   const refreshStats = useCallback(async () => {
@@ -643,6 +695,34 @@ export function SettingsSheet(props: {
                     title="存储空间"
                     value={total === null ? '…' : formatBytes(total)}
                     onClick={() => setPage('storage')}
+                  />
+                  {/* 本地备份：导出为 JSON（不含令牌）；从备份恢复覆盖本机数据 */}
+                  <NavRow
+                    icon={<Download size={17} strokeWidth={1.9} />}
+                    title="导出备份"
+                    value="JSON · 不含令牌"
+                    onClick={handleExportBackup}
+                    ariaLabel="导出本地备份"
+                  />
+                  <NavRow
+                    icon={<Upload size={17} strokeWidth={1.9} />}
+                    title="从备份恢复"
+                    value="覆盖本机数据"
+                    onClick={() => backupInputRef.current?.click()}
+                    ariaLabel="从备份文件恢复"
+                  />
+                  {/* 隐藏文件选择框：选择后交给 parseBackupText 校验，不合法直接报错不弹确认 */}
+                  <input
+                    ref={backupInputRef}
+                    type="file"
+                    accept="application/json,.json"
+                    style={{ display: 'none' }}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0] ?? null;
+                      // 清空 value 以便同一文件可再次选择
+                      e.target.value = '';
+                      void handlePickBackupFile(file);
+                    }}
                   />
                 </GroupCard>
               </div>
@@ -1171,6 +1251,24 @@ export function SettingsSheet(props: {
         danger
         onConfirm={() => void clearAll()}
         onCancel={() => setConfirmAll(false)}
+      />
+
+      {/* 从备份恢复二次确认：明确说明覆盖范围与本机现状的差异 */}
+      <ConfirmDialog
+        open={!!restoreCandidate}
+        title="从备份恢复本机数据？"
+        message={
+          restoreCandidate
+            ? `将用备份（导出于 ${restoreCandidate.exportedAt || '未知时间'}）覆盖当前本机的待办、项目、随手记与偏好设置。Gitee 仓库与已同步的远端内容不受影响；恢复后本机数据会标记为待推送。Gitee 令牌不在备份中，无需重配。`
+            : ''
+        }
+        confirmText={restoring ? '正在恢复…' : '确认覆盖恢复'}
+        danger
+        onConfirm={() => void handleConfirmRestore()}
+        onCancel={() => {
+          if (restoring) return;
+          setRestoreCandidate(null);
+        }}
       />
     </>
   );

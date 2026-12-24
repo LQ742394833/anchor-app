@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
-import { CheckSquare, Plus, Search, X } from 'lucide-react';
+import { BookPlus, CheckSquare, Plus, Search, X } from 'lucide-react';
 import type { Note } from '@/domain/types';
 import { dayDiff, formatClock, todayStr } from '@/domain/date';
 import { markdownToHtml } from '@/domain/markdown';
 import { useActiveNotes, useWorkbench } from '@/store/workbench';
+import { stripDocExtension } from '@/domain/docs';
 
 /** 笔记分组日期标题：今天 / 昨天 / 具体日期 */
 function groupDayLabel(ymd: string, today: string): string {
@@ -33,6 +34,7 @@ export function NotesTab(props: {
   const { onEditNote, onNewNote } = props;
   const notes = useActiveNotes();
   const createTask = useWorkbench((s) => s.createTask);
+  const createDocEntry = useWorkbench((s) => s.createDocEntry);
   const showToast = useWorkbench((s) => s.showToast);
 
   const [query, setQuery] = useState('');
@@ -91,6 +93,46 @@ export function NotesTab(props: {
       showToast('已转为今日待办并加入同步队列');
     } else {
       showToast('该随手记内容为空，无法转为待办', 'err');
+    }
+  }
+
+  /** 转为知识库文档进行中标记：按笔记 id 记录，避免重复点击造成同名写入 */
+  const [convertingId, setConvertingId] = useState<string | null>(null);
+
+  /**
+   * 转为知识库 Markdown 文档（写入 docs/notes/ 目录，标题取正文首行，正文原样作为文档内容）。
+   * 需要已配置 Gitee 同步；未配置或写入失败时明确报错，不静默降级。
+   */
+  async function convertToDoc(note: Note) {
+    if (convertingId) return;
+    const body = note.text.trim();
+    if (!body) {
+      showToast('该随手记内容为空，无法转为知识库文档', 'err');
+      return;
+    }
+    // 标题取首行纯文本（去掉 Markdown 标记），兜底用日期
+    const firstLine = body.split(/\r?\n/)[0].replace(/^[#>*\-\s]+/, '').trim();
+    const rawTitle = (firstLine || `随手记 ${today}`).slice(0, 40);
+    const fileName = stripDocExtension(rawTitle) || `随手记 ${today}`;
+    setConvertingId(note.id);
+    try {
+      // 目标目录 notes/ 若尚未存在（仓库还没有该目录），由 createDocEntry 校验；不存在时先建目录再写文档
+      const hasNotesDir = useWorkbench.getState().docsTree.some((e) => e.isDir && e.relPath === 'notes');
+      if (!hasNotesDir) {
+        const dirRes = await createDocEntry('', 'notes', 'dir');
+        if (!dirRes.ok) {
+          showToast(`转为文档失败：${dirRes.error}`, 'err');
+          return;
+        }
+      }
+      const res = await createDocEntry('notes', fileName, 'doc', body);
+      if (!res.ok) {
+        showToast(`转为文档失败：${res.error}`, 'err');
+        return;
+      }
+      showToast(`已转为知识库文档：notes/${res.relPath.split('/').pop() ?? fileName}`);
+    } finally {
+      setConvertingId(null);
     }
   }
 
@@ -326,29 +368,57 @@ export function NotesTab(props: {
                           </span>
                         ))}
                       </div>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          convertToTask(n);
-                        }}
-                        style={{
-                          border: 0,
-                          background: 'transparent',
-                          padding: '4px 0',
-                          fontSize: 'calc(11.5px * var(--fs))',
-                          fontWeight: 500,
-                          color: 'var(--accent)',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 4,
-                          flexShrink: 0,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <CheckSquare size={14} strokeWidth={2} />
-                        转为待办
-                      </button>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void convertToDoc(n);
+                          }}
+                          disabled={convertingId === n.id}
+                          aria-label={`转为知识库文档：${n.id}`}
+                          style={{
+                            border: 0,
+                            background: 'transparent',
+                            padding: '4px 0',
+                            fontSize: 'calc(11.5px * var(--fs))',
+                            fontWeight: 500,
+                            color: 'var(--accent)',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
+                            flexShrink: 0,
+                            cursor: convertingId === n.id ? 'default' : 'pointer',
+                            opacity: convertingId === n.id ? 0.5 : 1,
+                          }}
+                        >
+                          <BookPlus size={14} strokeWidth={2} />
+                          转文档
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            convertToTask(n);
+                          }}
+                          style={{
+                            border: 0,
+                            background: 'transparent',
+                            padding: '4px 0',
+                            fontSize: 'calc(11.5px * var(--fs))',
+                            fontWeight: 500,
+                            color: 'var(--accent)',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
+                            flexShrink: 0,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <CheckSquare size={14} strokeWidth={2} />
+                          转为待办
+                        </button>
+                      </div>
                     </div>
                   </div>
                 ))}

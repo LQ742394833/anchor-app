@@ -74,6 +74,7 @@ import { runSync, testConnection } from '@/sync/engine';
 import { buildAttachmentFileName, DOC_DIR_PLACEHOLDER_NAME, isMarkdownDocPath } from '@/domain/docSync';
 import { compressImageBeforeUpload } from '@/domain/imageCompress';
 import { copyTextToClipboard } from '@/lib/clipboard';
+import { buildBackupPayload, type BackupPayload } from '@/lib/backup';
 import {
   buildDocMarkdownLink,
   ensureMdFileName,
@@ -236,6 +237,10 @@ interface WorkbenchState {
   toast: ToastMsg | null;
   /** 首次加载错误（IndexedDB 不可用时） */
   loadError: string | null;
+  /** 当前是否离线（navigator.onLine 的镜像：由 App 监听 online/offline 事件写入，用于驱动状态点重渲染） */
+  offline: boolean;
+  /** 设置离线状态（仅供 App 的网络事件监听调用） */
+  setOffline: (offline: boolean) => void;
 
   /* ---------- 初始化 ---------- */
   hydrate: () => Promise<void>;
@@ -251,6 +256,8 @@ interface WorkbenchState {
   /** 替换任务附件列表（编辑器保存） */
   setTaskAttachments: (id: string, attachments: Attachment[]) => void;
   softDeleteTask: (id: string) => void;
+  /** 恢复刚被软删除的任务（撤销删除）：清空 deletedAt 并刷新 updatedAt，保留原任务字段 */
+  restoreTask: (id: string) => boolean;
   /** 顺延全部逾期任务到明天（对齐 PC postponeAllOverdue） */
   postponeAllOverdue: () => number;
 
@@ -305,6 +312,8 @@ interface WorkbenchState {
     parentDirRelPath: string,
     name: string,
     kind: 'doc' | 'dir',
+    /** 可选：文档初始正文（不传时写入 `# 标题\n\n` 的空白骨架）。随手记转知识库文档时传正文 */
+    initialContent?: string,
   ) => Promise<DocCreateResult>;
   /**
    * 重命名知识库文件或目录（同目录内改名，复用 `moveDocEntry` 的写入新路径 → 删旧路径 → 改写链接流程）。
@@ -336,6 +345,12 @@ interface WorkbenchState {
 
   /* ---------- 本地数据清理 ---------- */
   wipeAllLocalData: () => Promise<void>;
+
+  /* ---------- 本地备份 ---------- */
+  /** 导出当前本机数据为备份载荷（不含 Gitee 令牌）；调用方负责触发下载 */
+  exportWorkspaceBackup: () => BackupPayload;
+  /** 从备份载荷恢复本机数据；校验失败抛出带中文说明的错误，不做静默兜底 */
+  importWorkspaceBackup: (payload: BackupPayload) => Promise<void>;
 
   /* ---------- Toast ---------- */
   showToast: (
@@ -487,6 +502,12 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
     syncError: null,
     toast: null,
     loadError: null,
+    offline: typeof navigator !== 'undefined' && navigator.onLine === false,
+
+    setOffline(offline) {
+      if (get().offline === offline) return;
+      set({ offline });
+    },
 
     async hydrate() {
       try {
@@ -659,6 +680,18 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
         t.id === id ? { ...t, deletedAt: now, updatedAt: now } : t,
       );
       void persist({ ...get().workspace, tasks }, [SHARD_FILE.tasks]);
+    },
+
+    restoreTask(id) {
+      const target = get().workspace.tasks.find((t) => t.id === id);
+      // 仅恢复处于软删除态的任务；不存在或未被删除返回 false，由调用方提示而不是静默成功
+      if (!target || !target.deletedAt) return false;
+      const now = Date.now();
+      const tasks = get().workspace.tasks.map((t) =>
+        t.id === id ? { ...t, deletedAt: undefined, updatedAt: now } : t,
+      );
+      void persist({ ...get().workspace, tasks }, [SHARD_FILE.tasks]);
+      return true;
     },
 
     postponeAllOverdue() {
@@ -1801,7 +1834,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
       };
     },
 
-    async createDocEntry(parentDirRelPath, name, kind) {
+    async createDocEntry(parentDirRelPath, name, kind, initialContent) {
       const fail = (error: string): DocCreateResult => ({ ok: false, relPath: '', error });
       const parentDirNorm = normalizeDocRelPath(parentDirRelPath);
       if (get().syncing) return fail('同步进行中，请稍后再新建');
@@ -1837,7 +1870,11 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
 
       // 空目录无法在 Git 仓库中直接创建，写入 `.keep` 占位文件（PC 端扫描会忽略点开头文件但保留目录）
       const repoPath = kind === 'doc' ? `docs/${relPath}` : `docs/${relPath}/${DOC_DIR_PLACEHOLDER_NAME}`;
-      const content = kind === 'doc' ? `# ${stripMdExtension(cleanName)}\n\n` : '';
+      // 初始正文：显式传入（随手记转文档）则原样写入；否则写 `# 标题 + 空行` 的空白骨架
+      const content =
+        kind === 'doc'
+          ? (initialContent !== undefined ? initialContent : `# ${stripMdExtension(cleanName)}\n\n`)
+          : '';
       const message = `sync(anchor-mobile): create ${kind === 'doc' ? 'doc' : 'dir'} ${relPath}`;
 
       let writtenSha: string | undefined;
@@ -2184,6 +2221,46 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
       });
     },
 
+    /* ================= 本地备份 ================= */
+
+    exportWorkspaceBackup() {
+      const s = get();
+      return buildBackupPayload({
+        workspace: s.workspace,
+        docsTree: s.docsTree,
+        pinnedDocs: s.pinnedDocs,
+        prefs: s.prefs,
+      });
+    },
+
+    async importWorkspaceBackup(payload) {
+      // 恢复前取消挂起的自动推送，避免把旧数据先推上去
+      if (autoPushTimer) {
+        clearTimeout(autoPushTimer);
+        autoPushTimer = null;
+      }
+      const workspace = normalizeWorkspace(payload.workspace);
+      const docsTree = Array.isArray(payload.docsTree) ? payload.docsTree : [];
+      const pinnedDocs = Array.isArray(payload.pinnedDocs) ? payload.pinnedDocs : [];
+      // 偏好合并到默认值之上，避免旧备份缺少新字段导致界面读到 undefined
+      const prefs: UiPrefs = { ...DEFAULT_PREFS, ...payload.prefs };
+      set({ workspace, docsTree, pinnedDocs, prefs });
+      await saveLocalWorkspace(workspace);
+      await saveDocsTree(docsTree);
+      await savePinnedDocs(pinnedDocs);
+      await savePrefs(prefs);
+      // 恢复后工作区整体视为脏数据，等待下一次同步按 LWW 合并；不清空 syncState 以免丢失 SHA 基线造成整库冲突
+      const prevState = get().syncState;
+      const nextState: SyncState = {
+        ...prevState,
+        dirty: true,
+        dirtyShards: ['meta.json', SHARD_FILE.tasks, SHARD_FILE.projects, SHARD_FILE.notes],
+      };
+      set({ syncState: nextState });
+      await saveSyncState(nextState);
+      scheduleAutoPush(get);
+    },
+
     /* ================= Toast ================= */
 
     showToast(text, tone = 'ok', action) {
@@ -2242,22 +2319,29 @@ export interface SyncIndicator {
   pendingCount: number;
   /** 距上次同步超过 48 小时（PRD 5.3 提醒策略） */
   stale: boolean;
+  /** 当前是否离线（供顶栏决定是否在状态点旁展示短状态词） */
+  offline: boolean;
 }
 
 /**
  * 派生顶栏同步状态：
  * - 同步中 → 天蓝状态点 + 脉冲；
+ * - 离线 → 橙色状态点 + 「离线 · 改动存本地」（离线时本地修改不会推送，必须让用户看见）；
  * - 未配置仓库 → 灰色 + 「未配置同步」；
  * - 同步出错 → 红色 + 错误提示；
  * - 有本地脏改 → 橙色 + 「待推送」；
  * - 超过 48 小时未同步 → 橙色提醒（PRD 5.3）；
  * - 正常 → 绿色 + 「已同步」。
+ *
+ * 离线判定优先于「未配置 / 出错 / 待推送」：这三种状态在离线时都无法自愈，
+ * 先告诉用户「网络断了、改动只在本地」比展示陈旧错误更有用；同步中仍优先（可能挂着离线前的请求）。
  */
 export function useSyncIndicator(): SyncIndicator {
   const syncing = useWorkbench((s) => s.syncing);
   const syncConfig = useWorkbench((s) => s.syncConfig);
   const syncState = useWorkbench((s) => s.syncState);
   const syncError = useWorkbench((s) => s.syncError);
+  const offline = useWorkbench((s) => s.offline);
 
   return useMemo(() => {
     const pendingCount =
@@ -2265,13 +2349,23 @@ export function useSyncIndicator(): SyncIndicator {
     const stale =
       syncState.lastSyncAt !== null && Date.now() - syncState.lastSyncAt > 48 * 3600 * 1000;
     if (syncing) {
-      return { dotColor: 'var(--status-sky)', label: '同步中…', spinning: true, pendingCount, stale };
+      return { dotColor: 'var(--status-sky)', label: '同步中…', spinning: true, pendingCount, stale, offline };
+    }
+    if (offline) {
+      return {
+        dotColor: 'var(--status-orange)',
+        label: pendingCount > 0 ? `离线 · ${pendingCount} 项改动存本地` : '离线 · 改动将暂存本地',
+        spinning: false,
+        pendingCount,
+        stale,
+        offline,
+      };
     }
     if (!isSyncConfigured(syncConfig)) {
-      return { dotColor: 'var(--status-gray)', label: '未配置同步', spinning: false, pendingCount, stale };
+      return { dotColor: 'var(--status-gray)', label: '未配置同步', spinning: false, pendingCount, stale, offline };
     }
     if (syncError) {
-      return { dotColor: 'var(--status-red)', label: syncError, spinning: false, pendingCount, stale };
+      return { dotColor: 'var(--status-red)', label: syncError, spinning: false, pendingCount, stale, offline };
     }
     if (syncState.dirty && pendingCount > 0) {
       return {
@@ -2280,10 +2374,11 @@ export function useSyncIndicator(): SyncIndicator {
         spinning: false,
         pendingCount,
         stale,
+        offline,
       };
     }
     if (syncState.lastSyncAt === null) {
-      return { dotColor: 'var(--status-gray)', label: '尚未同步', spinning: false, pendingCount, stale };
+      return { dotColor: 'var(--status-gray)', label: '尚未同步', spinning: false, pendingCount, stale, offline };
     }
     return {
       dotColor: stale ? 'var(--status-orange)' : 'var(--status-green)',
@@ -2291,8 +2386,9 @@ export function useSyncIndicator(): SyncIndicator {
       spinning: false,
       pendingCount,
       stale,
+      offline,
     };
-  }, [syncing, syncConfig, syncState, syncError]);
+  }, [syncing, syncConfig, syncState, syncError, offline]);
 }
 
 /** 优先级常量（值 / 标签 / 颜色 token）供 UI 使用 */

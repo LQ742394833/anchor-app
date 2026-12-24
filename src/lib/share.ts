@@ -80,3 +80,36 @@ export async function shareAppLink(): Promise<ShareResult> {
   const copied = await copyTextToClipboard(url);
   return copied ? { ok: true, mode: 'copy' } : { ok: false, mode: 'fail' };
 }
+
+/** 纯文本分享结果（用于复盘报告等文本内容） */
+export interface ShareTextResult {
+  /** 是否完成了分享 */
+  ok: boolean;
+  /** 通道：系统分享面板 / 复制到剪贴板 / 失败 */
+  mode: 'share' | 'copy' | 'fail';
+  /** 用户主动取消（系统面板关闭）时 ok=false 且 canceled=true，调用方不应提示失败 */
+  canceled?: boolean;
+}
+
+/**
+ * 分享一段文本（复盘报告等）：
+ * - 优先 Web Share API：iOS / Android 浏览器会拉起系统分享面板，可直接发微信、备忘录、邮件；
+ * - 不支持时回退复制文本到剪贴板。
+ * 与 `shareAppLink` 的区别：不拼站点 URL，分享的是内容本身。
+ */
+export async function shareText(text: string, title: string): Promise<ShareTextResult> {
+  if (!text.trim()) return { ok: false, mode: 'fail' };
+  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    try {
+      await navigator.share({ title, text });
+      return { ok: true, mode: 'share' };
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return { ok: false, mode: 'share', canceled: true };
+      }
+      // 其它异常继续走复制回退
+    }
+  }
+  const copied = await copyTextToClipboard(text);
+  return copied ? { ok: true, mode: 'copy' } : { ok: false, mode: 'fail' };
+}

@@ -150,3 +150,45 @@ html[data-font="lg"] {
 html[data-font="xl"] {
   --fs: 1.25;
 }
+
+/*
+ * 知识库目录树展开 / 收起动画：
+ * 用 CSS Grid 的 grid-template-rows 在 0fr 与 1fr 之间过渡，子节点始终留在 DOM 中（收起时高度 0、不可命中），
+ * 因此 elementFromPoint 落点判定与 data-doc-row-path 定位不受影响。
+ * 兼容 iOS Safari 16+ / Chrome 107+；不支持该过渡的老内核自动降级为瞬时切换。
+ * 收起过程会短暂裁剪子节点（overflow: hidden），展开时高度从 0 生长到内容高度。
+ */
+.ap-dir-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 240ms var(--ease);
+}
+.ap-dir-collapse.ap-dir-open {
+  grid-template-rows: 1fr;
+}
+.ap-dir-collapse > .ap-dir-collapse-inner {
+  min-height: 0;
+  overflow: hidden;
+  /* 收起动画结束后再隐藏，避免隐藏的子行仍可获得焦点或被辅助技术读到 */
+  visibility: hidden;
+  transition: visibility 0s linear 240ms;
+}
+.ap-dir-collapse.ap-dir-open > .ap-dir-collapse-inner {
+  visibility: visible;
+  transition: visibility 0s;
+}
+/* 子行在展开时淡入、收起时淡出：与高度过渡叠加，避免整块突然出现 */
+.ap-dir-collapse > .ap-dir-collapse-inner > * {
+  opacity: 0;
+  transition: opacity 160ms var(--ease);
+}
+.ap-dir-collapse.ap-dir-open > .ap-dir-collapse-inner > * {
+  opacity: 1;
+  transition: opacity 200ms var(--ease) 40ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ap-dir-collapse,
+  .ap-dir-collapse > .ap-dir-collapse-inner > * {
+    transition: none;
+  }
+}

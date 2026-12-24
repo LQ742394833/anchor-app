@@ -168,6 +168,60 @@ export function App() {
     return dispose;
   }, []);
 
+  /* ---------- 离线状态监听：online/offline 不会触发 React 重渲染，需镜像进 store ---------- */
+  const setOffline = useWorkbench((s) => s.setOffline);
+  useEffect(() => {
+    // 挂载时同步一次真实状态，避免 store 初始值与当前网络不一致
+    setOffline(typeof navigator !== 'undefined' && navigator.onLine === false);
+    const onOffline = () => setOffline(true);
+    const onOnline = () => {
+      const wasOffline = useWorkbench.getState().offline;
+      setOffline(false);
+      // 断网期间积累的本地改动在恢复联网后自动补推；仅在确有未推送改动时提示，避免打扰
+      const state = useWorkbench.getState();
+      const pending =
+        (state.syncState.dirtyShards?.length ?? 0) + (state.syncState.dirtyDocs?.length ?? 0);
+      if (wasOffline && pending > 0 && state.syncConfig.autoPush) {
+        showToast('网络已恢复，正在同步本地改动…');
+      }
+    };
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+    return () => {
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [setOffline, showToast]);
+
+  /* ---------- PWA 快捷方式：长按主屏图标直达（/?shortcut=new-task 等） ---------- */
+  useEffect(() => {
+    if (!hydrated || loadError) return;
+    let key = '';
+    try {
+      key = new URLSearchParams(window.location.search).get('shortcut') || '';
+    } catch {
+      key = '';
+    }
+    if (!key) return;
+    // 处理完即从地址栏移除参数，避免刷新页面时重复触发「新建」
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('shortcut');
+      window.history.replaceState(null, '', url.toString());
+    } catch {
+      // replaceState 失败不影响本次动作
+    }
+    if (key === 'new-task') {
+      setTab('tasks');
+      setTaskEditor({ open: true, task: null, defaults: { due: today } });
+    } else if (key === 'new-note') {
+      setTab('notes');
+      setNoteEditor({ open: true, note: null });
+    } else if (key === 'knowledge') {
+      setTab('knowledge');
+    }
+  }, [hydrated, loadError, today]);
+
   /* ---------- Android 原生壳：启动后静默检查 GitHub Release 新版本 ---------- */
   useEffect(() => {
     // PWA / 浏览器由 Service Worker 自动更新，不弹整包更新提示
@@ -329,33 +383,81 @@ export function App() {
           >
             {tabLabel}
           </span>
-          <span
+          {/* 状态点可点开同步设置：8px 圆点本身信息量太低，让它成为进入同步详情的入口 */}
+          <button
+            type="button"
             title={indicator.label}
-            aria-label={indicator.label}
-            className={indicator.spinning ? 'ap-pulse' : undefined}
+            aria-label={`同步状态：${indicator.label}`}
+            onClick={() => setSyncOpen(true)}
+            className="ap-tap"
             style={{
-              width: 8,
-              height: 8,
-              borderRadius: '50%',
-              background: indicator.dotColor,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              padding: 0,
+              border: 0,
+              background: 'transparent',
+              cursor: 'pointer',
               flexShrink: 0,
             }}
-          />
-          {indicator.stale && !indicator.spinning && (
+          >
             <span
+              className={indicator.spinning ? 'ap-pulse' : undefined}
               style={{
-                fontSize: 'calc(10.5px * var(--fs))',
-                fontWeight: 600,
-                padding: '1px 6px',
-                borderRadius: 999,
-                background: 'var(--status-orange-soft)',
-                color: 'var(--status-orange)',
-                whiteSpace: 'nowrap',
+                width: 8,
+                height: 8,
+                borderRadius: '50%',
+                background: indicator.dotColor,
+                flexShrink: 0,
               }}
-            >
-              超 48h 未同步
-            </span>
-          )}
+            />
+            {/* 非正常态显示极短状态词：离线 / 待推送 N（正常态不占标题空间） */}
+            {indicator.offline && !indicator.spinning && (
+              <span
+                style={{
+                  fontSize: 'calc(10.5px * var(--fs))',
+                  fontWeight: 600,
+                  padding: '1px 6px',
+                  borderRadius: 999,
+                  background: 'var(--status-orange-soft)',
+                  color: 'var(--status-orange)',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                离线
+              </span>
+            )}
+            {!indicator.offline && !indicator.spinning && indicator.pendingCount > 0 && (
+              <span
+                style={{
+                  fontSize: 'calc(10.5px * var(--fs))',
+                  fontWeight: 600,
+                  padding: '1px 6px',
+                  borderRadius: 999,
+                  background: 'var(--status-orange-soft)',
+                  color: 'var(--status-orange)',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                待推送 {indicator.pendingCount}
+              </span>
+            )}
+            {indicator.stale && !indicator.spinning && !indicator.offline && (
+              <span
+                style={{
+                  fontSize: 'calc(10.5px * var(--fs))',
+                  fontWeight: 600,
+                  padding: '1px 6px',
+                  borderRadius: 999,
+                  background: 'var(--status-orange-soft)',
+                  color: 'var(--status-orange)',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                超 48h 未同步
+              </span>
+            )}
+          </button>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
@@ -436,7 +538,9 @@ export function App() {
                 onNewTaskOnDate={(ymd) => openNewTask({ due: ymd })}
               />
             )}
-            {tab === 'knowledge' && <KnowledgeTab openRequest={docOpenRequest} />}
+            {tab === 'knowledge' && (
+              <KnowledgeTab openRequest={docOpenRequest} onRequestSync={() => setSyncOpen(true)} />
+            )}
             {tab === 'notes' && (
               <NotesTab
                 onEditNote={(note) => setNoteEditor({ open: true, note })}

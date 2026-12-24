@@ -356,12 +356,12 @@ flowchart LR
 - **主列表分组**：
   - **外观与偏好**：主题设置（值如「深色 · 满船星河」）、字体设置；
   - **数据与存储**：Gitee 同步设置（值显示 `repo · branch`）、存储空间（值显示当前总占用）；
-  - **关于**：关于锚点（值「PWA」或「Android」）、当前版本（值 `v1.2.0`）、**仅 iOS** 额外显示「分享给好友」（右侧「发给微信好友」）；
+  - **关于**：关于锚点（值「PWA」或「Android」）、当前版本（值 `v1.3.0`）、**仅 iOS** 额外显示「分享给好友」（右侧「发给微信好友」）；
 - **主题设置**：浅色 / 深色 / 自动三态分段（不再禁用任何一档）+ **11 套诗境皮肤** 2 列网格 + **5 档强调色**；固定极性诗境与显式深浅指向相反时回落通用 `nautical` 板；
 - **字体设置**：小 / 正常 / 大 / 超大 4 档（`data-font` + `--fs` 0.875 / 1 / 1.125 / 1.25），下方预览「锚点 · 记录每一天」；
 - **存储空间**：总占用 + 「全部清除」+ 4 项分项清理（`StorageRow`）：知识库文档缓存（保留未同步的 dirty 文档）、PDF 文档缓存、图片附件缓存、离线资源缓存（只清 `anchor-*` 前缀运行时缓存，不碰 Workbox 预缓存）；
 - **关于锚点**：应用信息、「当前版本」→ 更新日志、更新方式（原生端为「检查更新」，PWA 为「自动」）；
-- **更新日志**：离线内置 `src/domain/changelog.ts`，倒序展示 `1.2.0 / 1.1.0 / 1.0.1`，当前版本带 accent 徽标、最新版本带「最新」徽标，条目按「新增 / 修复 / 优化」着色；
+- **更新日志**：离线内置 `src/domain/changelog.ts`，倒序展示 `1.3.0 / 1.2.0 / 1.1.0 / 1.0.1`，当前版本带 accent 徽标、最新版本带「最新」徽标，条目按「新增 / 修复 / 优化」着色；
 - **分享给好友（仅 iOS）**：`src/lib/share.ts` 的 `isIOSDevice()` 判定，`shareAppLink()` 优先 `navigator.share`，取消视为放弃，其它情况回退复制链接并 Toast「已复制分享链接，可粘贴给微信好友」。
 
 **11 套诗境皮肤**（与 PC 同源）：海月潮生 `nautical`（动态极性）、雨过天青 `lapis`、茂林修竹 `bamboo`、云帆沧海 `briefing`、红炉点雪 `column`、方塘一鉴 `academic`、晴窗日暖 `flexoki`、秋水文章 `newsprint`、松烟点绛 `xuan`、满船星河 `frost-night`（默认，固定深色）、淡墨留白 `pure-print`。
@@ -487,13 +487,13 @@ sequenceDiagram
 ```bash
 # 1. 改 package.json 的 version，并在 src/domain/changelog.ts 追加同版本条目
 # 2. 提交后打标签（标签版本号即 CI 注入构建产物的版本号）
-git tag v1.2.0
-git push origin v1.2.0
+git tag v1.3.0
+git push origin v1.3.0
 
 # 3. 等待 GitHub Actions "Android Release" 完成，Release 自动生成 APK 与 sha256
 ```
 
-当前版本 **1.2.0**（`vite.config.ts` 构建期注入 `VITE_APP_VERSION` / `VITE_APP_VERSION_CODE`，env 优先、缺省取 `package.json` 的 `version`）。
+当前版本 **1.3.0**（`vite.config.ts` 构建期注入 `VITE_APP_VERSION` / `VITE_APP_VERSION_CODE`，env 优先、缺省取 `package.json` 的 `version`）。
 
 ---
 
@@ -549,7 +549,7 @@ anchor-app/
 │   ├── store/workbench.ts       # Zustand 工作台：CRUD、收藏置顶、同步动作编排、状态指示
 │   ├── domain/                  # 与 PC 同源的纯函数
 │   │   ├── docDrag.ts           # 知识库拖拽落点判定（上下 20% 插入 / 中间 60% 移入）
-│   │   ├── changelog.ts         # 离线更新日志（当前 1.2.0 / 1.1.0 / 1.0.1）
+│   │   ├── changelog.ts         # 离线更新日志（当前 1.3.0 / 1.2.0 / 1.1.0 / 1.0.1）
 │   │   ├── poeticThemes.ts      # 11 套诗境皮肤 + 5 档强调色变量
 │   │   ├── search.ts            # searchWorkspace + searchDocs
 │   │   ├── docs.ts / docSync.ts / docMove.ts / docRoots.ts / projectColor.ts / imageCompress.ts

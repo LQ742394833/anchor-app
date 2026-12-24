@@ -28,6 +28,7 @@ import type { TaskListFilter, TaskSubView } from '@/app-types';
 import { TodayGaugeExpanded } from '@/components/TodayGauge';
 import { NEXT_STATUS, STATUS_LABEL } from '@/components/StatusRoute';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { QuickRescheduleSheet } from '@/components/QuickRescheduleSheet';
 import { TASK_STATUS_ORDER } from '@/domain/types';
 
 /** 优先级颜色 token */
@@ -105,6 +106,7 @@ export function TasksTab(props: {
   const tasks = useActiveTasks();
   const projects = useActiveProjects();
   const toggleDone = useWorkbench((s) => s.toggleDone);
+  const assignTaskDueDate = useWorkbench((s) => s.assignTaskDueDate);
   const setTaskStatus = useWorkbench((s) => s.setTaskStatus);
   const postponeAllOverdue = useWorkbench((s) => s.postponeAllOverdue);
   const softDeleteProject = useWorkbench((s) => s.softDeleteProject);
@@ -118,6 +120,8 @@ export function TasksTab(props: {
 
   const [sonarIds, setSonarIds] = useState<Record<string, boolean>>({});
   const [confirmRollOpen, setConfirmRollOpen] = useState(false);
+  /** 快速改期面板当前目标任务（null 表示未打开） */
+  const [rescheduleTask, setRescheduleTask] = useState<Task | null>(null);
   const [projectComposerOpen, setProjectComposerOpen] = useState(false);
   const [projectName, setProjectName] = useState('');
   const [projectColor, setProjectColor] = useState<ProjectColor>('blue');
@@ -505,6 +509,35 @@ export function TasksTab(props: {
                 <Paperclip size={12} strokeWidth={2} />
                 {otherCount}
               </span>
+            )}
+            {/* 快捷改期：点击日历胶囊直接打开改期面板，不必进编辑抽屉（未完成且有排期时显示） */}
+            {!done && (
+              <button
+                type="button"
+                aria-label={`快速改期：${getTaskDisplayTitle(task, 'zh')}`}
+                title="快速改期"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setRescheduleTask(task);
+                }}
+                className="ap-tap"
+                style={{
+                  border: 0,
+                  padding: '1px 6px',
+                  borderRadius: 6,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 3,
+                  fontWeight: 600,
+                  fontSize: 'calc(11px * var(--fs))',
+                  background: 'transparent',
+                  color: 'var(--accent)',
+                  cursor: 'pointer',
+                }}
+              >
+                <Calendar size={12} strokeWidth={2.2} />
+                改期
+              </button>
             )}
           </div>
 
@@ -1434,6 +1467,21 @@ export function TasksTab(props: {
         confirmText="顺延到明天"
         onConfirm={handleRollAllOverdue}
         onCancel={() => setConfirmRollOpen(false)}
+      />
+
+      {/* 任务行快捷改期：今天做不完推到明天，一步完成，不进编辑抽屉 */}
+      <QuickRescheduleSheet
+        open={!!rescheduleTask}
+        taskTitle={rescheduleTask ? getTaskDisplayTitle(rescheduleTask, 'zh') : ''}
+        currentDue={rescheduleTask?.due ?? ''}
+        onClose={() => setRescheduleTask(null)}
+        onPick={(ymd) => {
+          const target = rescheduleTask;
+          setRescheduleTask(null);
+          if (!target) return;
+          assignTaskDueDate(target.id, ymd);
+          showToast(ymd ? `已改期到 ${ymd.slice(5)}` : '已清除排期日期');
+        }}
       />
     </div>
   );

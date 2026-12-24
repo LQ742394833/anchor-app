@@ -21,14 +21,20 @@ const COMPASS_TICKS = Array.from({ length: 24 }, (_, idx) => {
 
 /**
  * 待办页顶部「今日锚点」展开态罗盘表盘（对齐 PC TodayGauge）：
- * 54px 24 刻度罗盘 + DIN 大日期 + 周X · 月 + 今日完成 done/total。
- * 刻度按今日完成进度点亮强调色。
+ * 54px 24 刻度罗盘 + DIN 大日期 + 周X · 月 + 今日进度条。
+ * 刻度按今日完成进度点亮强调色；罗盘中心已显示 done/total，
+ * 右侧不再重复写同一组数字（避免与待办列表「今日」计数口径不一致造成困惑），
+ * 改为一条极细进度条：罗盘=进度可视化，列表分段=待办计数，职责分开。
  */
 export function TodayGaugeExpanded(props: { today: string; done: number; total: number }) {
   const { today, done, total } = props;
   const litCount = useMemo(() => {
     if (total <= 0) return 0;
     return Math.min(24, Math.max(0, Math.round((done / total) * 24)));
+  }, [done, total]);
+  const progressPct = useMemo(() => {
+    if (total <= 0) return 0;
+    return Math.max(0, Math.min(100, Math.round((done / total) * 100)));
   }, [done, total]);
 
   const dateObj = useMemo(() => parseLocalDate(today), [today]);
@@ -96,13 +102,32 @@ export function TodayGaugeExpanded(props: { today: string; done: number; total: 
           <div>
             {weekText} · {monthText}
           </div>
-          <div>
-            今日完成{' '}
-            <span className="ap-din" style={{ fontWeight: 700, color: 'var(--text-1)' }}>
-              {done}
+          <div
+            style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+            aria-label={`今日进度 ${progressPct}%`}
+          >
+            <span>今日</span>
+            <span
+              style={{
+                display: 'inline-block',
+                width: 56,
+                height: 4,
+                borderRadius: 999,
+                background: 'var(--line)',
+                overflow: 'hidden',
+              }}
+            >
+              <span
+                style={{
+                  display: 'block',
+                  height: '100%',
+                  width: `${progressPct}%`,
+                  background: 'var(--accent)',
+                  borderRadius: 999,
+                  transition: 'width 360ms var(--ease)',
+                }}
+              />
             </span>
-            <span style={{ color: 'var(--text-3)' }}> / </span>
-            <span className="ap-din">{total}</span>
           </div>
         </div>
       </div>

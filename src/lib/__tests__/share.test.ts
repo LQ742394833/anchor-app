@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getShareUrl, isIOSDevice, shareAppLink } from '@/lib/share';
+import { getShareUrl, isIOSDevice, shareAppLink, shareText } from '@/lib/share';
 
 /** 构造并注入 navigator / window 的最小替身 */
 function stubEnv(opts: {
@@ -81,5 +81,32 @@ describe('shareAppLink', () => {
     stubEnv({ ua: 'iPhone', search: '?sharecode=ABC' });
     const res = await shareAppLink();
     expect(res).toEqual({ ok: true, mode: 'copy' });
+  });
+});
+
+describe('shareText', () => {
+  it('支持 Web Share API 时分享文本内容本身（不拼 URL）', async () => {
+    const share = vi.fn(async () => {});
+    stubEnv({ ua: 'iPhone', share });
+    const res = await shareText('# 复盘\n\n本周完成 3 条', '锚点复盘');
+    expect(res).toEqual({ ok: true, mode: 'share' });
+    expect(share).toHaveBeenCalledWith({ title: '锚点复盘', text: '# 复盘\n\n本周完成 3 条' });
+  });
+
+  it('用户取消分享面板返回 canceled 标记，调用方不应提示失败', async () => {
+    const share = vi.fn(async () => {
+      throw new DOMException('cancelled', 'AbortError');
+    });
+    stubEnv({ ua: 'iPhone', share });
+    const res = await shareText('内容', '标题');
+    expect(res).toEqual({ ok: false, mode: 'share', canceled: true });
+  });
+
+  it('不支持分享时回退复制文本；空内容直接失败', async () => {
+    stubEnv({ ua: 'iPhone' });
+    const res = await shareText('内容', '标题');
+    expect(res).toEqual({ ok: true, mode: 'copy' });
+    const empty = await shareText('   ', '标题');
+    expect(empty).toEqual({ ok: false, mode: 'fail' });
   });
 });

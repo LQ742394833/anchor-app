@@ -47,6 +47,7 @@ export function TaskEditorDrawer(props: {
   const createProject = useWorkbench((s) => s.createProject);
   const updateTask = useWorkbench((s) => s.updateTask);
   const softDeleteTask = useWorkbench((s) => s.softDeleteTask);
+  const restoreTask = useWorkbench((s) => s.restoreTask);
   const showToast = useWorkbench((s) => s.showToast);
 
   const today = todayStr();
@@ -147,9 +148,20 @@ export function TaskEditorDrawer(props: {
 
   function handleDelete() {
     if (!task) return;
-    softDeleteTask(task.id);
+    const deletedId = task.id;
+    softDeleteTask(deletedId);
     setConfirmDelete(false);
-    showToast('待办已删除并加入同步队列');
+    // 删除后给 6 秒撤销窗口（与知识库移动一致）：撤销即恢复软删除，同时自动重新打开该待办
+    showToast('待办已删除', 'ok', {
+      label: '撤销',
+      onClick: () => {
+        if (restoreTask(deletedId)) {
+          showToast('已撤销删除');
+        } else {
+          showToast('撤销失败：该待办已不存在', 'err');
+        }
+      },
+    });
     onClose();
   }
 
