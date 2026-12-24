@@ -2308,7 +2308,7 @@ export const TASK_LIST_FILTERS: ReadonlyArray<{ key: TaskListFilter; label: stri
 export const TASK_SUBVIEWS: ReadonlyArray<{ key: TaskSubView; label: string }> = [
   { key: 'list', label: '列表' },
   { key: 'board', label: '状态看板' },
-  { key: 'projects', label: '项目' },
+  { key: 'projects', label: '项目看板' },
 ];
 
 /** 任务草稿转展示标题（首行纯文本摘要，与 PC getTaskDisplayTitle 同口径） */

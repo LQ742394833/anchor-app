@@ -1,10 +1,26 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Check, Cloud, Database, FileText, Image as ImageIcon, Loader2, RefreshCw, Trash2 } from 'lucide-react';
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Cloud,
+  Database,
+  FileText,
+  History,
+  Image as ImageIcon,
+  Info,
+  Loader2,
+  Palette,
+  RefreshCw,
+  Trash2,
+  Type,
+} from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { AccentColor, PoeticSkinId, ThemeMode } from '@/domain/types';
 import type { FontScale } from '@/app-types';
 import { FONT_SCALE_LABEL } from '@/app-types';
 import { POETIC_THEMES, getPoeticThemePreset } from '@/domain/poeticThemes';
+import { CHANGELOG, CHANGELOG_TYPE_LABEL, getCurrentChangelog } from '@/domain/changelog';
 import { useWorkbench } from '@/store/workbench';
 import { BottomSheet, SheetHeader } from '@/components/sheet';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -23,6 +39,7 @@ import {
 import {
   checkForAppUpdate,
   formatCurrentVersion,
+  getAppVersionNumber,
   isNativeShell,
   openDownloadUrl,
   shouldShowUpdatePrompt,
@@ -37,6 +54,13 @@ const THEME_OPTIONS: ReadonlyArray<{ key: ThemeMode; label: string }> = [
   { key: 'dark', label: '深色' },
   { key: 'system', label: '自动' },
 ];
+
+/** 主题设置右侧摘要文案 */
+const THEME_MODE_LABEL: Record<ThemeMode, string> = {
+  light: '浅色',
+  dark: '深色',
+  system: '自动',
+};
 
 /** 5 档强调色（与 PC SettingsView 一致） */
 const ACCENTS: ReadonlyArray<{ key: AccentColor; label: string; swatch: string }> = [
@@ -56,6 +80,9 @@ interface StorageStats {
 /** 各缓存分区标识 */
 type CachePartition = 'docs' | 'docBlobs' | 'assets' | 'runtime';
 
+/** 设置子页：null 表示分组主列表，其余为二级详情页 */
+type SettingPage = null | 'theme' | 'font' | 'storage' | 'about' | 'changelog';
+
 /** 统计四类缓存的总占用字节数 */
 function totalBytes(stats: StorageStats): number {
   return (
@@ -66,42 +93,102 @@ function totalBytes(stats: StorageStats): number {
   );
 }
 
-/** 设置分组：标题 + 圆角卡片容器（组内行用细分割线隔开） */
-function SettingGroup(props: {
-  title: string;
-  hint?: string;
-  children: ReactNode;
-}) {
-  const { title, hint, children } = props;
+/** 分组标题（卡片外的小字标题，对齐主流 App 设置页的分组名） */
+function SectionLabel(props: { children: ReactNode }) {
   return (
-    <section style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'baseline',
-          justifyContent: 'space-between',
-          gap: 8,
-          paddingLeft: 2,
-        }}
-      >
-        <span style={{ fontSize: 'calc(12px * var(--fs))', fontWeight: 700, color: 'var(--text-2)' }}>
-          {title}
-        </span>
-        {hint && (
-          <span style={{ fontSize: 'calc(11px * var(--fs))', color: 'var(--text-3)' }}>{hint}</span>
-        )}
-      </div>
-      <div
-        className="ap-card"
-        style={{ padding: '0 14px', boxShadow: 'none', display: 'flex', flexDirection: 'column' }}
-      >
-        {children}
-      </div>
-    </section>
+    <div
+      style={{
+        padding: '0 6px 6px',
+        fontSize: 'calc(12px * var(--fs))',
+        fontWeight: 600,
+        color: 'var(--text-3)',
+      }}
+    >
+      {props.children}
+    </div>
   );
 }
 
-/** 设置行：左侧标题（可带说明），右侧控件；行与行之间由上方细线分隔 */
+/** 分组卡片容器（组内行用细分割线隔开） */
+function GroupCard(props: { children: ReactNode }) {
+  return (
+    <div
+      className="ap-card"
+      style={{ padding: '0 14px', boxShadow: 'none', display: 'flex', flexDirection: 'column' }}
+    >
+      {props.children}
+    </div>
+  );
+}
+
+/** 分组导航行：图标 + 标题 + 右侧当前值 + 箭头（点击进入二级页） */
+function NavRow(props: {
+  icon: ReactNode;
+  title: string;
+  value?: string;
+  divider?: boolean;
+  onClick: () => void;
+  ariaLabel?: string;
+}) {
+  const { icon, title, value, divider = true, onClick, ariaLabel } = props;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={ariaLabel ?? title}
+      className="ap-tap"
+      style={{
+        width: '100%',
+        padding: '12px 0',
+        border: 0,
+        borderTop: divider ? '0.5px solid var(--hairline-soft)' : 'none',
+        background: 'transparent',
+        display: 'flex',
+        alignItems: 'center',
+        gap: 10,
+        textAlign: 'left',
+        cursor: 'pointer',
+        color: 'var(--text-1)',
+      }}
+    >
+      <span
+        style={{
+          width: 32,
+          height: 32,
+          borderRadius: 9,
+          display: 'grid',
+          placeItems: 'center',
+          flexShrink: 0,
+          background: 'var(--accent-soft)',
+          color: 'var(--accent)',
+        }}
+      >
+        {icon}
+      </span>
+      <span style={{ flex: 1, minWidth: 0, fontSize: 'calc(13.5px * var(--fs))', fontWeight: 600 }}>
+        {title}
+      </span>
+      {value && (
+        <span
+          style={{
+            flexShrink: 0,
+            maxWidth: '48%',
+            fontSize: 'calc(12px * var(--fs))',
+            color: 'var(--text-3)',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {value}
+        </span>
+      )}
+      <ChevronRight size={15} strokeWidth={2} style={{ color: 'var(--text-4)', flexShrink: 0 }} />
+    </button>
+  );
+}
+
+/** 二级页内的设置行：左侧标题（可带说明），右侧控件；行与行之间由上方细线分隔 */
 function SettingRow(props: {
   title: string;
   desc?: string;
@@ -276,12 +363,11 @@ function StorageRow(props: {
 }
 
 /**
- * 设置抽屉：顶栏右侧「设置」入口的全部内容，按分组组织：
- * 1. 主题设置：浅色 / 深色 / 自动切换、11 套诗境皮肤、5 档强调色；
- * 2. 字体设置：4 档字号缩放；
- * 3. 数据存储：Gitee 同步设置入口与当前连接摘要；
- * 4. 存储空间：总占用 + 全部清除 + 四类缓存分区清理（保留未推送的本地编辑）；
- * 5. 版本与更新（页脚）。
+ * 设置抽屉：顶栏右侧「设置」入口的全部内容，采用「分组主列表 + 二级详情页」两段式导航
+ * （对齐主流 App 设置页的分组列表样式）：
+ * - 外观与偏好：主题设置（浅色 / 深色 / 自动 + 11 套诗境 + 5 档强调色）、字体设置（4 档字号）；
+ * - 数据与存储：Gitee 同步设置（打开 SyncSheet）、存储空间（总占用 + 全部清除 + 四类分区）；
+ * - 关于：关于锚点（版本信息 + 原生端检查更新）、当前版本（点击进入更新日志）。
  *
  * 协作对象：`useWorkbench` 的 prefs / updatePrefs / syncConfig；App 负责开合与打开 SyncSheet。
  */
@@ -300,11 +386,21 @@ export function SettingsSheet(props: {
   const syncState = useWorkbench((s) => s.syncState);
   const showToast = useWorkbench((s) => s.showToast);
   const native = isNativeShell();
+  const versionNumber = getAppVersionNumber();
+  const currentChangelog = getCurrentChangelog(versionNumber);
 
+  /** 当前子页：null 表示分组主列表 */
+  const [page, setPage] = useState<SettingPage>(null);
   const [checking, setChecking] = useState(false);
   const [stats, setStats] = useState<StorageStats | null>(null);
   const [busyPartition, setBusyPartition] = useState<CachePartition | 'all' | null>(null);
   const [confirmAll, setConfirmAll] = useState(false);
+
+  // 每次打开抽屉回到主列表，避免停留在上次的二级页
+  useEffect(() => {
+    if (!open) return;
+    setPage(null);
+  }, [open]);
 
   /** 刷新存储统计 */
   const refreshStats = useCallback(async () => {
@@ -441,10 +537,46 @@ export function SettingsSheet(props: {
       stats.runtime.count > 0
     : false;
 
+  /** 二级页标题映射 */
+  const PAGE_TITLE: Record<Exclude<SettingPage, null>, string> = {
+    theme: '主题设置',
+    font: '字体设置',
+    storage: '存储空间',
+    about: '关于锚点',
+    changelog: '更新日志',
+  };
+
   return (
     <>
       <BottomSheet open={open} onClose={onClose} maxHeight="92%" label="设置">
-        <SheetHeader title="设置" onCancel={onClose} cancelText="关闭" />
+        {page === null ? (
+          <SheetHeader title="设置" onCancel={onClose} cancelText="关闭" />
+        ) : (
+          <SheetHeader
+            title={PAGE_TITLE[page]}
+            left={
+              <button
+                type="button"
+                onClick={() => setPage(null)}
+                className="ap-tap"
+                aria-label="返回设置"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 1,
+                  padding: '4px 8px',
+                  fontSize: 'calc(14px * var(--fs))',
+                  color: 'var(--text-2)',
+                }}
+              >
+                <ChevronLeft size={18} strokeWidth={2.2} />
+                返回
+              </button>
+            }
+            right={<span style={{ minWidth: 44 }} />}
+          />
+        )}
+
         <div
           className="m-scroll"
           style={{
@@ -456,336 +588,519 @@ export function SettingsSheet(props: {
             gap: 18,
           }}
         >
-          {/* ================= 主题设置 ================= */}
-          <SettingGroup title="主题设置" hint="仅保存在本机，不随同步写入仓库">
-            {/* 明暗三态：浅色 / 深色 / 自动 */}
-            <SettingRow
-              divider={false}
-              stacked
-              title="主题"
-              desc={themeDesc}
-            >
-              <Segmented<ThemeMode>
-                ariaLabel="主题"
-                value={prefs.theme}
-                options={THEME_OPTIONS}
-                onChange={selectTheme}
-                columns={3}
-              />
-            </SettingRow>
+          {/* ================= 分组主列表 ================= */}
+          {page === null && (
+            <>
+              {/* 外观与偏好 */}
+              <div>
+                <SectionLabel>外观与偏好</SectionLabel>
+                <GroupCard>
+                  <NavRow
+                    divider={false}
+                    icon={<Palette size={17} strokeWidth={1.9} />}
+                    title="主题设置"
+                    value={`${THEME_MODE_LABEL[prefs.theme]} · ${skinPreset.nameZh}`}
+                    onClick={() => setPage('theme')}
+                  />
+                  <NavRow
+                    icon={<Type size={17} strokeWidth={1.9} />}
+                    title="字体设置"
+                    value={FONT_SCALE_LABEL[prefs.fontScale]}
+                    onClick={() => setPage('font')}
+                  />
+                </GroupCard>
+              </div>
 
-            {/* 诗境皮肤（11 套） */}
-            <SettingRow stacked title="诗境皮肤" desc="与 PC 端一致，共 11 套">
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6 }}>
-                {POETIC_THEMES.map((preset) => {
-                  const active = prefs.uiSkin === preset.id;
-                  const dark =
-                    preset.polarity === 'dark' || (preset.polarity === 'dynamic' && polarity === 'dark');
-                  const bg = dark ? preset.canvasBgDark : preset.canvasBg;
-                  const cardBg = dark ? preset.surfaceBgDark : preset.surfaceBg;
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => selectSkin(preset.id)}
-                      style={{
-                        border: active ? '1.5px solid var(--accent)' : '1px solid var(--hairline)',
-                        background: 'var(--bg-subtle)',
-                        borderRadius: 10,
-                        padding: 6,
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 7,
-                        cursor: 'pointer',
-                        textAlign: 'left',
-                        minWidth: 0,
-                      }}
-                    >
-                      <span
-                        style={{
-                          width: 26,
-                          height: 26,
-                          borderRadius: 8,
-                          background: bg,
-                          border: '1px solid var(--hairline)',
-                          display: 'grid',
-                          placeItems: 'center',
-                          flexShrink: 0,
-                        }}
-                      >
-                        <span
+              {/* 数据与存储 */}
+              <div>
+                <SectionLabel>数据与存储</SectionLabel>
+                <GroupCard>
+                  <NavRow
+                    divider={false}
+                    icon={<Cloud size={17} strokeWidth={1.9} />}
+                    title="Gitee 同步设置"
+                    value={configured ? `${syncConfig.repo} · ${syncConfig.branch}` : '尚未配置'}
+                    onClick={onOpenSync}
+                    ariaLabel="Gitee 同步设置"
+                  />
+                  <NavRow
+                    icon={<Database size={17} strokeWidth={1.9} />}
+                    title="存储空间"
+                    value={total === null ? '…' : formatBytes(total)}
+                    onClick={() => setPage('storage')}
+                  />
+                </GroupCard>
+              </div>
+
+              {/* 关于 */}
+              <div>
+                <SectionLabel>关于</SectionLabel>
+                <GroupCard>
+                  <NavRow
+                    divider={false}
+                    icon={<Info size={17} strokeWidth={1.9} />}
+                    title="关于锚点"
+                    value={native ? '原生端' : 'PWA'}
+                    onClick={() => setPage('about')}
+                  />
+                  <NavRow
+                    icon={<History size={17} strokeWidth={1.9} />}
+                    title="当前版本"
+                    value={formatCurrentVersion()}
+                    onClick={() => setPage('changelog')}
+                    ariaLabel="当前版本与更新日志"
+                  />
+                </GroupCard>
+              </div>
+            </>
+          )}
+
+          {/* ================= 主题设置 ================= */}
+          {page === 'theme' && (
+            <>
+              <GroupCard>
+                <SettingRow divider={false} stacked title="主题" desc={themeDesc}>
+                  <Segmented<ThemeMode>
+                    ariaLabel="主题"
+                    value={prefs.theme}
+                    options={THEME_OPTIONS}
+                    onChange={selectTheme}
+                    columns={3}
+                  />
+                </SettingRow>
+
+                {/* 诗境皮肤（11 套） */}
+                <SettingRow stacked title="诗境皮肤" desc="与 PC 端一致，共 11 套">
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6 }}>
+                    {POETIC_THEMES.map((preset) => {
+                      const active = prefs.uiSkin === preset.id;
+                      const dark =
+                        preset.polarity === 'dark' ||
+                        (preset.polarity === 'dynamic' && polarity === 'dark');
+                      const bg = dark ? preset.canvasBgDark : preset.canvasBg;
+                      const cardBg = dark ? preset.surfaceBgDark : preset.surfaceBg;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => selectSkin(preset.id)}
                           style={{
-                            width: 10,
-                            height: 10,
-                            borderRadius: 3,
-                            background: cardBg,
-                            border: `1px solid ${preset.accent}`,
+                            border: active ? '1.5px solid var(--accent)' : '1px solid var(--hairline)',
+                            background: 'var(--bg-subtle)',
+                            borderRadius: 10,
+                            padding: 6,
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 7,
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                            minWidth: 0,
+                          }}
+                        >
+                          <span
+                            style={{
+                              width: 26,
+                              height: 26,
+                              borderRadius: 8,
+                              background: bg,
+                              border: '1px solid var(--hairline)',
+                              display: 'grid',
+                              placeItems: 'center',
+                              flexShrink: 0,
+                            }}
+                          >
+                            <span
+                              style={{
+                                width: 10,
+                                height: 10,
+                                borderRadius: 3,
+                                background: cardBg,
+                                border: `1px solid ${preset.accent}`,
+                              }}
+                            />
+                          </span>
+                          <span
+                            style={{
+                              flex: 1,
+                              minWidth: 0,
+                              fontSize: 'calc(12px * var(--fs))',
+                              fontWeight: active ? 700 : 500,
+                              color: active ? 'var(--accent)' : 'var(--text-2)',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {preset.nameZh}
+                          </span>
+                          {active && (
+                            <Check size={13} strokeWidth={2.4} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </SettingRow>
+
+                {/* 强调色 */}
+                <SettingRow title="强调色" desc="所有诗境皮肤均生效">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, paddingRight: 2 }}>
+                    {ACCENTS.map((a) => {
+                      const active = prefs.uiAccent === a.key;
+                      return (
+                        <button
+                          key={a.key}
+                          type="button"
+                          title={a.label}
+                          aria-label={a.label}
+                          aria-pressed={active}
+                          onClick={() => void updatePrefs({ uiAccent: a.key })}
+                          style={{
+                            width: 26,
+                            height: 26,
+                            borderRadius: '50%',
+                            border: 0,
+                            background: a.swatch,
+                            outline: active ? '2px solid var(--text-1)' : 'none',
+                            outlineOffset: 2,
+                            cursor: 'pointer',
+                            padding: 0,
                           }}
                         />
-                      </span>
-                      <span
-                        style={{
-                          flex: 1,
-                          minWidth: 0,
-                          fontSize: 'calc(12px * var(--fs))',
-                          fontWeight: active ? 700 : 500,
-                          color: active ? 'var(--accent)' : 'var(--text-2)',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {preset.nameZh}
-                      </span>
-                      {active && (
-                        <Check size={13} strokeWidth={2.4} style={{ color: 'var(--accent)', flexShrink: 0 }} />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </SettingRow>
+                      );
+                    })}
+                  </div>
+                </SettingRow>
+              </GroupCard>
 
-            {/* 强调色 */}
-            <SettingRow title="强调色" desc="所有诗境皮肤均生效">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12, paddingRight: 2 }}>
-                {ACCENTS.map((a) => {
-                  const active = prefs.uiAccent === a.key;
-                  return (
-                    <button
-                      key={a.key}
-                      type="button"
-                      title={a.label}
-                      aria-label={a.label}
-                      aria-pressed={active}
-                      onClick={() => void updatePrefs({ uiAccent: a.key })}
-                      style={{
-                        width: 26,
-                        height: 26,
-                        borderRadius: '50%',
-                        border: 0,
-                        background: a.swatch,
-                        outline: active ? '2px solid var(--text-1)' : 'none',
-                        outlineOffset: 2,
-                        cursor: 'pointer',
-                        padding: 0,
-                      }}
-                    />
-                  );
-                })}
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: 6,
+                  fontSize: 'calc(11px * var(--fs))',
+                  color: 'var(--text-3)',
+                  lineHeight: 1.55,
+                }}
+              >
+                <Check size={13} strokeWidth={2} style={{ flexShrink: 0, color: 'var(--accent)', marginTop: 2 }} />
+                <span>主题、诗境皮肤与强调色仅保存在本机，不随同步写入仓库。</span>
               </div>
-            </SettingRow>
-          </SettingGroup>
+            </>
+          )}
 
           {/* ================= 字体设置 ================= */}
-          <SettingGroup title="字体设置" hint="正文与列表整体缩放">
-            <SettingRow divider={false} title="字号" desc="小 / 正常 / 大 / 超大 四档">
-              <Segmented<FontScale>
-                ariaLabel="字号"
-                value={prefs.fontScale}
-                options={FONT_SCALES.map((scale) => ({ key: scale, label: FONT_SCALE_LABEL[scale] }))}
-                onChange={(scale) => void updatePrefs({ fontScale: scale })}
-                columns={4}
-              />
-            </SettingRow>
-          </SettingGroup>
-
-          {/* ================= 数据存储（同步） ================= */}
-          <SettingGroup title="数据存储" hint="仓库与本地数据">
-            <button
-              type="button"
-              onClick={onOpenSync}
-              className="ap-tap"
-              style={{
-                width: '100%',
-                padding: '12px 0',
-                border: 0,
-                background: 'transparent',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 10,
-                textAlign: 'left',
-                cursor: 'pointer',
-                color: 'var(--text-1)',
-              }}
-            >
-              <span
-                style={{
-                  width: 32,
-                  height: 32,
-                  borderRadius: 9,
-                  display: 'grid',
-                  placeItems: 'center',
-                  background: 'var(--accent-soft)',
-                  color: 'var(--accent)',
-                  flexShrink: 0,
-                }}
-              >
-                <Cloud size={17} strokeWidth={1.9} />
-              </span>
-              <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
-                <span style={{ fontSize: 'calc(13px * var(--fs))', fontWeight: 600 }}>Gitee 同步设置</span>
-                <span
-                  style={{
-                    fontSize: 'calc(11px * var(--fs))',
-                    color: 'var(--text-3)',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {configured
-                    ? `${syncConfig.repo} · ${syncConfig.branch} · ${syncState.lastSyncAt ? '已同步' : '尚未同步'}`
-                    : '尚未配置仓库与私人令牌，点击配置'}
+          {page === 'font' && (
+            <GroupCard>
+              <SettingRow divider={false} title="字号" desc="小 / 正常 / 大 / 超大 四档">
+                <Segmented<FontScale>
+                  ariaLabel="字号"
+                  value={prefs.fontScale}
+                  options={FONT_SCALES.map((scale) => ({ key: scale, label: FONT_SCALE_LABEL[scale] }))}
+                  onChange={(scale) => void updatePrefs({ fontScale: scale })}
+                  columns={4}
+                />
+              </SettingRow>
+              <SettingRow title="预览" desc="当前字号下的正文效果">
+                <span style={{ fontSize: 'calc(13px * var(--fs))', color: 'var(--text-2)' }}>
+                  锚点 · 记录每一天
                 </span>
-              </span>
-              <span style={{ fontSize: 'calc(12px * var(--fs))', color: 'var(--text-3)', flexShrink: 0 }}>
-                管理 ›
-              </span>
-            </button>
-          </SettingGroup>
+              </SettingRow>
+            </GroupCard>
+          )}
 
           {/* ================= 存储空间 ================= */}
-          <SettingGroup title="存储空间" hint="清除缓存不影响远端数据">
-            <div
-              style={{
-                padding: '12px 0',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 10,
-              }}
-            >
-              <span
-                className="ap-din"
-                style={{ fontSize: 'calc(22px * var(--fs))', fontWeight: 700, color: 'var(--text-1)' }}
-              >
-                {total === null ? '…' : formatBytes(total)}
-              </span>
-              <button
-                type="button"
-                disabled={total === null || !hasClearable || busyPartition !== null}
-                onClick={() => setConfirmAll(true)}
-                className="ap-tap"
-                style={{
-                  flexShrink: 0,
-                  padding: '8px 16px',
-                  borderRadius: 999,
-                  border: 0,
-                  background: 'var(--text-1)',
-                  color: 'var(--canvas)',
-                  fontSize: 'calc(12.5px * var(--fs))',
-                  fontWeight: 700,
-                  cursor: total === null || !hasClearable ? 'default' : 'pointer',
-                  opacity: total === null || !hasClearable ? 0.45 : 1,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 5,
-                }}
-              >
-                {busyPartition === 'all' && <Loader2 size={13} strokeWidth={2.2} className="ap-spin" />}
-                全部清除
-              </button>
-            </div>
-            <StorageRow
-              icon={<FileText size={16} strokeWidth={1.9} />}
-              title="知识库文档缓存"
-              size={stats ? formatBytes(stats.cache.docs.bytes) : '…'}
-              desc={
-                docsDirty > 0
-                  ? `Markdown / HTML 正文缓存（${stats?.cache.docs.count ?? 0} 篇），其中 ${docsDirty} 篇有未推送的本地编辑将被保留；清除后再次打开会从远端重新读取。`
-                  : 'Markdown / HTML 正文缓存，清除后不影响正常使用；再次打开文档时从远端按需重新读取。'
-              }
-              disabled={!stats || stats.cache.docs.count === 0}
-              busy={busyPartition === 'docs'}
-              onClear={() => void clearPartition('docs')}
-              />
-            <StorageRow
-              icon={<Database size={16} strokeWidth={1.9} />}
-              title="PDF 文档缓存"
-              size={stats ? formatBytes(stats.cache.docBlobs.bytes) : '…'}
-              desc="已浏览 PDF 的本地二进制缓存，通常是占用大头；清除后下次打开 PDF 时需重新下载。"
-              disabled={!stats || stats.cache.docBlobs.count === 0}
-              busy={busyPartition === 'docBlobs'}
-              onClear={() => void clearPartition('docBlobs')}
-              />
-            <StorageRow
-              icon={<ImageIcon size={16} strokeWidth={1.9} />}
-              title="图片附件缓存"
-              size={stats ? formatBytes(stats.cache.assets.bytes) : '…'}
-              desc="知识库图片与附件缓存；清除后再次查看图片时按需重新下载，不影响远端文件。"
-              disabled={!stats || stats.cache.assets.count === 0}
-              busy={busyPartition === 'assets'}
-              onClear={() => void clearPartition('assets')}
-              />
-            <StorageRow
-              icon={<Trash2 size={16} strokeWidth={1.9} />}
-              title="离线资源缓存"
-              size={stats ? formatBytes(stats.runtime.bytes) : '…'}
-              desc="PDF 中文字体等运行时资源缓存（共 168 个字体映射文件）；清除后下次打开 PDF 时按需重新下载。"
-              disabled={!stats || stats.runtime.count === 0}
-              busy={busyPartition === 'runtime'}
-              onClear={() => void clearPartition('runtime')}
-            />
-          </SettingGroup>
+          {page === 'storage' && (
+            <>
+              <GroupCard>
+                <div
+                  style={{
+                    padding: '12px 0',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                  }}
+                >
+                  <span
+                    className="ap-din"
+                    style={{ fontSize: 'calc(22px * var(--fs))', fontWeight: 700, color: 'var(--text-1)' }}
+                  >
+                    {total === null ? '…' : formatBytes(total)}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={total === null || !hasClearable || busyPartition !== null}
+                    onClick={() => setConfirmAll(true)}
+                    className="ap-tap"
+                    style={{
+                      flexShrink: 0,
+                      padding: '8px 16px',
+                      borderRadius: 999,
+                      border: 0,
+                      background: 'var(--text-1)',
+                      color: 'var(--canvas)',
+                      fontSize: 'calc(12.5px * var(--fs))',
+                      fontWeight: 700,
+                      cursor: total === null || !hasClearable ? 'default' : 'pointer',
+                      opacity: total === null || !hasClearable ? 0.45 : 1,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 5,
+                    }}
+                  >
+                    {busyPartition === 'all' && <Loader2 size={13} strokeWidth={2.2} className="ap-spin" />}
+                    全部清除
+                  </button>
+                </div>
+                <StorageRow
+                  icon={<FileText size={16} strokeWidth={1.9} />}
+                  title="知识库文档缓存"
+                  size={stats ? formatBytes(stats.cache.docs.bytes) : '…'}
+                  desc={
+                    docsDirty > 0
+                      ? `Markdown / HTML 正文缓存（${stats?.cache.docs.count ?? 0} 篇），其中 ${docsDirty} 篇有未推送的本地编辑将被保留；清除后再次打开会从远端重新读取。`
+                      : 'Markdown / HTML 正文缓存，清除后不影响正常使用；再次打开文档时从远端按需重新读取。'
+                  }
+                  disabled={!stats || stats.cache.docs.count === 0}
+                  busy={busyPartition === 'docs'}
+                  onClear={() => void clearPartition('docs')}
+                />
+                <StorageRow
+                  icon={<Database size={16} strokeWidth={1.9} />}
+                  title="PDF 文档缓存"
+                  size={stats ? formatBytes(stats.cache.docBlobs.bytes) : '…'}
+                  desc="已浏览 PDF 的本地二进制缓存，通常是占用大头；清除后下次打开 PDF 时需重新下载。"
+                  disabled={!stats || stats.cache.docBlobs.count === 0}
+                  busy={busyPartition === 'docBlobs'}
+                  onClear={() => void clearPartition('docBlobs')}
+                />
+                <StorageRow
+                  icon={<ImageIcon size={16} strokeWidth={1.9} />}
+                  title="图片附件缓存"
+                  size={stats ? formatBytes(stats.cache.assets.bytes) : '…'}
+                  desc="知识库图片与附件缓存；清除后再次查看图片时按需重新下载，不影响远端文件。"
+                  disabled={!stats || stats.cache.assets.count === 0}
+                  busy={busyPartition === 'assets'}
+                  onClear={() => void clearPartition('assets')}
+                />
+                <StorageRow
+                  icon={<Trash2 size={16} strokeWidth={1.9} />}
+                  title="离线资源缓存"
+                  size={stats ? formatBytes(stats.runtime.bytes) : '…'}
+                  desc="PDF 中文字体等运行时资源缓存（共 168 个字体映射文件）；清除后下次打开 PDF 时按需重新下载。"
+                  disabled={!stats || stats.runtime.count === 0}
+                  busy={busyPartition === 'runtime'}
+                  onClear={() => void clearPartition('runtime')}
+                />
+              </GroupCard>
 
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'flex-start',
-              gap: 6,
-              fontSize: 'calc(11px * var(--fs))',
-              color: 'var(--text-3)',
-              lineHeight: 1.55,
-            }}
-          >
-            <Check size={13} strokeWidth={2} style={{ flexShrink: 0, color: 'var(--accent)', marginTop: 2 }} />
-            <span>
-              清除缓存不影响 Gitee 仓库与 PC 端数据，也不会删除待办、随手记与同步配置；若要连令牌一起清除，请到「Gitee
-              同步设置 — 危险操作」。
-            </span>
-          </div>
-
-          {/* ================= 版本与更新 ================= */}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 8,
-              fontSize: 'calc(11px * var(--fs))',
-              color: 'var(--text-3)',
-              borderTop: '0.5px solid var(--hairline-soft)',
-              paddingTop: 10,
-            }}
-          >
-            <span>当前版本 {formatCurrentVersion()}</span>
-            {native && (
-              <button
-                type="button"
-                onClick={() => void handleCheckUpdate()}
-                disabled={checking}
+              <div
                 style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 4,
-                  border: '0.5px solid var(--hairline)',
-                  background: 'transparent',
-                  borderRadius: 9,
-                  padding: '4px 8px',
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: 6,
                   fontSize: 'calc(11px * var(--fs))',
-                  fontWeight: 600,
-                  color: 'var(--text-2)',
-                  cursor: checking ? 'default' : 'pointer',
-                  opacity: checking ? 0.6 : 1,
+                  color: 'var(--text-3)',
+                  lineHeight: 1.55,
                 }}
               >
-                <RefreshCw size={12} strokeWidth={2} className={checking ? 'ap-spin' : undefined} />
-                {checking ? '检查中' : '检查更新'}
-              </button>
-            )}
-          </div>
+                <Check size={13} strokeWidth={2} style={{ flexShrink: 0, color: 'var(--accent)', marginTop: 2 }} />
+                <span>
+                  清除缓存不影响 Gitee 仓库与 PC 端数据，也不会删除待办、随手记与同步配置；若要连令牌一起清除，请到「Gitee
+                  同步设置 — 危险操作」。
+                </span>
+              </div>
+            </>
+          )}
+
+          {/* ================= 关于锚点 ================= */}
+          {page === 'about' && (
+            <>
+              <GroupCard>
+                <SettingRow divider={false} title="应用" desc="Anchor 移动端 · 离线优先的个人工作台">
+                  <span style={{ fontSize: 'calc(12px * var(--fs))', color: 'var(--text-3)' }}>
+                    {native ? 'Android 原生端' : 'PWA 网页应用'}
+                  </span>
+                </SettingRow>
+                <SettingRow title="当前版本" desc={currentChangelog ? currentChangelog.title : undefined}>
+                  <button
+                    type="button"
+                    className="ap-tap"
+                    onClick={() => setPage('changelog')}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 2,
+                      fontSize: 'calc(12.5px * var(--fs))',
+                      fontWeight: 600,
+                      color: 'var(--accent)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {formatCurrentVersion()}
+                    <ChevronRight size={14} strokeWidth={2} />
+                  </button>
+                </SettingRow>
+                <SettingRow
+                  title="更新方式"
+                  desc={native ? '从 GitHub Releases 下载安装包覆盖安装' : 'PWA 自动更新，重开或下拉刷新即可'}
+                >
+                  {native ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleCheckUpdate()}
+                      disabled={checking}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 5,
+                        border: '0.5px solid var(--hairline)',
+                        background: 'var(--bg-subtle)',
+                        borderRadius: 999,
+                        padding: '7px 12px',
+                        fontSize: 'calc(12px * var(--fs))',
+                        fontWeight: 600,
+                        color: 'var(--text-1)',
+                        cursor: checking ? 'default' : 'pointer',
+                        opacity: checking ? 0.6 : 1,
+                      }}
+                    >
+                      <RefreshCw size={12} strokeWidth={2} className={checking ? 'ap-spin' : undefined} />
+                      {checking ? '检查中' : '检查更新'}
+                    </button>
+                  ) : (
+                    <span style={{ fontSize: 'calc(12px * var(--fs))', color: 'var(--text-3)' }}>自动</span>
+                  )}
+                </SettingRow>
+              </GroupCard>
+
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: 6,
+                  fontSize: 'calc(11px * var(--fs))',
+                  color: 'var(--text-3)',
+                  lineHeight: 1.55,
+                }}
+              >
+                <Check size={13} strokeWidth={2} style={{ flexShrink: 0, color: 'var(--accent)', marginTop: 2 }} />
+                <span>点击「当前版本」可查看各版本的更新与变更记录。</span>
+              </div>
+            </>
+          )}
+
+          {/* ================= 更新日志 ================= */}
+          {page === 'changelog' && (
+            <>
+              {CHANGELOG.map((entry, idx) => {
+                const isCurrent = entry.version === versionNumber;
+                return (
+                  <div key={entry.version} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, paddingLeft: 2 }}>
+                      <span
+                        className="ap-din"
+                        style={{
+                          fontSize: 'calc(14px * var(--fs))',
+                          fontWeight: 700,
+                          color: 'var(--text-1)',
+                        }}
+                      >
+                        v{entry.version}
+                      </span>
+                      {isCurrent && (
+                        <span
+                          style={{
+                            padding: '1px 8px',
+                            borderRadius: 999,
+                            background: 'var(--accent)',
+                            color: 'var(--accent-ink)',
+                            fontSize: 'calc(10.5px * var(--fs))',
+                            fontWeight: 700,
+                          }}
+                        >
+                          当前版本
+                        </span>
+                      )}
+                      {idx === 0 && !isCurrent && (
+                        <span
+                          style={{
+                            padding: '1px 8px',
+                            borderRadius: 999,
+                            background: 'var(--accent-soft)',
+                            color: 'var(--accent)',
+                            fontSize: 'calc(10.5px * var(--fs))',
+                            fontWeight: 700,
+                          }}
+                        >
+                          最新
+                        </span>
+                      )}
+                      <span
+                        style={{
+                          marginLeft: 'auto',
+                          fontSize: 'calc(11px * var(--fs))',
+                          color: 'var(--text-3)',
+                        }}
+                      >
+                        {entry.date}
+                      </span>
+                    </div>
+                    <GroupCard>
+                      <div style={{ padding: '12px 0', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        <span
+                          style={{
+                            fontSize: 'calc(13px * var(--fs))',
+                            fontWeight: 600,
+                            color: 'var(--text-1)',
+                          }}
+                        >
+                          {entry.title}
+                        </span>
+                        {entry.items.map((item, i) => {
+                          const tone =
+                            item.type === 'feat'
+                              ? { bg: 'var(--accent-soft)', fg: 'var(--accent)' }
+                              : item.type === 'fix'
+                                ? { bg: 'var(--status-red-soft)', fg: 'var(--status-red)' }
+                                : { bg: 'var(--bg-subtle)', fg: 'var(--text-2)' };
+                          return (
+                            <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                              <span
+                                style={{
+                                  flexShrink: 0,
+                                  marginTop: 1,
+                                  padding: '1px 6px',
+                                  borderRadius: 6,
+                                  background: tone.bg,
+                                  color: tone.fg,
+                                  fontSize: 'calc(10.5px * var(--fs))',
+                                  fontWeight: 700,
+                                }}
+                              >
+                                {CHANGELOG_TYPE_LABEL[item.type]}
+                              </span>
+                              <span
+                                style={{
+                                  fontSize: 'calc(12px * var(--fs))',
+                                  lineHeight: 1.6,
+                                  color: 'var(--text-2)',
+                                }}
+                              >
+                                {item.text}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </GroupCard>
+                  </div>
+                );
+              })}
+            </>
+          )}
         </div>
       </BottomSheet>
 

@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Calendar, Clock, Trash2 } from 'lucide-react';
-import type { Attachment, Priority, Task, TaskStatus } from '@/domain/types';
-import { getProjectColorMeta } from '@/domain/projectColor';
+import { Calendar, Check, Plus, Trash2 } from 'lucide-react';
+import type { Attachment, Priority, ProjectColor, Task, TaskStatus } from '@/domain/types';
+import {
+  PROJECT_COLOR_PALETTE,
+  getProjectColorMeta,
+  pickNextProjectColor,
+} from '@/domain/projectColor';
 import { getTaskEditorContent } from '@/domain/taskContent';
 import { shiftDate, todayStr } from '@/domain/date';
 import { StatusRoute } from '@/components/StatusRoute';
@@ -40,6 +44,7 @@ export function TaskEditorDrawer(props: {
   const { open, task, defaults, onClose } = props;
   const projects = useActiveProjects();
   const createTask = useWorkbench((s) => s.createTask);
+  const createProject = useWorkbench((s) => s.createProject);
   const updateTask = useWorkbench((s) => s.updateTask);
   const softDeleteTask = useWorkbench((s) => s.softDeleteTask);
   const showToast = useWorkbench((s) => s.showToast);
@@ -59,6 +64,10 @@ export function TaskEditorDrawer(props: {
     attachments: [],
   });
   const [confirmDelete, setConfirmDelete] = useState(false);
+  /** 所属项目内联新建：点「＋ 新建项目」后展开名称 + 颜色选择，创建完成自动选中 */
+  const [creatingProject, setCreatingProject] = useState(false);
+  const [newProjectName, setNewProjectName] = useState('');
+  const [newProjectColor, setNewProjectColor] = useState<ProjectColor>('blue');
 
   // 每次打开抽屉时按目标任务或默认值重置草稿
   useEffect(() => {
@@ -89,6 +98,9 @@ export function TaskEditorDrawer(props: {
       });
     }
     setConfirmDelete(false);
+    setCreatingProject(false);
+    setNewProjectName('');
+    setNewProjectColor(pickNextProjectColor(projects.length));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, task?.id]);
 
@@ -113,6 +125,24 @@ export function TaskEditorDrawer(props: {
       showToast('待办已创建并加入同步队列');
     }
     onClose();
+  }
+
+  /** 所属项目内联新建：创建后立刻选中到当前草稿（PC 端新建待办同样可直接建项目） */
+  function handleCreateProject() {
+    const name = newProjectName.trim();
+    if (!name) {
+      showToast('请填写项目名称', 'err');
+      return;
+    }
+    const created = createProject(name, newProjectColor);
+    if (!created) {
+      showToast('创建项目失败', 'err');
+      return;
+    }
+    patch({ projectId: created.id });
+    setCreatingProject(false);
+    setNewProjectName('');
+    showToast('项目已创建并选中');
   }
 
   function handleDelete() {
@@ -159,15 +189,16 @@ export function TaskEditorDrawer(props: {
             gap: 16,
           }}
         >
-          {/* 统一正文：首行自动作为摘要标题，支持 Markdown 与 - [ ] 子清单 */}
+          {/* 统一正文：首行自动作为摘要标题，支持 Markdown 与 - [ ] 子清单；最小高度约 8 行、可纵向拖拽加高 */}
           <textarea
-            rows={4}
+            rows={8}
             value={draft.content}
             onChange={(e) => patch({ content: e.target.value })}
             placeholder="写下待办内容（首行自动作为摘要，支持 Markdown 与 - [ ] 子清单）…"
             aria-label="待办内容"
             style={{
               width: '100%',
+              minHeight: 190,
               fontSize: 'calc(15.5px * var(--fs))',
               lineHeight: 1.6,
               padding: '12px 14px',
@@ -284,7 +315,98 @@ export function TaskEditorDrawer(props: {
                   </button>
                 );
               })}
+              {/* 闭环入口：新建待办时可直接创建项目，创建后自动选中 */}
+              <button
+                type="button"
+                onClick={() => {
+                  setNewProjectColor(pickNextProjectColor(projects.length));
+                  setNewProjectName('');
+                  setCreatingProject((v) => !v);
+                }}
+                aria-expanded={creatingProject}
+                style={{
+                  border: '1px dashed var(--hairline)',
+                  padding: '6px 12px',
+                  borderRadius: 999,
+                  fontSize: 'calc(12.5px * var(--fs))',
+                  fontWeight: 600,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  cursor: 'pointer',
+                  background: 'transparent',
+                  color: 'var(--accent)',
+                }}
+              >
+                <Plus size={13} strokeWidth={2.4} />
+                新建项目
+              </button>
             </div>
+
+            {creatingProject && (
+              <div
+                className="ap-card"
+                style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}
+              >
+                <input
+                  className="ap-input"
+                  placeholder="项目名称"
+                  value={newProjectName}
+                  onChange={(e) => setNewProjectName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleCreateProject();
+                    if (e.key === 'Escape') setCreatingProject(false);
+                  }}
+                  aria-label="新项目名称"
+                  autoFocus
+                />
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  {PROJECT_COLOR_PALETTE.map((c) => {
+                    const active = newProjectColor === c.key;
+                    return (
+                      <button
+                        key={c.key}
+                        type="button"
+                        title={c.labelZh}
+                        aria-label={c.labelZh}
+                        aria-pressed={active}
+                        onClick={() => setNewProjectColor(c.key)}
+                        style={{
+                          width: 26,
+                          height: 26,
+                          borderRadius: '50%',
+                          border: 0,
+                          background: c.dot,
+                          display: 'grid',
+                          placeItems: 'center',
+                          outline: active ? '2px solid var(--text-1)' : 'none',
+                          outlineOffset: 2,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {active && <Check size={13} strokeWidth={3} color="#fff" />}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="ap-btn"
+                    onClick={() => setCreatingProject(false)}
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    className="ap-btn ap-btn-primary"
+                    onClick={handleCreateProject}
+                  >
+                    创建并选中
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* 排期：截止日期 */}
@@ -361,49 +483,6 @@ export function TaskEditorDrawer(props: {
               onChange={(e) => patch({ due: e.target.value })}
               aria-label="截止日期"
             />
-          </div>
-
-          {/* 排期：起始日期与时间段 */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <span
-              style={{
-                fontSize: 'calc(12px * var(--fs))',
-                fontWeight: 500,
-                color: 'var(--text-3)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 4,
-              }}
-            >
-              <Clock size={14} strokeWidth={2} />
-              跨天起始与时间段（可选）
-            </span>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
-              <input
-                type="date"
-                className="ap-input ap-din"
-                value={draft.startDate}
-                onChange={(e) => patch({ startDate: e.target.value })}
-                aria-label="起始日期"
-                style={{ fontSize: 'calc(12.5px * var(--fs))'}}
-              />
-              <input
-                type="time"
-                className="ap-input ap-din"
-                value={draft.startTime}
-                onChange={(e) => patch({ startTime: e.target.value })}
-                aria-label="开始时间"
-                style={{ fontSize: 'calc(12.5px * var(--fs))'}}
-              />
-              <input
-                type="time"
-                className="ap-input ap-din"
-                value={draft.endTime}
-                onChange={(e) => patch({ endTime: e.target.value })}
-                aria-label="结束时间"
-                style={{ fontSize: 'calc(12.5px * var(--fs))'}}
-              />
-            </div>
           </div>
 
           {/* 图片附件（Phase 2：压缩后上传到仓库 attachments/） */}

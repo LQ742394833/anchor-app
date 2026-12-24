@@ -182,6 +182,12 @@ export async function openDownloadUrl(url: string): Promise<void> {
   window.open(url, '_blank', 'noopener,noreferrer');
 }
 
+/** 当前版本的纯版本号（不带 v 前缀；构建期已由 vite.config.ts 从 package.json 注入） */
+export function getAppVersionNumber(): string {
+  if (APP_VERSION && APP_VERSION !== '0.0.0') return APP_VERSION.replace(/^v/i, '');
+  return APP_VERSION || '0.0.0';
+}
+
 /** 当前版本的中文展示文案 */
 export function formatCurrentVersion(): string {
   if (APP_VERSION && APP_VERSION !== '0.0.0') {
