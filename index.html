@@ -50,18 +50,24 @@
           var theme = prefs && (prefs.theme === 'light' || prefs.theme === 'dark' || prefs.theme === 'system') ? prefs.theme : 'system';
           var accent = prefs && typeof prefs.uiAccent === 'string' ? prefs.uiAccent : 'green';
           var font = prefs && (prefs.fontScale === 'sm' || prefs.fontScale === 'md' || prefs.fontScale === 'lg' || prefs.fontScale === 'xl') ? prefs.fontScale : 'md';
-          if (skin === 'frost-night') {
-            resolved = 'dark';
-          } else if (skin !== 'nautical') {
-            resolved = 'light';
-          } else if (theme === 'dark') {
+          /* 与 domain/poeticThemes.ts 的 resolveEffectivePolarity / resolveEffectiveSkin 保持一致：
+             显式浅 / 深优先于诗境固有极性；若与固定诗境极性相反，则回落为通用海图色板（不写固定皮肤）。 */
+          var skinPolarity = skin === 'frost-night' ? 'dark' : skin === 'nautical' ? 'dynamic' : 'light';
+          if (theme === 'dark') {
             resolved = 'dark';
           } else if (theme === 'light') {
+            resolved = 'light';
+          } else if (skinPolarity === 'dark') {
+            resolved = 'dark';
+          } else if (skinPolarity === 'light') {
             resolved = 'light';
           } else {
             resolved = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
           }
-          root.dataset.skin = skin;
+          var effectiveSkin = (skinPolarity === 'dark' && resolved === 'light') || (skinPolarity === 'light' && resolved === 'dark')
+            ? 'nautical'
+            : skin;
+          root.dataset.skin = effectiveSkin;
           root.dataset.theme = resolved;
           root.dataset.accent = accent;
           root.dataset.font = font;

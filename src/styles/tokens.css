@@ -1073,67 +1073,12 @@
   --src-bar-bg: #FAFAFA;
 }
 
-/* 十套固定诗境原配主色覆写（仅限定四项强调色变量，以 0,4,0 稳定覆盖五档系统强调色而不影响表面实色降级） */
-:root[data-skin="lapis"][data-theme][data-accent] {
-  --accent: #4870AC;
-  --accent-hover: #3B5F96;
-  --accent-ink: #FFFFFF;
-  --accent-soft: rgba(72, 112, 172, 0.14);
-}
-:root[data-skin="bamboo"][data-theme][data-accent] {
-  --accent: #2E9466;
-  --accent-hover: #257D55;
-  --accent-ink: #FFFFFF;
-  --accent-soft: rgba(46, 148, 102, 0.14);
-}
-:root[data-skin="briefing"][data-theme][data-accent] {
-  --accent: #1A365D;
-  --accent-hover: #132948;
-  --accent-ink: #FFFFFF;
-  --accent-soft: rgba(26, 54, 93, 0.13);
-}
-:root[data-skin="column"][data-theme][data-accent] {
-  --accent: #D7191A;
-  --accent-hover: #BA1415;
-  --accent-ink: #FFFFFF;
-  --accent-soft: rgba(215, 25, 26, 0.12);
-}
-:root[data-skin="academic"][data-theme][data-accent] {
-  --accent: #1E4E8C;
-  --accent-hover: #173E70;
-  --accent-ink: #FFFFFF;
-  --accent-soft: rgba(30, 78, 140, 0.13);
-}
-:root[data-skin="flexoki"][data-theme][data-accent] {
-  --accent: #BC5215;
-  --accent-hover: #9E4310;
-  --accent-ink: #FFFCF0;
-  --accent-soft: rgba(188, 82, 21, 0.14);
-}
-:root[data-skin="newsprint"][data-theme][data-accent] {
-  --accent: #8F3529;
-  --accent-hover: #752A20;
-  --accent-ink: #F8F5EE;
-  --accent-soft: rgba(143, 53, 41, 0.14);
-}
-:root[data-skin="xuan"][data-theme][data-accent] {
-  --accent: #B83B2E;
-  --accent-hover: #992F24;
-  --accent-ink: #F5ECDC;
-  --accent-soft: rgba(184, 59, 46, 0.14);
-}
-:root[data-skin="frost-night"][data-theme][data-accent] {
-  --accent: #88C0D0;
-  --accent-hover: #9ECEE0;
-  --accent-ink: #1C212B;
-  --accent-soft: rgba(136, 192, 208, 0.18);
-}
-:root[data-skin="pure-print"][data-theme][data-accent] {
-  --accent: #141414;
-  --accent-hover: #2C2C2C;
-  --accent-ink: #FFFFFF;
-  --accent-soft: rgba(0, 0, 0, 0.09);
-}
+/*
+ * 说明（移动端调整）：原 PC 端在此处用 `:root[data-skin="..."][data-theme][data-accent]`（0,4,0）
+ * 覆写十套固定诗境的原配主色，会压过后文 5 档 `data-accent` 强调色（0,3,0），导致移动端切换强调色
+ * 除「海月潮生」外全部无效。移动端改为让 5 档强调色在所有诗境下一律生效，故移除该覆写段；
+ * 如需恢复「固定诗境自带主色」，请把该段从 PC 端 tokens.css 拷回此处。
+ */
 
 /* Windows 10 与纯浏览器环境（含官网 ?demo=1 沙箱）：侧栏采用不透明实色表面防露黑底 */
 :root[data-vibrancy="solid"][data-theme="light"],

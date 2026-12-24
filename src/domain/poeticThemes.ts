@@ -874,19 +874,43 @@ export function resolveEffectivePolarity(
 ): 'light' | 'dark' {
   const skin = normalizePoeticSkinId(uiSkin);
   const preset = POETIC_THEME_MAP[skin];
-  if (preset.polarity === 'dark') {
-    return 'dark';
-  }
-  if (preset.polarity === 'light') {
-    return 'light';
-  }
+  // 移动端约定：用户显式选择的浅 / 深永远优先于诗境固有极性（PC 端十套固定诗境只有单一纸墨色板，
+  // 因此 PC 端先判预设极性；移动端此处改为浅 / 深优先，配合 tokens.css 中仅对动态诗境设原配色板，
+  // 使「浅色 / 深色 / 自动」三态在任意诗境下都可切换且立即生效）。
   if (themeMode === 'dark') {
     return 'dark';
   }
   if (themeMode === 'light') {
     return 'light';
   }
+  // 自动（跟随系统）：固定极性的诗境维持自身固有极性，只有动态诗境（海月潮生）随系统变化
+  if (preset.polarity === 'dark') {
+    return 'dark';
+  }
+  if (preset.polarity === 'light') {
+    return 'light';
+  }
   return prefersDark ? 'dark' : 'light';
+}
+
+/**
+ * 计算最终生效的皮肤：用户显式选了与诗境固定极性相反的深浅（例如满船星河固定深色，却选「浅色」）时，
+ * 回落为通用「海月潮生」色板（data-skin 不写固定皮肤），由 data-theme 驱动浅 / 深配色；
+ * 诗境偏好本身（prefs.uiSkin）不变，切回「自动」或匹配的深浅时自动恢复原皮肤。
+ */
+export function resolveEffectiveSkin(
+  uiSkin: unknown,
+  polarity: 'light' | 'dark',
+): PoeticSkinId {
+  const skin = normalizePoeticSkinId(uiSkin);
+  const preset = POETIC_THEME_MAP[skin];
+  if (preset.polarity === 'light' && polarity === 'dark') {
+    return 'nautical';
+  }
+  if (preset.polarity === 'dark' && polarity === 'light') {
+    return 'nautical';
+  }
+  return skin;
 }
 
 /** 计算给定诗境与明暗极性下的首帧画布实色底（供实色模式防冷启动闪白） */
@@ -920,8 +944,9 @@ export function applyPoeticAppearanceToRoot(
         typeof window.matchMedia === 'function' &&
         window.matchMedia('(prefers-color-scheme: dark)').matches;
   const resolved = resolveEffectivePolarity(skin, opts.theme, prefersDark);
+  const effectiveSkin = resolveEffectiveSkin(skin, resolved);
 
-  root.dataset.skin = skin;
+  root.dataset.skin = effectiveSkin;
   root.dataset.theme = resolved;
   if (isAccentColor(opts.uiAccent)) {
     root.dataset.accent = opts.uiAccent;
