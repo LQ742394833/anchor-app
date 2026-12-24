@@ -41,6 +41,17 @@ export const CHANGELOG_TYPE_LABEL: Record<ChangelogItem['type'], string> = {
  */
 export const CHANGELOG: ReadonlyArray<ChangelogEntry> = [
   {
+    version: '1.4.0',
+    date: '2026-12-24',
+    title: '提醒来了 + 回收站 + 复盘归档',
+    items: [
+      { type: 'feat', text: '设置新增「回收站」：被删除的待办与随手记会先留在这里，可逐条恢复、彻底删除或一键清空' },
+      { type: 'feat', text: '复盘页新增「归档」：一键把当前周期的复盘报告写入知识库「复盘/周复盘」等对应目录，已存在时先确认再覆盖' },
+      { type: 'feat', text: '每天首次打开应用时弹出「今日摘要」：一眼看到今日待办、已逾期、未排期与今日已完成数量' },
+      { type: 'feat', text: 'Android 原生端新增待办到期本地提醒：到点弹出系统通知，未授权时在待办页顶部给出开启引导' },
+    ],
+  },
+  {
     version: '1.3.1',
     date: '2026-12-24',
     title: '旧机型兼容性兜底：不再白屏',

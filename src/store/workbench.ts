@@ -258,6 +258,14 @@ interface WorkbenchState {
   softDeleteTask: (id: string) => void;
   /** 恢复刚被软删除的任务（撤销删除）：清空 deletedAt 并刷新 updatedAt，保留原任务字段 */
   restoreTask: (id: string) => boolean;
+  /** 恢复被软删除的随手记（回收站「恢复」）：仅对已删除的随手记生效，返回是否成功 */
+  restoreNote: (id: string) => boolean;
+  /** 彻底删除一条已软删除的待办（回收站「彻底删除」，不可恢复） */
+  purgeDeletedTask: (id: string) => boolean;
+  /** 彻底删除一条已软删除的随手记（回收站「彻底删除」，不可恢复） */
+  purgeDeletedNote: (id: string) => boolean;
+  /** 清空回收站：彻底移除全部已软删除的待办与随手记，返回移除条数 */
+  purgeAllDeleted: () => number;
   /** 顺延全部逾期任务到明天（对齐 PC postponeAllOverdue） */
   postponeAllOverdue: () => number;
 
@@ -425,6 +433,12 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
     set({ workspace, syncState: nextSyncState });
     await saveLocalWorkspace(workspace);
     await saveSyncState(nextSyncState);
+    // 任务分片发生变更后重排本地提醒（原生壳内生效，非原生壳为空操作）
+    if (dirtyShards.includes(SHARD_FILE.tasks)) {
+      void import('@/services/reminders').then((m) =>
+        m.rescheduleReminders(workspace.tasks, get().prefs.lang),
+      );
+    }
     scheduleAutoPush(get);
   }
 
@@ -692,6 +706,48 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
       );
       void persist({ ...get().workspace, tasks }, [SHARD_FILE.tasks]);
       return true;
+    },
+
+    restoreNote(id) {
+      const target = get().workspace.notes.find((n) => n.id === id);
+      // 仅恢复处于软删除态的随手记，口径与 restoreTask 一致
+      if (!target || !target.deletedAt) return false;
+      const now = Date.now();
+      const notes = get().workspace.notes.map((n) =>
+        n.id === id ? { ...n, deletedAt: undefined, updatedAt: now } : n,
+      );
+      void persist({ ...get().workspace, notes }, [SHARD_FILE.notes]);
+      return true;
+    },
+
+    purgeDeletedTask(id) {
+      const target = get().workspace.tasks.find((t) => t.id === id);
+      // 只允许彻底删除已软删除的任务，避免误把活跃任务直接物理移除
+      if (!target || !target.deletedAt) return false;
+      const tasks = get().workspace.tasks.filter((t) => t.id !== id);
+      void persist({ ...get().workspace, tasks }, [SHARD_FILE.tasks]);
+      return true;
+    },
+
+    purgeDeletedNote(id) {
+      const target = get().workspace.notes.find((n) => n.id === id);
+      if (!target || !target.deletedAt) return false;
+      const notes = get().workspace.notes.filter((n) => n.id !== id);
+      void persist({ ...get().workspace, notes }, [SHARD_FILE.notes]);
+      return true;
+    },
+
+    purgeAllDeleted() {
+      const { tasks, notes } = get().workspace;
+      const nextTasks = tasks.filter((t) => !t.deletedAt);
+      const nextNotes = notes.filter((n) => !n.deletedAt);
+      const removed = tasks.length - nextTasks.length + (notes.length - nextNotes.length);
+      if (removed === 0) return 0;
+      const dirty: ShardFileName[] = [];
+      if (nextTasks.length !== tasks.length) dirty.push(SHARD_FILE.tasks);
+      if (nextNotes.length !== notes.length) dirty.push(SHARD_FILE.notes);
+      void persist({ ...get().workspace, tasks: nextTasks, notes: nextNotes }, dirty);
+      return removed;
     },
 
     postponeAllOverdue() {

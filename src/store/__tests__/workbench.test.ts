@@ -17,7 +17,7 @@ import {
 } from '@/storage/db';
 import { createEmptyWorkspace } from '@/domain/merge';
 import { shiftDate, todayStr } from '@/domain/date';
-import type { Task } from '@/domain/types';
+import type { Note, Task } from '@/domain/types';
 import { isActive } from '@/domain/types';
 import type { DocEntry } from '@/domain/docs';
 
@@ -979,5 +979,86 @@ describe('store/workbench 知识库新建 / 重命名 / 副本 / 收藏 / 引用
     const state = useWorkbench.getState().syncState;
     expect(state.dirty).toBe(true);
     expect(state.dirtyShards).toEqual(['meta.json', 'tasks.json', 'projects.json', 'notes.json']);
+  });
+});
+
+describe('store/workbench 回收站（恢复 / 彻底删除 / 清空）', () => {
+  /** 构造一条随手记 */
+  const makeNote = (id: string, overrides: Partial<Note> = {}): Note => ({
+    id,
+    text: `随手记 ${id}`,
+    tags: [],
+    attachments: [],
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    useWorkbench.setState({
+      workspace: createEmptyWorkspace(todayStr()),
+      docsTree: [],
+      syncConfig: { ...EMPTY_SYNC_CONFIG },
+      syncState: { ...EMPTY_SYNC_STATE },
+    });
+  });
+
+  it('restoreNote 只恢复已软删除的随手记', () => {
+    useWorkbench.setState({
+      workspace: { ...useWorkbench.getState().workspace, notes: [makeNote('n1')] },
+    });
+    // 未删除 → 拒绝
+    expect(useWorkbench.getState().restoreNote('n1')).toBe(false);
+    expect(useWorkbench.getState().restoreNote('ghost')).toBe(false);
+
+    useWorkbench.getState().softDeleteNote('n1');
+    expect(useWorkbench.getState().workspace.notes[0].deletedAt).toBeTypeOf('number');
+
+    expect(useWorkbench.getState().restoreNote('n1')).toBe(true);
+    const restored = useWorkbench.getState().workspace.notes[0];
+    expect(restored.deletedAt).toBeUndefined();
+    expect(isActive(restored)).toBe(true);
+  });
+
+  it('purgeDeletedTask / purgeDeletedNote 只能物理删除已软删除的记录', () => {
+    useWorkbench.setState({
+      workspace: {
+        ...useWorkbench.getState().workspace,
+        tasks: [makeTask('t-active'), makeTask('t-deleted', { deletedAt: Date.now() })],
+        notes: [makeNote('n-active'), makeNote('n-deleted', { deletedAt: Date.now() })],
+      },
+    });
+
+    // 活跃任务不允许被物理移除
+    expect(useWorkbench.getState().purgeDeletedTask('t-active')).toBe(false);
+    expect(useWorkbench.getState().workspace.tasks.map((t) => t.id)).toContain('t-active');
+    expect(useWorkbench.getState().purgeDeletedTask('t-deleted')).toBe(true);
+    expect(useWorkbench.getState().workspace.tasks.map((t) => t.id)).toEqual(['t-active']);
+
+    expect(useWorkbench.getState().purgeDeletedNote('n-active')).toBe(false);
+    expect(useWorkbench.getState().purgeDeletedNote('n-deleted')).toBe(true);
+    expect(useWorkbench.getState().workspace.notes.map((n) => n.id)).toEqual(['n-active']);
+    // 已彻底删除后再调用 → false
+    expect(useWorkbench.getState().purgeDeletedTask('t-deleted')).toBe(false);
+  });
+
+  it('purgeAllDeleted 只清空已软删除记录并返回移除条数', () => {
+    useWorkbench.setState({
+      workspace: {
+        ...useWorkbench.getState().workspace,
+        tasks: [
+          makeTask('t1'),
+          makeTask('t2', { deletedAt: Date.now() }),
+          makeTask('t3', { deletedAt: Date.now() }),
+        ],
+        notes: [makeNote('n1'), makeNote('n2', { deletedAt: Date.now() })],
+      },
+    });
+    const removed = useWorkbench.getState().purgeAllDeleted();
+    expect(removed).toBe(3);
+    expect(useWorkbench.getState().workspace.tasks.map((t) => t.id)).toEqual(['t1']);
+    expect(useWorkbench.getState().workspace.notes.map((n) => n.id)).toEqual(['n1']);
+    // 再次调用无可移除 → 0
+    expect(useWorkbench.getState().purgeAllDeleted()).toBe(0);
   });
 });

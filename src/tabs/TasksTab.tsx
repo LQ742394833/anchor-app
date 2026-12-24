@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   ArrowRight,
+  Bell,
   Calendar,
   Check,
   FastForward,
@@ -30,6 +31,7 @@ import { NEXT_STATUS, STATUS_LABEL } from '@/components/StatusRoute';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { QuickRescheduleSheet } from '@/components/QuickRescheduleSheet';
 import { TASK_STATUS_ORDER } from '@/domain/types';
+import { useReminderPermission } from '@/services/reminders';
 
 /** 优先级颜色 token */
 const PRIO_COLOR: Record<number, string> = {
@@ -113,6 +115,10 @@ export function TasksTab(props: {
   const createProject = useWorkbench((s) => s.createProject);
   const updateProject = useWorkbench((s) => s.updateProject);
   const showToast = useWorkbench((s) => s.showToast);
+  /** 本地提醒权限：仅原生壳需要引导（PWA 无本地通知能力，不显示引导） */
+  const reminderPerm = useReminderPermission();
+  /** 用户点击「开启提醒」正在请求权限 */
+  const [reminderRequesting, setReminderRequesting] = useState(false);
 
   const today = todayStr();
   const wEnd = weekEnd(today, 0);
@@ -668,6 +674,71 @@ export function TasksTab(props: {
             </button>
           )}
         </div>
+
+        {/* 本地提醒权限引导条：仅原生壳且未授权时显示，拒绝时提示用户去系统设置开启 */}
+        {reminderPerm.supported && reminderPerm.permission !== 'granted' && (
+          <div
+            className="ap-fade-in"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              padding: '8px 10px',
+              borderRadius: 12,
+              background: 'var(--accent-soft)',
+              color: 'var(--accent)',
+            }}
+          >
+            <Bell size={15} strokeWidth={2} style={{ flexShrink: 0 }} />
+            <div style={{ flex: 1, minWidth: 0, fontSize: 'calc(12px * var(--fs))', lineHeight: 1.5 }}>
+              {reminderPerm.permission === 'denied'
+                ? '系统通知已关闭，待办到期不会提醒；请在系统设置中开启「锚点」的通知权限'
+                : '开启系统通知，待办到期时自动提醒你'}
+            </div>
+            {reminderPerm.permission !== 'denied' && (
+              <button
+                type="button"
+                className="ap-tap"
+                disabled={reminderRequesting}
+                onClick={() => {
+                  if (reminderRequesting) return;
+                  setReminderRequesting(true);
+                  void reminderPerm
+                    .request()
+                    .then((next) => {
+                      if (next === 'granted') {
+                        showToast('系统通知已开启，将在待办到期时提醒');
+                        // 授权后立即按当前任务全量排一次提醒（此前因未授权没有写入通知队列）
+                        void import('@/services/reminders').then((m) =>
+                          m.rescheduleReminders(
+                            useWorkbench.getState().workspace.tasks,
+                            useWorkbench.getState().prefs.lang,
+                          ),
+                        );
+                      } else if (next === 'denied') {
+                        showToast('未授予通知权限，可在系统设置中开启', 'err');
+                      }
+                    })
+                    .finally(() => setReminderRequesting(false));
+                }}
+                style={{
+                  flexShrink: 0,
+                  border: 0,
+                  padding: '5px 10px',
+                  borderRadius: 8,
+                  background: 'var(--accent)',
+                  color: 'var(--accent-ink)',
+                  fontSize: 'calc(12px * var(--fs))',
+                  fontWeight: 600,
+                  cursor: reminderRequesting ? 'default' : 'pointer',
+                  opacity: reminderRequesting ? 0.6 : 1,
+                }}
+              >
+                {reminderRequesting ? '请求中…' : '开启提醒'}
+              </button>
+            )}
+          </div>
+        )}
 
         {/* 三段分段控件：ap-lg-field 轨道 + ap-lg-lens 滑块 */}
         <div

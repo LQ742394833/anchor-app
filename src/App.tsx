@@ -27,6 +27,8 @@ import { SearchSheet } from '@/components/SearchSheet';
 import { SettingsSheet } from '@/components/SettingsSheet';
 import { Toast } from '@/components/Toast';
 import { UpdateBanner } from '@/components/UpdateBanner';
+import { DailyDigestSheet } from '@/components/DailyDigestSheet';
+import { buildDailyDigest } from '@/domain/digest';
 import {
   checkForAppUpdate,
   isNativeShell,
@@ -35,6 +37,9 @@ import {
   writeIgnoredUpdateVersion,
   type UpdateCheckResult,
 } from '@/services/updater';
+
+/** localStorage 键：记录「今日摘要」上次弹出的日期（本机私有，不入 Git、不产生同步脏分片） */
+const DIGEST_SHOWN_KEY = 'anchor_digest_shown_v1';
 
 /** 底部导航页签元数据（图标与 PC 端一致） */
 const TAB_META: ReadonlyArray<{
@@ -131,6 +136,8 @@ export function App() {
   const [docOpenRequest, setDocOpenRequest] = useState<{ relPath: string; seq: number } | null>(null);
   /** Android 原生壳的新版本检查结果（仅 available 时有值） */
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+  /** 今日摘要浮层：每天首次打开且有待办时弹出一次 */
+  const [digestOpen, setDigestOpen] = useState(false);
 
   /* ---------- 首屏加载 ---------- */
   const bootedRef = useRef(false);
@@ -162,6 +169,15 @@ export function App() {
     void triggerAutoSync();
   }, [hydrated, loadError]);
 
+  /* ---------- 启动后校准本地提醒队列（原生壳内生效，非原生壳为空操作） ---------- */
+  useEffect(() => {
+    if (!hydrated || loadError) return;
+    const state = useWorkbench.getState();
+    void import('@/services/reminders').then((m) =>
+      m.rescheduleReminders(state.workspace.tasks, state.prefs.lang),
+    );
+  }, [hydrated, loadError, today]);
+
   /* ---------- 自动同步监听（回到前台 / 联网） ---------- */
   useEffect(() => {
     const dispose = installAutoSyncListeners();
@@ -192,6 +208,29 @@ export function App() {
       window.removeEventListener('online', onOnline);
     };
   }, [setOffline, showToast]);
+
+  /* ---------- 今日摘要：每天首次打开且存在活跃待办时弹出一次 ---------- */
+  useEffect(() => {
+    if (!hydrated || loadError) return;
+    // 用本机 localStorage 记录「今天是否已弹过」：跨设备各自独立，且不写回 meta.json 避免每天产生脏分片
+    const shownDate = (() => {
+      try {
+        return localStorage.getItem(DIGEST_SHOWN_KEY) ?? '';
+      } catch {
+        return '';
+      }
+    })();
+    if (shownDate === today) return;
+    const digest = buildDailyDigest(tasks, today);
+    // 先写入记录，保证即使用户不点「看待办」也不会在同一天重复弹出
+    try {
+      localStorage.setItem(DIGEST_SHOWN_KEY, today);
+    } catch {
+      // 存储不可用时仍允许本次弹出，下次打开会再弹
+    }
+    if (!digest.hasAnyActive) return;
+    setDigestOpen(true);
+  }, [hydrated, loadError, today, tasks]);
 
   /* ---------- PWA 快捷方式：长按主屏图标直达（/?shortcut=new-task 等） ---------- */
   useEffect(() => {
@@ -326,6 +365,8 @@ export function App() {
   }, []);
 
   const tabIndex = useMemo(() => Math.max(0, TAB_META.findIndex((t) => t.key === tab)), [tab]);
+  /** 今日摘要数据：随任务变化实时更新（摘要浮层打开期间若任务有变动也能反映最新值） */
+  const digest = useMemo(() => buildDailyDigest(tasks, today), [tasks, today]);
   /** 当前页签对应的图标：顶栏左上角品牌位随底部选中页签同步切换 */
   const TabIcon = TAB_META[tabIndex]?.Icon ?? CheckCircle2;
   const tabLabel = TAB_META[tabIndex]?.label ?? '待办';
@@ -660,6 +701,16 @@ export function App() {
           openNoteById(id);
         }}
         onPickDoc={handlePickDoc}
+      />
+      {/* 今日摘要：每天首次打开且有待办时弹出一次 */}
+      <DailyDigestSheet
+        open={digestOpen}
+        digest={digest}
+        onClose={() => setDigestOpen(false)}
+        onOpenTasks={() => {
+          setDigestOpen(false);
+          setTab('tasks');
+        }}
       />
 
       {/* Android 新版本提示条 */}

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  Archive,
   BookOpen,
   CheckCircle2,
   ChevronLeft,
@@ -23,8 +24,10 @@ import { getProjectColorMeta } from '@/domain/projectColor';
 import { markdownToPlainText } from '@/domain/markdown';
 import { getTaskDisplayTitle, getTaskSecondaryPreview } from '@/domain/taskContent';
 import { getBaseName, getParentRelPath, stripMdExtension } from '@/domain/docs';
+import { planReviewArchive } from '@/domain/reviewArchive';
 import { useActiveProjects, useActiveTasks, useWorkbench } from '@/store/workbench';
 import { STATUS_LABEL } from '@/components/StatusRoute';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 
 /** 颗粒度分段：日 / 周 / 月 / 年 / 自定义 */
 const GRANULARITIES: ReadonlyArray<{ key: ReviewGranularity; label: string }> = [
@@ -177,6 +180,10 @@ export function ReviewTab() {
   const [showAllDocs, setShowAllDocs] = useState(false);
   /** 热力日历是否展开全部日期：默认只显示当前日所在的一周（7 天），展开后才显示完整周期 */
   const [heatExpanded, setHeatExpanded] = useState(false);
+  /** 归档执行中标记（避免重复点击） */
+  const [archiving, setArchiving] = useState(false);
+  /** 目标文档已存在时的覆盖确认 */
+  const [archiveOverwriteOpen, setArchiveOverwriteOpen] = useState(false);
 
   const period = useMemo(
     () =>
@@ -249,6 +256,52 @@ export function ReviewTab() {
     const md = generateReviewMarkdown(review, workspace, today, prefs.lang);
     const ok = await copyText(md);
     showToast(ok ? '已复制复盘 Markdown 报告' : '复制失败，请检查浏览器剪贴板权限', ok ? 'ok' : 'err');
+  }
+
+  /**
+   * 归档当前周期复盘到知识库：先按 `planReviewArchive` 补建缺失目录，
+   * 再写入 Markdown 报告；目标文档已存在时先弹二次确认，不静默覆盖。
+   */
+  async function handleArchive(overwrite: boolean) {
+    if (archiving) return;
+    setArchiving(true);
+    try {
+      const state = useWorkbench.getState();
+      const plan = planReviewArchive(period, prefs.lang, state.docsTree);
+      // 目标文档已存在且未确认覆盖 → 弹确认框，等用户决定
+      if (plan.exists && !overwrite) {
+        setArchiveOverwriteOpen(true);
+        return;
+      }
+      const md = generateReviewMarkdown(review, workspace, today, prefs.lang);
+      // 逐级补建缺失目录（最外层到最内层）
+      for (const dir of plan.missingDirs) {
+        const parent = dir.includes('/') ? dir.slice(0, dir.lastIndexOf('/')) : '';
+        const name = getBaseName(dir);
+        const res = await state.createDocEntry(parent, name, 'dir');
+        if (!res.ok) {
+          showToast(`归档失败：${res.error ?? '创建目录失败'}`, 'err');
+          return;
+        }
+      }
+      if (plan.exists) {
+        const saved = await state.saveDocContent(plan.targetRelPath, md);
+        if (!saved) {
+          showToast('归档失败：写入复盘文档失败', 'err');
+          return;
+        }
+      } else {
+        const res = await state.createDocEntry(plan.folderRelPath, plan.fileName, 'doc', md);
+        if (!res.ok) {
+          showToast(`归档失败：${res.error ?? '创建文档失败'}`, 'err');
+          return;
+        }
+      }
+      setArchiveOverwriteOpen(false);
+      showToast(plan.exists ? `已更新归档 ${plan.targetRelPath}` : `已归档到 ${plan.targetRelPath}`);
+    } finally {
+      setArchiving(false);
+    }
   }
 
   /** 切换到上一 / 下一周期；自定义模式下不提供翻页 */
@@ -450,16 +503,54 @@ export function ReviewTab() {
           gap: 12,
         }}
       >
-        {/* 个人复盘标题行 + 最佳日（非单日时展示） */}
-        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, padding: '0 2px' }}>
-          <span style={{ fontSize: 'calc(14px * var(--fs))', fontWeight: 700, color: 'var(--text-1)' }}>
-            个人复盘
-          </span>
-          {!isSingleDay && review.personal.bestDay && (
-            <span className="ap-din" style={{ fontSize: 'calc(11.5px * var(--fs))', color: 'var(--text-3)' }}>
-              最多的一天：{review.personal.bestDay.date}（{review.personal.bestDay.count} 件）
+        {/* 个人复盘标题行 + 最佳日（非单日时展示）+ 归档到知识库 */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '0 2px' }}>
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, minWidth: 0 }}>
+            <span style={{ fontSize: 'calc(14px * var(--fs))', fontWeight: 700, color: 'var(--text-1)', flexShrink: 0 }}>
+              个人复盘
             </span>
-          )}
+            {!isSingleDay && review.personal.bestDay && (
+              <span
+                className="ap-din"
+                style={{
+                  fontSize: 'calc(11.5px * var(--fs))',
+                  color: 'var(--text-3)',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                最多的一天：{review.personal.bestDay.date}（{review.personal.bestDay.count} 件）
+              </span>
+            )}
+          </div>
+          {/* 归档到知识库：写入「复盘/xx复盘/周期键.md」，已存在时先二次确认再覆盖 */}
+          <button
+            type="button"
+            className="ap-tap"
+            onClick={() => void handleArchive(false)}
+            disabled={archiving}
+            aria-label="归档到知识库"
+            title="归档到知识库"
+            style={{
+              flexShrink: 0,
+              border: 0,
+              padding: '5px 10px',
+              borderRadius: 8,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              background: 'var(--accent-soft)',
+              color: 'var(--accent)',
+              fontSize: 'calc(11.5px * var(--fs))',
+              fontWeight: 600,
+              cursor: archiving ? 'default' : 'pointer',
+              opacity: archiving ? 0.6 : 1,
+            }}
+          >
+            <Archive size={12} strokeWidth={2.1} />
+            {archiving ? '归档中…' : '归档'}
+          </button>
         </div>
 
         {/* 仪表读数条（完成 / 新建 / 文档 / 灵感）+ 右缘竖向完成率水深计 */}
@@ -1192,6 +1283,23 @@ export function ReviewTab() {
       >
         <Copy size={22} strokeWidth={2.1} />
       </button>
+
+      {/* 归档到知识库：目标文档已存在时的覆盖确认（不静默覆盖已有内容） */}
+      <ConfirmDialog
+        open={archiveOverwriteOpen}
+        title="覆盖已存在的复盘文档？"
+        message={(() => {
+          const plan = planReviewArchive(period, prefs.lang, docsTree);
+          return `知识库中已存在「${plan.targetRelPath}」。继续归档将用当前周期的复盘报告覆盖原有内容，原文档的其余手写内容会丢失。`;
+        })()}
+        confirmText={archiving ? '正在覆盖…' : '确认覆盖'}
+        danger
+        onConfirm={() => void handleArchive(true)}
+        onCancel={() => {
+          if (archiving) return;
+          setArchiveOverwriteOpen(false);
+        }}
+      />
     </div>
   );
 }

@@ -13,6 +13,7 @@ import {
   Loader2,
   Palette,
   RefreshCw,
+  RotateCcw,
   Share2,
   Trash2,
   Type,
@@ -27,6 +28,7 @@ import { CHANGELOG, CHANGELOG_TYPE_LABEL, getCurrentChangelog } from '@/domain/c
 import { useWorkbench } from '@/store/workbench';
 import { BottomSheet, SheetHeader } from '@/components/sheet';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { TrashSheet } from '@/components/TrashSheet';
 import {
   clearAssetCache,
   clearDocBlobCache,
@@ -393,6 +395,7 @@ export function SettingsSheet(props: {
   const prefs = useWorkbench((s) => s.prefs);
   const updatePrefs = useWorkbench((s) => s.updatePrefs);
   const syncConfig = useWorkbench((s) => s.syncConfig);
+  const workspace = useWorkbench((s) => s.workspace);
   const syncState = useWorkbench((s) => s.syncState);
   const showToast = useWorkbench((s) => s.showToast);
   const exportWorkspaceBackup = useWorkbench((s) => s.exportWorkspaceBackup);
@@ -415,6 +418,8 @@ export function SettingsSheet(props: {
   const [restoring, setRestoring] = useState(false);
   /** 隐藏的备份文件选择框（「从备份恢复」入口触发） */
   const backupInputRef = useRef<HTMLInputElement | null>(null);
+  /** 回收站抽屉开关 */
+  const [trashOpen, setTrashOpen] = useState(false);
 
   // 每次打开抽屉回到主列表，避免停留在上次的二级页
   useEffect(() => {
@@ -594,6 +599,10 @@ export function SettingsSheet(props: {
   };
 
   const configured = !!syncConfig.repo.trim() && !!syncConfig.token.trim();
+  /** 回收站条数：已软删除（有 deletedAt）的待办与随手记数量 */
+  const trashCount =
+    workspace.tasks.filter((t) => !!t.deletedAt).length +
+    workspace.notes.filter((n) => !!n.deletedAt).length;
   const total = stats ? totalBytes(stats) : null;
   const docsDirty = stats?.cache.docs.dirtyCount ?? 0;
   /** 是否还有「可清除」的缓存（脏文档会被保留，不计入可清除项） */
@@ -695,6 +704,14 @@ export function SettingsSheet(props: {
                     title="存储空间"
                     value={total === null ? '…' : formatBytes(total)}
                     onClick={() => setPage('storage')}
+                  />
+                  {/* 回收站：软删除的待办与随手记可恢复或彻底删除 */}
+                  <NavRow
+                    icon={<RotateCcw size={17} strokeWidth={1.9} />}
+                    title="回收站"
+                    value={trashCount > 0 ? `${trashCount} 条` : '空'}
+                    onClick={() => setTrashOpen(true)}
+                    ariaLabel="回收站"
                   />
                   {/* 本地备份：导出为 JSON（不含令牌）；从备份恢复覆盖本机数据 */}
                   <NavRow
@@ -1252,6 +1269,9 @@ export function SettingsSheet(props: {
         onConfirm={() => void clearAll()}
         onCancel={() => setConfirmAll(false)}
       />
+
+      {/* 回收站抽屉：打开期间保留设置页；关闭后回到设置主列表 */}
+      <TrashSheet open={trashOpen} onClose={() => setTrashOpen(false)} />
 
       {/* 从备份恢复二次确认：明确说明覆盖范围与本机现状的差异 */}
       <ConfirmDialog
