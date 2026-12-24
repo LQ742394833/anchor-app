@@ -60,6 +60,15 @@ const AUTOSCROLL_EDGE_PX = 84;
 const AUTOSCROLL_MIN_PX = 4;
 /** 自动滚动的最大速度（px/帧）：手指越靠近边缘越快，解决跨屏拖拽到远处目录的问题 */
 const AUTOSCROLL_MAX_PX = 28;
+/**
+ * 拖拽幽灵宽度占原行宽度的比例：幽灵压得比原行窄（靠右贴齐原行），
+ * 让插入线左半段与左端圆点在幽灵外侧完整露出，手指挡住中间时也能看清落点。
+ */
+const GHOST_WIDTH_RATIO = 0.7;
+/** 拖拽幽灵高度（px）：比原行（约 44px）矮一截，只保留图标 + 短标题的紧凑块 */
+const GHOST_HEIGHT_PX = 32;
+/** 幽灵左内边距上限（px）：窄幽灵里不再沿用整行缩进，避免图标被挤到右侧 */
+const GHOST_PAD_LEFT_MAX = 16;
 
 /**
  * 拖拽落点意图（与 `docDrag.resolveDropZone` 保持一致）：
@@ -79,11 +88,11 @@ interface DragState {
   srcRelPath: string;
   srcName: string;
   srcIsDir: boolean;
-  /** 幽灵元素固定的横向位置（px，视口坐标）：拖起时取原行左边缘，拖拽全程不再左右移动 */
+  /** 幽灵元素固定的横向位置（px，视口坐标）：靠右贴齐原行右边缘，左侧留出插入线可见区 */
   left: number;
-  /** 幽灵宽度（px）：与原行一致，拖起时正压在原始行上 */
+  /** 幽灵宽度（px）：原行宽度的 GHOST_WIDTH_RATIO，避免压住整条插入线 */
   width: number;
-  /** 幽灵左内边距（px）：沿用原行缩进，使图标与文字和原行对齐 */
+  /** 幽灵左内边距（px）：沿用原行缩进但设上限，窄幽灵里不出现大段留白 */
   padLeft: number;
   /** 手指/指针相对幽灵顶部的抓取偏移（px）：拖动时保持恒定，仅随上下移动 */
   grabOffsetY: number;
@@ -490,7 +499,7 @@ export function KnowledgeTab(props: {
       const startX = e.clientX;
       const startY = e.clientY;
       const isMouse = e.pointerType === 'mouse';
-      // 记录被按下的行元素：拖起时据此确定幽灵的横向位置与宽度，让幽灵贴住原行而不是偏到手指右侧
+      // 记录被按下的行元素：拖起时据此确定幽灵的横向位置与宽度，窄幽灵靠右贴齐原行、左侧露出插入线
       const rowEl = e.currentTarget as HTMLElement;
       let activated = false;
       /** 幽灵位移基准：进入拖拽瞬间的指针纵坐标，后续位移 = 当前 y - 基准 y */
@@ -616,8 +625,17 @@ export function KnowledgeTab(props: {
         window.addEventListener('keydown', onKeyDown);
         const rect = rowEl.getBoundingClientRect();
         const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
-        const ghostWidth = Math.min(rect.width, vw - 16);
+        // 幽灵宽度取原行宽度的 GHOST_WIDTH_RATIO（上限仍受视口约束）：左侧留出插入线可见区
+        const ghostWidth = Math.min(rect.width * GHOST_WIDTH_RATIO, vw - 16);
+        // 幽灵靠右贴齐原行右边缘：插入线左半段与左端圆点完整露在幽灵外侧
+        const ghostLeft = Math.max(8, Math.min(rect.right - ghostWidth, vw - ghostWidth - 8));
+        // 左内边距沿用原行缩进但设上限：窄幽灵里不出现大段留白，图标靠左看得见
         const rowPadLeft = parseFloat(getComputedStyle(rowEl).paddingLeft) || 12;
+        const ghostPadLeft = Math.min(rowPadLeft, GHOST_PAD_LEFT_MAX);
+        // 抓取点在「原行内」的相对高度按幽灵高度等比换算，保证幽灵切换时指针落在同一切口
+        const grabOffsetY = rect.height > 0
+          ? Math.max(0, Math.min(((y - rect.top) / rect.height) * GHOST_HEIGHT_PX, GHOST_HEIGHT_PX))
+          : GHOST_HEIGHT_PX / 2;
         // 以实际激活拖拽时的指针位置为位移基准（鼠标是移动若干像素后触发，触屏是长按触发）
         dragBaseY = y;
         pointerPosRef.current = { x: pointerPosRef.current.x, y };
@@ -625,10 +643,10 @@ export function KnowledgeTab(props: {
           srcRelPath: entry.relPath,
           srcName: entry.isDir ? entry.name : stripDocExtension(entry.name),
           srcIsDir: entry.isDir,
-          left: Math.max(8, Math.min(rect.left, vw - ghostWidth - 8)),
+          left: ghostLeft,
           width: ghostWidth,
-          padLeft: rowPadLeft,
-          grabOffsetY: Math.max(0, Math.min(y - rect.top, rect.height)),
+          padLeft: ghostPadLeft,
+          grabOffsetY,
           startY: y,
         });
         // 立即算一次落点并把幽灵放到手指抓取位置，避免首帧跳动
@@ -1646,7 +1664,7 @@ export function KnowledgeTab(props: {
         </div>
       )}
 
-      {/* 拖拽幽灵：横向固定在原行位置（与行同宽），纵向由 rAF 直接写 transform 跟随手指（不钳制在视口内） */}
+      {/* 拖拽幽灵：窄块靠右贴齐原行（宽 = 行宽 × 0.7、高 32px），左侧让出插入线与左端圆点可见区；纵向由 rAF 直接写 transform 跟随手指 */}
       {drag && (
         <div
           ref={ghostRef}
@@ -1656,19 +1674,20 @@ export function KnowledgeTab(props: {
             left: drag.left,
             width: drag.width,
             top: drag.startY - drag.grabOffsetY,
+            height: GHOST_HEIGHT_PX,
             zIndex: 90,
             pointerEvents: 'none',
             display: 'flex',
             alignItems: 'center',
-            gap: 8,
-            padding: `9px 10px 9px ${drag.padLeft}px`,
+            gap: 6,
+            padding: `0 8px 0 ${drag.padLeft}px`,
             boxSizing: 'border-box',
-            borderRadius: 10,
+            borderRadius: 9,
             background: 'var(--surface)',
             border: '1.5px solid var(--accent)',
-            boxShadow: '0 10px 26px rgba(0,0,0,0.32)',
+            boxShadow: '0 6px 16px rgba(0,0,0,0.26)',
             color: 'var(--text-1)',
-            fontSize: 'calc(14px * var(--fs))',
+            fontSize: 'calc(13px * var(--fs))',
             fontWeight: 600,
             overflow: 'hidden',
             whiteSpace: 'nowrap',
@@ -1676,14 +1695,14 @@ export function KnowledgeTab(props: {
           }}
         >
           {drag.srcIsDir ? (
-            <Folder size={18} strokeWidth={1.9} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+            <Folder size={16} strokeWidth={1.9} style={{ color: 'var(--accent)', flexShrink: 0 }} />
           ) : (
-            <FileText size={17} strokeWidth={1.9} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+            <FileText size={15} strokeWidth={1.9} style={{ color: 'var(--accent)', flexShrink: 0 }} />
           )}
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', flex: 1, minWidth: 0 }}>
             {drag.srcName}
           </span>
-          <GripVertical size={15} strokeWidth={2} style={{ color: 'var(--text-3)', flexShrink: 0, opacity: 0.8 }} />
+          <GripVertical size={13} strokeWidth={2} style={{ color: 'var(--text-3)', flexShrink: 0, opacity: 0.8 }} />
         </div>
       )}
 

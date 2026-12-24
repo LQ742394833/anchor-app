@@ -1,7 +1,0 @@
-<?xml version='1.0' encoding='utf-8'?>
-<resources>
-    <string name="app_name">锚点 Anchor</string>
-    <string name="title_activity_main">锚点 Anchor</string>
-    <string name="package_name">cn.anchor.mobile</string>
-    <string name="custom_url_scheme">cn.anchor.mobile</string>
-</resources>
