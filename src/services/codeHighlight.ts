@@ -299,3 +299,6 @@ export function highlightCodeToHtml(code: string, rawLang?: string): string {
   }
   return html;
 }
+
+// 逐行包裹函数唯一实现位于 domain/markdown.ts（避免双向导入循环），此处再导出保持调用方口径一致
+export { wrapCodeHtmlIntoLines } from '@/domain/markdown';

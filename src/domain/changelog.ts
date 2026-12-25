@@ -41,6 +41,20 @@ export const CHANGELOG_TYPE_LABEL: Record<ChangelogItem['type'], string> = {
  */
 export const CHANGELOG: ReadonlyArray<ChangelogEntry> = [
   {
+    version: '1.8.0',
+    date: '2026-12-25',
+    title: '诗境纸色升级 + 图片与排版容错',
+    items: [
+      { type: 'feat', text: '11 套诗境皮肤纸面底色、正文对比度与主按钮强调色整体精修，暖纸系皮肤的玻璃高光与投影层次更细腻' },
+      { type: 'feat', text: 'Markdown 排版语义升级：提示块改用专属语义配色，行内代码改用中性墨底不再与链接撞色，四级及以下标题层级更清晰，中文斜体改为着重号，纯印皮肤零底色填充' },
+      { type: 'feat', text: '代码块支持按逻辑行折行，长行续行自动悬挂缩进，不再被横向挤出屏幕' },
+      { type: 'fix', text: '修复图片路径含圆括号、空格或说明文字含嵌套方括号时图片不加载并残留原始语法的问题' },
+      { type: 'feat', text: '支持安全的居中/左右对齐排版块（段落、div、center 与 HTML 标题），HTML 块级标题也能被目录识别' },
+      { type: 'feat', text: '目录与图片资源扫描补齐 HTML 标题与全部安全图片目标' },
+      { type: 'opt', text: '与 Flutter 原生端版本号统一为 1.8.0' },
+    ],
+  },
+  {
     version: '1.7.0',
     date: '2026-12-25',
     title: '目录浮层修复 + 交互细节打磨',

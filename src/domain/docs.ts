@@ -6,9 +6,11 @@ import {
 } from './docRoots';
 import {
   extractFrontmatter,
+  extractMarkdownImageTargets,
   isCodeFenceClose,
   markdownToPlainText,
   matchCodeFenceStart,
+  matchHtmlBlockHeading,
   parseMarkdownImageTarget,
   type CodeFenceState,
 } from './markdown';
@@ -538,6 +540,20 @@ export function extractToc(markdown: string): DocTocItem[] {
       fence = start;
       continue;
     }
+    const htmlHeading = matchHtmlBlockHeading(lines, lineIndex);
+    if (htmlHeading) {
+      if (htmlHeading.plainText) {
+        toc.push({
+          id: `doc-heading-${headingIdx}`,
+          level: htmlHeading.level,
+          text: htmlHeading.plainText,
+          lineIndex,
+        });
+        headingIdx += 1;
+      }
+      lineIndex = htmlHeading.endIdx;
+      continue;
+    }
     const m = line.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
     if (m) {
       const level = m[1].length as 1 | 2 | 3 | 4 | 5 | 6;
@@ -788,6 +804,10 @@ export function extractExternalMarkdownAssets(markdown: string): ExternalDocAsse
       isImage,
     });
   };
+
+  for (const imgTarget of extractMarkdownImageTargets(markdown)) {
+    inspect(imgTarget, true);
+  }
 
   for (const line of lines) {
     if (fence) {

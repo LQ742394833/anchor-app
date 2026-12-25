@@ -1,4 +1,4 @@
-# Anchor Mobile 功能清单与实现方案（v1.7.0 基线）
+# Anchor Mobile 功能清单与实现方案（v1.8.0 基线）
 
 > 本文是对当前移动端**已实现能力**与**对应实现方案**的重新整理，作为后续迭代（含多语言、以及 Flutter 重构）的单一事实来源。
 > 逐模块对照源码编写；与 `README.md` 的关系：README 偏介绍与使用，本文偏「功能条目 + 实现落点 + 状态」。
@@ -11,11 +11,11 @@
 
 | 项 | 现状 |
 | --- | --- |
-| 版本 | **1.7.0**（`package.json` + 构建期注入 + `changelog.ts`） |
+| 版本 | **1.8.0**（`package.json` + 构建期注入 + `changelog.ts`） |
 | 形态 | PWA（iOS / Android 浏览器）+ Android 原生壳（Capacitor 7，签名 APK 由 GitHub Actions 产出） |
 | 技术栈 | React 19 · TypeScript 5.9（strict）· Vite 6 · Tailwind v4 · Zustand 5 · `idb` 8 · `pdfjs-dist` 4.10 · `lucide-react` · `lowlight` · `vite-plugin-pwa` · Capacitor 7 |
-| 源码规模 | 70 个非测试 TS/TSX 文件、28,115 行（另有 30 个测试文件 5,617 行）；样式 4 个 CSS 共 2,642 行（`tokens.css` 1,337 行 / 1,024 条变量声明 / 135 个唯一变量名） |
-| 测试 | Vitest 30 个测试文件、272 个用例（覆盖 domain / sync / store / lib / storage；**无组件层测试**） |
+| 源码规模 | 72 个非测试 TS/TSX 文件、32,438 行（另有 33 个测试文件 6,162 行）；样式 4 个 CSS 共 2,901 行（`tokens.css` 1,506 行 / 1,146 条变量声明 / 142 个唯一变量名） |
+| 测试 | Vitest 33 个测试文件、298 个用例（覆盖 domain / sync / store / lib / storage；**无组件层测试**） |
 | 页面结构 | 5 个底部页签 + 顶栏 + 19 个浮层组件（抽屉 / 面板 / 弹窗） |
 | 数据后端 | 用户自己的 Git 私有仓库：Gitee / GitHub / GitLab 三选一（同一套文件契约，与 PC 端互通） |
 | 语言 | **仅简体中文**（`prefs.lang` 字段与部分 `lang` 分支已预留，界面切换尚未实现 —— 见 §10） |
@@ -205,7 +205,7 @@ flowchart TB
 | 数据与存储 | 存储空间 | 总占用 + 全部清除 + 4 项分项清理（文档缓存保留脏文档 / PDF 缓存 / 附件缓存 / 离线资源缓存） | 已实现 |
 | 数据与存储 | 导出 / 恢复备份 | JSON 备份不含同步令牌；恢复前二次确认，校验格式与版本 | 已实现 |
 | 关于 | 关于锚点 / 当前版本 | 应用信息、版本号 → 更新日志、更新方式（原生端「检查更新」，PWA「自动」）；仅 iOS 显示「分享给好友」 | 已实现 |
-| 关于 | 更新日志 | 离线内置 `domain/changelog.ts`，倒序 1.7.0 → 1.0.1，当前/最新徽标，条目按新增/修复/优化着色 | 已实现 |
+| 关于 | 更新日志 | 离线内置 `domain/changelog.ts`，倒序 1.8.0 → 1.0.1，当前/最新徽标，条目按新增/修复/优化着色 | 已实现 |
 
 ### 9.2 启动辅助能力
 
@@ -281,7 +281,7 @@ flowchart TB
 | --- | --- |
 | 诗境皮肤 | 11 套（5 组）：海月潮生 `nautical`（动态极性，原生基准；`DEFAULT_POETIC_SKIN` 仅作非法值回落色板）· 雨过天青 `lapis` · 茂林修竹 `bamboo` · 云帆沧海 `briefing` · 红炉点雪 `column` · 方塘一鉴 `academic` · 晴窗日暖 `flexoki` · 秋水文章 `newsprint` · 松烟点绛 `xuan` · 满船星河 `frost-night`（固定深色，**用户默认**）· 淡墨留白 `pure-print`；默认外观 `system · frost-night · green · md · zh` |
 | 强调色 | 5 档：黄铜 `brass`（兜底色）/ 系统蓝 `blue` / 海图蓝 `chart` / 航标绿 `green`（用户默认）/ 石墨 `graphite`，全皮肤生效（移动端移除了固定诗境的主色覆写） |
-| 机制 | `poeticThemes.ts`（960 行）单一数据源：元数据（`nameZh/nameEn/taglineZh/taglineEn/poemZh/poemEn`）+ 导出色板；`applyPoeticAppearanceToRoot` 写根节点属性（`data-theme` + `data-skin` + `data-accent`，`applyPrefsToRoot` 补 `data-font`）；样式在 `tokens.css`（1,337 行 / 1,024 条变量声明 / 135 个唯一变量名；4 个 CSS 合计 137 个唯一变量名）与 `base-shared.css` / `mobile.css` / `app.css`，详见 [THEMING.md](./THEMING.md) |
+| 机制 | `poeticThemes.ts`（960 行）单一数据源：元数据（`nameZh/nameEn/taglineZh/taglineEn/poemZh/poemEn`）+ 导出色板；`applyPoeticAppearanceToRoot` 写根节点属性（`data-theme` + `data-skin` + `data-accent`，`applyPrefsToRoot` 补 `data-font`）；样式在 `tokens.css`（1,506 行 / 1,146 条变量声明 / 142 个唯一变量名；4 个 CSS 合计 144 个唯一变量名）与 `base-shared.css` / `mobile.css` / `app.css`，详见 [THEMING.md](./THEMING.md) |
 | 字体 | 正文系统栈 + DIN 数字栈（`--font-din`：DIN Alternate / Bahnschrift / D-DIN / Roboto Condensed 回退）；4 档字号经 `--fs` 缩放 |
 | 组件风格 | 液态玻璃（`BackdropFilter`）+ 分段控件 `ap-lg` + 底部抽屉 `sheet.tsx`（遮罩、安全区、圆角面板） |
 | 图标 | `lucide-react`，与 PC 端一致 |
@@ -303,7 +303,7 @@ flowchart TB
 
 | 层 | 现状 |
 | --- | --- |
-| 单元测试 | Vitest 30 文件 272 用例：domain 19 文件 130 例（merge / date / lunar / schedule / review / search / docs / docMove / docRoots / docDrag / docSync / reminders / digest / reviewArchive / poeticThemes / stickies / taskContent / changelog / updater）+ sync 6 文件 87 例（engine 27 / gitlab 16 / github 13 / remote 13 / transport 11 / repoPath 7）+ store 1 文件 34 例（workbench）+ lib 3 文件 17 例（backup 6 / runtimeCache 2 / share 9）+ storage 1 文件 4 例（cacheStats）；逐文件分布见 [TESTING.md](./TESTING.md) |
+| 单元测试 | Vitest 33 文件 298 用例：domain 22 文件 156 例（merge / date / lunar / schedule / review / search / docs / docMove / docRoots / docDrag / docSync / reminders / digest / reviewArchive / poeticThemes / stickies / taskContent / changelog / updater / knowledgeGraph / imageCompress / markdownImageHtml）+ sync 6 文件 87 例（engine 27 / gitlab 16 / github 13 / remote 13 / transport 11 / repoPath 7）+ store 1 文件 34 例（workbench）+ lib 3 文件 17 例（backup 6 / runtimeCache 2 / share 9）+ storage 1 文件 4 例（cacheStats）；逐文件分布见 [TESTING.md](./TESTING.md) |
 | 类型 | `tsc --noEmit` strict，构建前强制执行（`npm run build` = `tsc --noEmit && vite build`） |
 | 未覆盖 | 组件层（tabs / components / sheets）与端到端；真实仓库联调需人工「测试连接」 |
 | 构建 | `npm run build`（偶发 `dist` 被占用需重跑） |

@@ -1,6 +1,6 @@
 # 同步协议与多数据源（SYNC-PROTOCOL）
 
-> 基线：v1.7.0。本文说明一次同步的完整时序、冲突与墓碑规则、文档同步与冲突副本、知识库移动 / 删除的远端一致性、三家数据源（Gitee / GitHub / GitLab）API 映射与差异、错误码与重试，以及同源代理的安全约束。
+> 基线：v1.8.0。本文说明一次同步的完整时序、冲突与墓碑规则、文档同步与冲突副本、知识库移动 / 删除的远端一致性、三家数据源（Gitee / GitHub / GitLab）API 映射与差异、错误码与重试，以及同源代理的安全约束。
 > 源码：`src/sync/{engine,manager,transport,remote,gitee,github,gitlab,repoPath}.ts`、`src/store/workbench.ts` 同步与文档移动 / 删除段、`server.mjs`、`functions/api/gitee/[[path]].js`。
 > 配套：[DATA-MODEL.md](./DATA-MODEL.md)（数据结构）、[ARCHITECTURE.md](./ARCHITECTURE.md)（分层）。
 

@@ -1,6 +1,6 @@
 # 主题与视觉规范（THEMING）
 
-> 基线：v1.7.0。本文说明锚点移动端的视觉系统怎么运转：**用户选了什么（偏好）→ 写入根节点哪个属性 → 哪份 CSS 变量生效 → 首帧为什么不会闪白 → 旧内核为什么不会白屏**。
+> 基线：v1.8.0。本文说明锚点移动端的视觉系统怎么运转：**用户选了什么（偏好）→ 写入根节点哪个属性 → 哪份 CSS 变量生效 → 首帧为什么不会闪白 → 旧内核为什么不会白屏**。
 > 配套：[ARCHITECTURE.md](./ARCHITECTURE.md)（启动链路）、[DATA-MODEL.md](./DATA-MODEL.md) §4（`UiPrefs` 的存储与迁移）、[FEATURES.md](./FEATURES.md) §11（外观能力清单）。
 
 ---
@@ -12,7 +12,7 @@
 - **5 档强调色**：`brass` 黄铜（兜底色）、`blue` 系统蓝、`chart` 海图蓝、`green` 航标绿、`graphite` 石墨。
 - **4 档字号**：`sm` 0.875 / `md` 1 / `lg` 1.125 / `xl` 1.25，通过根节点 `data-font` 覆盖 `--fs`，所有内联字号写成 `calc(Npx * var(--fs))`。
 - **四个根属性正交**：`data-skin`（皮肤色板）、`data-theme`（明暗极性）、`data-accent`（强调主色）、`data-font`（字号档位），外加 `lang`。页面只改属性，不逐组件传主题。
-- **样式只由 CSS 变量驱动**：`tokens.css` 1,337 行 / 1,024 条变量声明 / 135 个唯一变量名；4 个 CSS 文件合计 **1,032 条声明 / 137 个唯一变量名**（详见 §7 口径）。
+- **样式只由 CSS 变量驱动**：`tokens.css` 1,506 行 / 1,146 条变量声明 / 142 个唯一变量名；4 个 CSS 文件合计 **1,154 条声明 / 144 个唯一变量名**（详见 §7 口径）。
 
 > 注意区分两个「默认」：`DEFAULT_POETIC_SKIN = 'nautical'` 只是**非法皮肤标识的安全回落值**（`normalizePoeticSkinId` 找不到时退回海月潮生），**不是**用户默认皮肤；用户默认是 `frost-night`（`DEFAULT_PREFS.uiSkin`）。
 
@@ -171,7 +171,7 @@ interface PoeticThemePreset {
 1. `styles/base-shared.css`（606 行）—— 入口聚合文件：`@import "tailwindcss"` → `@import "./tokens.css"`；再写 `@custom-variant dark`、`@layer base`（`* { box-sizing }`、根节点背景/字体、`::selection` 用 `color-mix`）、`@layer components`（`.ap-ease` `.ap-din` `.ap-contour-bg` `.ap-lg` `.ap-lg-field/.ap-lg-lens/.ap-lg-thick` `.ap-glass-float` `.ap-selection-bubble` `.ap-glass-modal` `.ap-card` 等共享玻璃控件）与无障碍媒体查询。
 2. `styles/mobile.css`（505 行）—— 移动端专用：`@layer base` 锁死 `html/body/#mobile-root` 高度与 `overflow: hidden`；`@layer components` 写 `.m-glass-bar` 浮动胶囊底栏 `.m-floating-tabbar`、`.m-scroll`、`.m-md-prose` 整套 Markdown 阅读排版（标题/引用/表格/代码块/任务列表/高亮 `.hljs-*`）；文件末尾在 `@layer` 之外补安全区与悬浮按钮补偿（避免被 Tailwind v4 utilities 的 `padding` 覆盖）。
 3. `styles/app.css`（194 行）—— 非 `@layer` 兜底与移动端细节：隐藏滚动条、`@keyframes apPulse / apSheetUp / apFadeIn`、禁止整页橡皮筋、iOS 输入控件强制 16px 防自动缩放、拖拽幽灵/插入线动画、同步旋转、**四档 `--fs`**、目录树 `grid-template-rows 0fr→1fr` 展开动画、`prefers-reduced-motion` 降级。
-4. `styles/tokens.css`（1,337 行）—— 由 `base-shared.css` 第二行引入（在 Tailwind 之后、`@layer` 规则之前展开）。全部设计令牌都在这里。
+4. `styles/tokens.css`（1,506 行）—— 由 `base-shared.css` 第二行引入（在 Tailwind 之后、`@layer` 规则之前展开）。全部设计令牌都在这里。
 
 ### 6.2 层叠优先级（`tokens.css` 内）
 
@@ -214,17 +214,17 @@ interface PoeticThemePreset {
 
 ---
 
-## 7. 统计口径（v1.7.0 实测）
+## 7. 统计口径（v1.8.0 实测）
 
 | 口径 | 数值 | 说明 |
 | --- | --- | --- |
-| `tokens.css` 行数 | 1,337 | `wc -l` |
-| `tokens.css` 变量声明条数 | **1,024** | 按行匹配 `^\s*(--[\w-]+)\s*:` 计数（同一变量在浅/深/皮肤块中重复声明各计 1 条） |
-| `tokens.css` 唯一变量名 | **135** | 去重后的 `--name` 个数 |
+| `tokens.css` 行数 | 1,506 | `wc -l` |
+| `tokens.css` 变量声明条数 | **1,146** | 按行匹配 `^\s*(--[\w-]+)\s*:` 计数（同一变量在浅/深/皮肤块中重复声明各计 1 条） |
+| `tokens.css` 唯一变量名 | **142** | 去重后的 `--name` 个数 |
 | `app.css` | 5 条声明 / 1 个唯一名 | `--fs` 五处（默认 + 四档） |
 | `base-shared.css` | 3 条声明 / 1 个唯一名 | `--lg-bg`（`.ap-lg-field/.ap-lg-lens/.ap-lg-thick`） |
 | `mobile.css` | 0 条 | — |
-| **四文件合计** | **1,032 条声明 / 137 个唯一变量名** | 旧文档里的「1,027 个自定义属性」已过时，以本表为准 |
+| **四文件合计** | **1,154 条声明 / 144 个唯一变量名** | 旧文档里的「1,027 个自定义属性」已过时，以本表为准 |
 
 > 新增令牌时：浅色写进 `:root, :root[data-theme="light"]`，深色写进 `:root[data-theme="dark"]`，固定皮肤需要差异时再写进各自的 `:root[data-skin="…"]` 块；新增变量后重算本表并同步 `FEATURES.md` §11。
 

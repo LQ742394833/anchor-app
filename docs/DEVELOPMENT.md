@@ -1,6 +1,6 @@
 # 开发指南（DEVELOPMENT）
 
-> 基线：v1.7.0。面向要动手改代码的人：环境怎么装、脚本干什么、代码写在哪一层、常见改动按什么路径落。
+> 基线：v1.8.0。面向要动手改代码的人：环境怎么装、脚本干什么、代码写在哪一层、常见改动按什么路径落。
 > 配套：[ARCHITECTURE.md](./ARCHITECTURE.md)（分层与目录）、[DATA-MODEL.md](./DATA-MODEL.md)（数据契约）、[SYNC-PROTOCOL.md](./SYNC-PROTOCOL.md)（同步协议）、[TESTING.md](./TESTING.md)（测试）、[THEMING.md](./THEMING.md)（主题）。
 > 文档索引见 [docs/README.md](./README.md)。
 
@@ -38,7 +38,7 @@ npm run start          # node server.mjs，托管 dist + /api/gitee 转发（默
 | `dev` | `vite` | 开发服务器（:5173，host 0.0.0.0，代理 `/api/gitee`） |
 | `build` | `tsc --noEmit && vite build` | 类型检查 + 生产构建（含 PWA SW、pdf-cmaps 复制、版本注入） |
 | `preview` | `vite preview` | 仅预览构建产物（无 `/api/gitee` 转发，联调请用 `start`） |
-| `test` | `vitest run` | 单次跑全部单测（30 文件 272 例） |
+| `test` | `vitest run` | 单次跑全部单测（33 文件 298 例） |
 | `test:watch` | `vitest` | 监听模式 |
 | `typecheck` | `tsc --noEmit` | 只做类型检查 |
 | `cap:sync` | `npm run build && cap sync android` | 构建并把 `dist/` 与插件同步到 `android/` |

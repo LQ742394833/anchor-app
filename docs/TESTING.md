@@ -1,6 +1,6 @@
 # 测试与质量（TESTING）
 
-> 基线：v1.7.0。实测：`npx vitest run` → **30 个测试文件 / 272 个用例全部通过**（约 10 秒）；`npx tsc --noEmit` 通过。
+> 基线：v1.8.0。实测：`npx vitest run` → **33 个测试文件 / 298 个用例全部通过**（约 12 秒）；`npx tsc --noEmit` 通过。
 > 配套：[DEVELOPMENT.md](./DEVELOPMENT.md)（开发约定）、[SYNC-PROTOCOL.md](./SYNC-PROTOCOL.md) §9（同步单测索引）、[DEPLOYMENT.md](./DEPLOYMENT.md) §9（排错表）。
 
 ---
@@ -31,13 +31,16 @@ npx vitest run -t "冲突"            # 按用例名过滤
 
 ---
 
-## 2. 用例分布（30 文件 / 272 例）
+## 2. 用例分布（33 文件 / 298 例）
 
-### 2.1 领域层（`src/domain/__tests__/`，19 文件 130 例）
+### 2.1 领域层（`src/domain/__tests__/`，22 文件 156 例）
 
 | 文件 | 用例 | 覆盖要点 |
 | --- | ---: | --- |
 | `docMove.test.ts` | 26 | 相对链接解析/编码/重写（`percentDecodeUtf8`、`encodeMdLinkSegment`、`splitMdLinkTargetAndTitle`、`rewriteMdLinksInContent`、`rewriteAttachmentRelativeDepth`、`shouldInspectDocForLinkRewrite`、`isLinkTargetAffected`）、HTML/HTM 受管文档链接目标、附件相对层级 |
+| `markdownImageHtml.test.ts` | 11 | `scanMarkdownImageAt` / `extractMarkdownImageTargets`（括号与尖括号路径、嵌套 alt、代码块排除、`javascript:` 阻断）、安全 HTML 块解析（`matchHtmlBlockHeading` / `<p align>` / `<div>` / `<center>`）、`wrapCodeHtmlIntoLines` 按逻辑行包裹、`extractToc` 与文内 `[TOC]` 收录 HTML 标题 |
+| `knowledgeGraph.test.ts` | 7 | 知识星球建图：文档引用解析、节点/边生成与力导向布局初值 |
+| `imageCompress.test.ts` | 8 | 图片压缩与格式回退（含 `.bmp` / `.avif` 场景） |
 | `docs.test.ts` | 17 | 受管文档类型判定、`joinDocRelPath` / 路径规范化、新建/重命名/副本的命名辅助、目录节点合成 |
 | `docSync.test.ts` | 9 | `buildConflictCopyRelPath`（命名、重名顺延、上限）、`buildAttachmentFileName`、`isManageableDocPath`、`resolveDocAssetRelPath`、空目录占位 `.keep` |
 | `docRoots.test.ts` | 8 | PC 外部挂载目录相关的纯函数（移动端主流程未启用，保留同源测试） |

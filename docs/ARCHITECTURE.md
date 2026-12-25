@@ -1,6 +1,6 @@
 # 架构设计（ARCHITECTURE）
 
-> 基线：v1.7.0。本文说明工程怎么分层、一次启动发生什么、数据怎么流动、同一份前端产物如何以 PWA 与 Android APK 两种形态运行。
+> 基线：v1.8.0。本文说明工程怎么分层、一次启动发生什么、数据怎么流动、同一份前端产物如何以 PWA 与 Android APK 两种形态运行。
 > 配套：[DATA-MODEL.md](./DATA-MODEL.md)（数据结构与契约）、[SYNC-PROTOCOL.md](./SYNC-PROTOCOL.md)（同步协议）、[THEMING.md](./THEMING.md)（主题机制）。
 
 ---
@@ -81,30 +81,30 @@ flowchart TB
 | 层 | 目录 / 文件 | 规模（`wc -l`，不含测试） | 职责 | 不该做的事 |
 | --- | --- | ---: | --- | --- |
 | 外壳 | `index.html`、`src/main.tsx`、`src/App.tsx`、`src/app-types.ts`、`src/vite-env.d.ts` | 1,355（含 `index.html` 426 行） | 首帧兜底、React 挂载、页签与浮层编排、全局 effects、应用级类型 | 不直接碰网络与 IndexedDB，全部经 store |
-| 界面 | `src/tabs/`（5 文件 6,143 行）、`src/components/`（19 文件 6,218 行） | 12,361 | 渲染与交互；只通过 `useWorkbench` 的 action 与选择器读写状态 | 不直接 `createRemoteClient`、不直接写 IndexedDB |
-| 状态 | `src/store/workbench.ts` | 2,474 | 唯一可变状态源：工作区、文档树、偏好、同步配置 / 状态、Toast、文档缓存与移动删除编排 | 纯算法逻辑不放这里（下沉 `domain/`） |
-| 领域 | `src/domain/`（23 文件） | 8,610 | 纯函数：合并、日期、农历、日程、复盘、搜索、文档树、拖拽落点、Markdown 渲染、主题元数据、提醒排期、变更日志等 | 不访问 DOM / 网络 / IndexedDB（`imageCompress`、`markdown` 属可控例外：前者用 Canvas，后者产 HTML 字符串） |
+| 界面 | `src/tabs/`（5 文件 6,177 行）、`src/components/`（20 文件 8,694 行） | 14,871 | 渲染与交互；只通过 `useWorkbench` 的 action 与选择器读写状态 | 不直接 `createRemoteClient`、不直接写 IndexedDB |
+| 状态 | `src/store/workbench.ts` | 2,476 | 唯一可变状态源：工作区、文档树、偏好、同步配置 / 状态、Toast、文档缓存与移动删除编排 | 纯算法逻辑不放这里（下沉 `domain/`） |
+| 领域 | `src/domain/`（24 文件） | 10,418 | 纯函数：合并、日期、农历、日程、复盘、搜索、文档树、拖拽落点、Markdown 渲染、主题元数据、提醒排期、变更日志等 | 不访问 DOM / 网络 / IndexedDB（`imageCompress`、`markdown` 属可控例外：前者用 Canvas，后者产 HTML 字符串） |
 | 同步 | `src/sync/`（8 文件） | 2,164 | 同步状态机、自动拉取调度、传输通道抽象、三家客户端、路径解析 | 不直接改 store 状态（经 `SyncStorageAdapter` 注入） |
 | 存储 | `src/storage/db.ts`、`src/lib/runtimeCache.ts` | 605 | IndexedDB 四 store CRUD、缓存统计与清理、localStorage 镜像；Cache Storage 统计与清理 | 不做业务判断 |
-| 服务 / 工具 | `src/services/`（3 文件）、`src/lib/`（其余 5 文件） | 1,038 | 更新检查、本地通知调度、代码高亮语言包；备份、主题应用、分享、时间、剪贴板 | 不持有业务状态 |
-| 样式 | `src/styles/`（4 文件） | 2,642 | `tokens.css` 变量、`base-shared.css` 基础与玻璃控件、`mobile.css` 移动布局、`app.css` 应用级补充 | 组件不写内联样式（除动态尺寸 / 定位） |
+| 服务 / 工具 | `src/services/`（3 文件）、`src/lib/`（其余 5 文件） | 1,041 | 更新检查、本地通知调度、代码高亮语言包；备份、主题应用、分享、时间、剪贴板 | 不持有业务状态 |
+| 样式 | `src/styles/`（4 文件） | 2,901 | `tokens.css` 变量、`base-shared.css` 基础与玻璃控件、`mobile.css` 移动布局、`app.css` 应用级补充 | 组件不写内联样式（除动态尺寸 / 定位） |
 
 **目录规模明细**
 
 | 目录 | 文件数 | 行数 | 备注 |
 | --- | ---: | ---: | --- |
 | `src/` 根（`App.tsx` 733 / `app-types.ts` 158 / `main.tsx` 31 / `vite-env.d.ts` 7） | 4 | 929 | |
-| `src/tabs/` | 5 | 6,143 | KnowledgeTab 2,158 · TasksTab 1,559 · ReviewTab 1,305 · ScheduleTab 664 · NotesTab 457 |
-| `src/components/` | 19 | 6,218 | SettingsSheet 1,297 · SyncSheet 650 · DocReaderDrawer 568 · TaskEditorDrawer 554 · SearchSheet 488 · DocPdfPreview 420 · TrashSheet 305 · MoveToSheet 285 · NoteEditorDrawer 261 · AttachmentPicker 200 · TodayGauge 183 · QuickRescheduleSheet 169 · StatusRoute 166 · DailyDigestSheet 162 · UpdateBanner 143 · sheet 127 · ConfirmDialog 97 · Toast 76 · TodayGaugeCompact 67 |
-| `src/domain/` | 23 | 8,610 | markdown 2,329 · docs 1,246 · poeticThemes 960 · review 585 · docMove 505 · types 354 · docRoots 353 · merge 360 · search 300 · schedule 277 · imageCompress 175 · changelog 162 · date 140 · docSync 138 · stickies 120 · lunar 118 · taskContent 114 · reminders 106 · docDrag 78 · digest 65 · projectColor 51 · reviewArchive 50 · semver 24 |
-| `src/store/` | 1 | 2,474 | |
+| `src/tabs/` | 5 | 6,177 | KnowledgeTab 2,192 · TasksTab 1,559 · ReviewTab 1,305 · ScheduleTab 664 · NotesTab 457 |
+| `src/components/` | 20 | 8,694 | KnowledgePlanetSheet 2,462 · SettingsSheet 1,297 · SyncSheet 650 · DocReaderDrawer 582 · TaskEditorDrawer 554 · SearchSheet 488 · DocPdfPreview 420 · TrashSheet 305 · MoveToSheet 285 · NoteEditorDrawer 261 · AttachmentPicker 200 · TodayGauge 183 · QuickRescheduleSheet 169 · StatusRoute 166 · DailyDigestSheet 162 · UpdateBanner 143 · sheet 127 · ConfirmDialog 97 · Toast 76 · TodayGaugeCompact 67 |
+| `src/domain/` | 24 | 10,418 | markdown 3,086 · docs 1,266 · poeticThemes 976 · knowledgeGraph 900 · review 585 · docMove 505 · merge 360 · types 354 · docRoots 353 · search 300 · schedule 277 · imageCompress 254 · changelog 198 · date 140 · docSync 138 · stickies 120 · lunar 118 · taskContent 114 · reminders 106 · docDrag 78 · digest 65 · projectColor 51 · reviewArchive 50 · semver 24 |
+| `src/store/` | 1 | 2,476 | |
 | `src/storage/` | 1 | 539 | |
 | `src/sync/` | 8 | 2,164 | engine 664 · github 321 · transport 316 · gitlab 300 · gitee 231 · remote 205 · repoPath 76 · manager 51 |
-| `src/services/` | 3 | 640 | codeHighlight 301 · updater 197 · reminders 142 |
+| `src/services/` | 3 | 643 | codeHighlight 304 · updater 197 · reminders 142 |
 | `src/lib/` | 6 | 398 | backup 147 · share 115 · runtimeCache 66 · clipboard 32 · theme 26 · time 12 |
-| `src/styles/` | 4 | 2,642 | tokens 1,337 · base-shared 606 · mobile 505 · app 194 |
-| **合计（非测试）** | **70 个 TS/TSX + 4 个 CSS** | **30,757** | TS/TSX 28,115 行 + CSS 2,642 行 |
-| 测试 | 30 文件 | 5,617 | 见 [TESTING.md](./TESTING.md) |
+| `src/styles/` | 4 | 2,901 | tokens 1,506 · base-shared 606 · mobile 595 · app 194 |
+| **合计（非测试）** | **72 个 TS/TSX + 4 个 CSS** | **35,339** | TS/TSX 32,438 行 + CSS 2,901 行 |
+| 测试 | 33 文件 | 6,162 | 见 [TESTING.md](./TESTING.md) |
 
 **根目录其他文件**
 

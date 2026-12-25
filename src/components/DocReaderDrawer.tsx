@@ -3,7 +3,7 @@ import { Eye, List, Pencil, Save, X } from 'lucide-react';
 import { BottomSheet, SheetHeader } from '@/components/sheet';
 import { DocPdfPreview } from '@/components/DocPdfPreview';
 import { useWorkbench } from '@/store/workbench';
-import { markdownToHtml } from '@/domain/markdown';
+import { extractMarkdownImageTargets, markdownToHtml } from '@/domain/markdown';
 import {
   countDocStats,
   extractToc,
@@ -69,10 +69,10 @@ export function DocReaderDrawer(props: { relPath: string | null; onClose: () => 
   useEffect(() => {
     if (!relPath || !isMd || !content) return;
     const targets = new Set<string>();
-    const re = /!\[[^\]]*\]\(([^)\n]+)\)/g;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(content)) !== null) {
-      const asset = resolveDocAssetRelPath(relPath, m[1]);
+    // 统一走 markdown.ts 的图片目标扫描器：兼容目标路径含成对圆括号 `(...)`、尖括号 `<...>`、alt 含嵌套 `[...]` 与安全 HTML `<img src>`；
+    // 旧正则 /!\[[^\]]*\]\(([^)\n]+)\)/g 会在这些场景截断或漏匹配，导致图片不加载并残留原始文本
+    for (const target of extractMarkdownImageTargets(content)) {
+      const asset = resolveDocAssetRelPath(relPath, target);
       // asset 已由 resolveDocAssetRelPath 归一：attachments/<file> 或 docs 内相对路径（如 方案/img/local.png）
       if (asset) {
         targets.add(asset);

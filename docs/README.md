@@ -1,6 +1,6 @@
 # Anchor Mobile 项目文档索引
 
-> 基线版本：**v1.7.0**（`package.json` `version` = `1.7.0`，`src/domain/changelog.ts` 首条 = `1.7.0`）
+> 基线版本：**v1.8.0**（`package.json` `version` = `1.8.0`，`src/domain/changelog.ts` 首条 = `1.8.0`）
 > 维护原则：**以 `master` 分支源码为准**；文档与代码不一致时，先改代码再改文档，或明确标注「历史/评估」。
 > 所有数值（行数、用例数、变量数）均按统一口径统计：行数 = `wc -l`（含末尾换行记为 1 行），文件数不含测试。
 
@@ -26,7 +26,7 @@
 | [SYNC-PROTOCOL.md](./SYNC-PROTOCOL.md) | 同步协议：Pull → Merge → Push 时序、冲突与墓碑规则、文档同步与冲突副本、移动 / 删除的远端一致性、Gitee / GitHub / GitLab API 映射、错误码与重试、代理安全 | 开发 |
 | [THEMING.md](./THEMING.md) | 主题与视觉规范：11 套诗境皮肤、5 档强调色、4 档字号、CSS 变量机制、首帧防闪白、旧内核兼容兜底 | 开发 / 设计 |
 | [DEVELOPMENT.md](./DEVELOPMENT.md) | 开发指南：环境要求、脚本、编码约定、模块边界、常见改动路径（新增数据源 / 页签 / 领域模块）、依赖与 lock 文件约束 | 开发 |
-| [TESTING.md](./TESTING.md) | 测试与质量：30 个测试文件 / 272 个用例的分布与运行方式、未覆盖范围、手工验收清单 | 开发 / QA |
+| [TESTING.md](./TESTING.md) | 测试与质量：33 个测试文件 / 298 个用例的分布与运行方式、未覆盖范围、手工验收清单 | 开发 / QA |
 
 ### 要部署 / 发版 / 排错
 
@@ -114,14 +114,14 @@ flowchart LR
 
 ---
 
-## 6. 当前基线速查（v1.7.0）
+## 6. 当前基线速查（v1.8.0）
 
 | 项 | 值 |
 | --- | --- |
-| 版本 | `1.7.0`（构建期注入 `VITE_APP_VERSION` / `VITE_APP_VERSION_CODE`） |
+| 版本 | `1.8.0`（构建期注入 `VITE_APP_VERSION` / `VITE_APP_VERSION_CODE`） |
 | 技术栈 | React 19 · TypeScript 5.9（strict）· Vite 6 · Tailwind v4 · Zustand 5 · `idb` 8 · `pdfjs-dist` 4.10 · `lucide-react` · `lowlight` · `vite-plugin-pwa` · Capacitor 7 |
-| 源码规模 | 70 个非测试 TS/TSX 文件 28,115 行（`domain` 23 文件 8,610 行、`components` 19 文件 6,218 行、`tabs` 5 文件 6,143 行、`store` 1 文件 2,474 行、`sync` 8 文件 2,164 行、`services` 3 文件 640 行、`storage` 1 文件 539 行、`lib` 6 文件 398 行、根 4 文件 929 行）+ 4 个 CSS 共 2,642 行 |
-| 测试 | 30 个测试文件 / 272 个用例（`npx vitest run` 全绿） |
+| 源码规模 | 72 个非测试 TS/TSX 文件 32,438 行（`domain` 24 文件 10,418 行、`components` 20 文件 8,694 行、`tabs` 5 文件 6,177 行、`store` 1 文件 2,476 行、`sync` 8 文件 2,164 行、`services` 3 文件 643 行、`storage` 1 文件 539 行、`lib` 6 文件 398 行、根 4 文件 929 行）+ 4 个 CSS 共 2,901 行 |
+| 测试 | 33 个测试文件 / 298 个用例（`npx vitest run` 全绿） |
 | 页面 | 5 个底部页签 + 顶栏 + 19 个浮层组件 |
 | 数据源 | Gitee / GitHub / GitLab 三选一（同一套文件契约，与 PC 端互通） |
 | 交付 | PWA（WorkBuddy 托管） + Android 签名 APK（GitHub Actions，tag 触发） |

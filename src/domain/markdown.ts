@@ -187,6 +187,54 @@ export function escapeHtml(str: string): string {
     .replace(/'/g, '&#39;');
 }
 
+/**
+ * 将已高亮/转义的代码 HTML 按逻辑换行拆分为逐行 `.ap-code-line` 块，
+ * 供折行状态下实现续行悬挂缩进（2ch），并正确闭合与重开跨行的语法 `<span>`。
+ * 注意：定义在 markdown.ts 内避免 codeHighlight.ts 反向依赖造成循环导入。
+ */
+export function wrapCodeHtmlIntoLines(html: string): string {
+  const src = html || '';
+  const openTags: string[] = [];
+  const tokenRe = /(<span\b[^>]*>|<\/span>|\n)/g;
+  let out = '<span class="ap-code-line">';
+  let lastIndex = 0;
+  let m: RegExpExecArray | null;
+
+  while ((m = tokenRe.exec(src)) !== null) {
+    if (m.index > lastIndex) {
+      out += src.slice(lastIndex, m.index);
+    }
+    const tok = m[0];
+    if (tok === '\n') {
+      if (openTags.length > 0) {
+        out += '</span>'.repeat(openTags.length);
+      }
+      out += '</span><span class="ap-code-line">';
+      if (openTags.length > 0) {
+        out += openTags.join('');
+      }
+    } else if (tok === '</span>') {
+      if (openTags.length > 0) {
+        openTags.pop();
+        out += tok;
+      }
+    } else {
+      openTags.push(tok);
+      out += tok;
+    }
+    lastIndex = tokenRe.lastIndex;
+  }
+
+  if (lastIndex < src.length) {
+    out += src.slice(lastIndex);
+  }
+  if (openTags.length > 0) {
+    out += '</span>'.repeat(openTags.length);
+  }
+  out += '</span>';
+  return out;
+}
+
 /** 校验并规范化外部安全链接（仅允许 http / https / mailto 协议） */
 export function sanitizeHref(raw: string): string | null {
   const s = raw.trim();
@@ -394,6 +442,382 @@ function parseMarkdownImageSpec(rawTarget: string, rawAttrs?: string): ParsedIma
   return { src, title, width, align };
 }
 
+/** 反转义 HTML 属性或标签文本中的基础字符实体，避免安全重拼装时发生双重转义 */
+function decodeBasicHtmlEntities(raw: string): string {
+  if (!raw || !raw.includes('&')) return raw;
+  return raw
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&#x27;|&apos;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&');
+}
+
+/** 从 HTML 标签属性串中大小写不敏感地读取指定属性值（兼容双引号、单引号与无引号写法） */
+function extractHtmlAttr(attrStr: string, name: string): string {
+  if (!attrStr) return '';
+  const re = new RegExp(
+    `(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'=<>` + '`' + `]+))`,
+    'i',
+  );
+  const m = attrStr.match(re);
+  if (!m) return '';
+  const val = m[1] ?? m[2] ?? m[3] ?? '';
+  return decodeBasicHtmlEntities(val).trim();
+}
+
+/** 从 HTML 标签属性或内联样式中提取合法的三态文本/媒体对齐值 */
+function parseSafeHtmlAlign(attrStr: string): ImageAlign | '' {
+  if (!attrStr) return '';
+  const direct = extractHtmlAttr(attrStr, 'align').toLowerCase();
+  if (direct === 'left' || direct === 'center' || direct === 'right') {
+    return direct;
+  }
+  const styleVal = extractHtmlAttr(attrStr, 'style');
+  if (styleVal) {
+    const m = styleVal.match(/\btext-align\s*:\s*(left|center|right)\b/i);
+    if (m) {
+      return m[1].toLowerCase() as ImageAlign;
+    }
+  }
+  return '';
+}
+
+/** 安全解析 HTML `<img>` 标签属性（仅提取 src/alt/title/width/zoom/align，丢弃一切事件与未知属性） */
+function parseSafeHtmlImgTag(
+  attrStr: string,
+  fallbackAlign: ImageAlign | '' = '',
+): { src: string; alt: string; spec: ParsedImageSpec } | null {
+  const src = extractHtmlAttr(attrStr, 'src');
+  if (!src) return null;
+  const alt = extractHtmlAttr(attrStr, 'alt');
+  const title = extractHtmlAttr(attrStr, 'title');
+
+  let width = '';
+  const rawWidth = extractHtmlAttr(attrStr, 'width');
+  if (rawWidth) {
+    if (/^\d{1,4}$/.test(rawWidth)) {
+      width = `${rawWidth}px`;
+    } else if (/^\d{1,4}(?:%|px)$/i.test(rawWidth)) {
+      width = rawWidth.toLowerCase();
+    }
+  }
+
+  const rawStyle = extractHtmlAttr(attrStr, 'style');
+  if (!width && rawStyle) {
+    const wStyle = rawStyle.match(/(?:^|;|\s)width\s*:\s*(\d{1,4}(?:%|px))\b/i);
+    if (wStyle) {
+      width = wStyle[1].toLowerCase();
+    } else {
+      const zStyle = rawStyle.match(/\bzoom\s*:\s*(\d{1,3}(?:\.\d+)?)(%)?/i);
+      if (zStyle) {
+        const num = Number(zStyle[1]);
+        if (Number.isFinite(num) && num > 0) {
+          let pct = num;
+          if (!zStyle[2] && num <= 10) {
+            pct = num * 100;
+          }
+          const clamped = Math.min(100, Math.max(5, Math.round(pct)));
+          width = `${clamped}%`;
+        }
+      }
+    }
+  }
+
+  let align = parseSafeHtmlAlign(attrStr);
+  if (!align && fallbackAlign) {
+    align = fallbackAlign;
+  }
+
+  return {
+    src,
+    alt,
+    spec: { src, title, width, align },
+  };
+}
+
+interface ScannedMarkdownImage {
+  end: number;
+  alt: string;
+  rawTarget: string;
+  rawAttrs?: string;
+}
+
+/**
+ * 从指定叹号索引处按平衡括号规则扫描单个 Markdown 图片语法 `![alt](target){attrs}`，
+ * 完整兼容 `alt` 内含成对 `[...]` 方括号以及路径内含成对 `(...)` 圆括号（如 `image (1).png`）或 `<...>` 包裹。
+ */
+function scanMarkdownImageAt(src: string, bangIdx: number): ScannedMarkdownImage | null {
+  const len = src.length;
+  if (bangIdx < 0 || bangIdx + 4 >= len) return null;
+  if (src[bangIdx] !== '!' || src[bangIdx + 1] !== '[') return null;
+  if (isEscapedAt(src, bangIdx)) return null;
+
+  // 1. 扫描成对方括号闭合的 alt 文本（不跨行）
+  let i = bangIdx + 2;
+  let bracketDepth = 1;
+  while (i < len) {
+    const ch = src[i];
+    if (ch === '\n') return null;
+    if (ch === '\\') {
+      i += 2;
+      continue;
+    }
+    if (ch === '[') {
+      bracketDepth += 1;
+    } else if (ch === ']') {
+      bracketDepth -= 1;
+      if (bracketDepth === 0) break;
+    }
+    i += 1;
+  }
+  if (bracketDepth !== 0 || i + 1 >= len || src[i + 1] !== '(') return null;
+  const alt = src.slice(bangIdx + 2, i);
+
+  // 2. 扫描括号内的目标路径与可选标题（支持 `<含括号路径>` 与普通成对圆括号路径）
+  const targetStart = i + 2;
+  let j = targetStart;
+  while (j < len && (src[j] === ' ' || src[j] === '\t')) {
+    j += 1;
+  }
+  if (j >= len || src[j] === '\n') return null;
+
+  let closeParenIdx = -1;
+  if (src[j] === '<') {
+    j += 1;
+    while (j < len && src[j] !== '\n') {
+      if (src[j] === '\\') {
+        j += 2;
+        continue;
+      }
+      if (src[j] === '>') {
+        j += 1;
+        break;
+      }
+      j += 1;
+    }
+    let quoteChar = '';
+    while (j < len && src[j] !== '\n') {
+      const ch = src[j];
+      if (ch === '\\') {
+        j += 2;
+        continue;
+      }
+      if (quoteChar) {
+        if (ch === quoteChar) quoteChar = '';
+      } else if (ch === '"' || ch === "'") {
+        quoteChar = ch;
+      } else if (ch === ')') {
+        closeParenIdx = j;
+        break;
+      }
+      j += 1;
+    }
+  } else {
+    let parenDepth = 1;
+    let quoteChar = '';
+    while (j < len && src[j] !== '\n') {
+      const ch = src[j];
+      if (ch === '\\') {
+        j += 2;
+        continue;
+      }
+      if (quoteChar) {
+        if (ch === quoteChar) quoteChar = '';
+        j += 1;
+        continue;
+      }
+      if ((ch === '"' || ch === "'") && j > targetStart && /\s/.test(src[j - 1])) {
+        quoteChar = ch;
+        j += 1;
+        continue;
+      }
+      if (ch === '(') {
+        parenDepth += 1;
+      } else if (ch === ')') {
+        parenDepth -= 1;
+        if (parenDepth === 0) {
+          closeParenIdx = j;
+          break;
+        }
+      }
+      j += 1;
+    }
+  }
+
+  if (closeParenIdx < 0) return null;
+  const rawTarget = src.slice(targetStart, closeParenIdx);
+  let end = closeParenIdx + 1;
+  let rawAttrs: string | undefined;
+
+  // 3. 扫描紧随其后的可选 `{width=... align=...}` 扩展属性块
+  if (end < len && src[end] === '{') {
+    const closeBrace = src.indexOf('}', end + 1);
+    if (closeBrace > end) {
+      const attrCandidate = src.slice(end + 1, closeBrace);
+      if (!attrCandidate.includes('\n') && !attrCandidate.includes('{')) {
+        rawAttrs = attrCandidate;
+        end = closeBrace + 1;
+      }
+    }
+  }
+
+  return { end, alt, rawTarget, rawAttrs };
+}
+
+/** 在文本中线性查找并替换全部合法 Markdown 图片语法 */
+function replaceMarkdownImages(
+  text: string,
+  replacer: (hit: ScannedMarkdownImage) => string,
+): string {
+  if (!text.includes('![')) return text;
+  let out = '';
+  let cursor = 0;
+  const len = text.length;
+  while (cursor < len) {
+    const bangIdx = text.indexOf('![', cursor);
+    if (bangIdx < 0) {
+      out += text.slice(cursor);
+      break;
+    }
+    const hit = scanMarkdownImageAt(text, bangIdx);
+    if (!hit) {
+      out += text.slice(cursor, bangIdx + 2);
+      cursor = bangIdx + 2;
+      continue;
+    }
+    out += text.slice(cursor, bangIdx);
+    out += replacer(hit);
+    cursor = hit.end;
+  }
+  return out;
+}
+
+/** 判断单行是否为独立成块的单张 Markdown 图片语法 */
+function matchStandaloneMarkdownImage(line: string): ScannedMarkdownImage | null {
+  const trimmed = line.trim();
+  if (!trimmed.startsWith('![')) return null;
+  const hit = scanMarkdownImageAt(trimmed, 0);
+  if (hit && hit.end === trimmed.length) {
+    return hit;
+  }
+  return null;
+}
+
+/**
+ * 提取 Markdown 文档中引用的全部唯一安全图片源路径（跳过围栏代码块与行内代码），
+ * 同时覆盖 `![alt](src)`（含括号路径与尖括号包裹）与单行/跨行 HTML `<img src="...">` 标签，
+ * 返回值与 `markdownToHtml` 传入 `resolveImageSrc` 的键严格一致。
+ */
+export function extractMarkdownImageTargets(markdown: string): string[] {
+  if (!markdown || (!markdown.includes('![') && !/<img\b/i.test(markdown))) {
+    return [];
+  }
+  const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
+  const nonFenceLines: string[] = [];
+  let fence: CodeFenceState | null = null;
+  for (const line of lines) {
+    if (fence) {
+      if (isCodeFenceClose(line, fence)) fence = null;
+      continue;
+    }
+    const fStart = matchCodeFenceStart(line);
+    if (fStart) {
+      fence = fStart;
+      continue;
+    }
+    nonFenceLines.push(line);
+  }
+  const cleaned = extractInlineCodeSpans(nonFenceLines.join('\n'), () => '');
+  const results: string[] = [];
+  const seen = new Set<string>();
+  const pushSafe = (rawSrc: string) => {
+    const safe = sanitizeImageSrc(rawSrc);
+    if (safe && !seen.has(safe)) {
+      seen.add(safe);
+      results.push(safe);
+    }
+  };
+
+  replaceMarkdownImages(cleaned, (hit) => {
+    const spec = parseMarkdownImageSpec(hit.rawTarget, hit.rawAttrs);
+    pushSafe(spec.src);
+    return '';
+  });
+
+  const htmlImgRe = /<img\b([\s\S]*?)\/?>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = htmlImgRe.exec(cleaned)) !== null) {
+    const parsed = parseSafeHtmlImgTag(m[1]);
+    if (parsed) {
+      pushSafe(parsed.src);
+    }
+  }
+
+  return results;
+}
+
+export interface MatchedHtmlBlockHeading {
+  level: 1 | 2 | 3 | 4 | 5 | 6;
+  align: ImageAlign | '';
+  innerRaw: string;
+  plainText: string;
+  endIdx: number;
+}
+
+/** 识别块级单行或跨行 HTML 标题 `<h1~h6 ...>...</h1~h6>`，供正文渲染、右侧章节大纲与文内目录 1:1 共享 */
+export function matchHtmlBlockHeading(
+  lines: string[],
+  startIdx: number,
+): MatchedHtmlBlockHeading | null {
+  if (startIdx < 0 || startIdx >= lines.length) return null;
+  const openMatch = lines[startIdx].match(/^[ ]{0,3}<h([1-6])((?:\s[^>]*)?)>(.*)$/i);
+  if (!openMatch) return null;
+  const level = Number(openMatch[1]) as 1 | 2 | 3 | 4 | 5 | 6;
+  const attrStr = openMatch[2] || '';
+  const closeRe = new RegExp(`([\\s\\S]*?)<\\/h${level}>\\s*$`, 'i');
+
+  let innerRaw = '';
+  let endIdx = -1;
+  const sameLineClose = openMatch[3].match(closeRe);
+  if (sameLineClose) {
+    innerRaw = sameLineClose[1];
+    endIdx = startIdx;
+  } else {
+    const chunks: string[] = [openMatch[3]];
+    const maxLookahead = Math.min(lines.length - 1, startIdx + 6);
+    for (let j = startIdx + 1; j <= maxLookahead; j += 1) {
+      const cur = lines[j];
+      if (!cur.trim() || matchCodeFenceStart(cur)) break;
+      const closeHit = cur.match(closeRe);
+      if (closeHit) {
+        chunks.push(closeHit[1]);
+        innerRaw = chunks.join(' ');
+        endIdx = j;
+        break;
+      }
+      chunks.push(cur);
+    }
+  }
+  if (endIdx < 0) return null;
+
+  const plainText = decodeBasicHtmlEntities(innerRaw.replace(/<[^>]+>/g, ''))
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  return {
+    level,
+    align: parseSafeHtmlAlign(attrStr),
+    innerRaw: innerRaw.trim(),
+    plainText,
+    endIdx,
+  };
+}
+
 /** 判断字符串指定位置前是否存在奇数个连续反斜杠（即当前字符已被 CommonMark 反斜杠转义） */
 function isEscapedAt(text: string, index: number): boolean {
   let slashes = 0;
@@ -561,7 +985,7 @@ interface InlineRenderContext {
   footnoteRefCounts: Map<string, number>;
 }
 
-/** 将行内白名单安全标签还原为真实 HTML（仅允许无属性闭合标签 u / kbd / sup / sub / br） */
+/** 将行内白名单安全标签还原为真实 HTML（仅允许无属性闭合语义标签） */
 function restoreSafeInlineTags(escaped: string): string {
   let s = escaped;
   s = s.replace(/&lt;br\s*\/?&gt;/gi, '<br>');
@@ -569,6 +993,10 @@ function restoreSafeInlineTags(escaped: string): string {
   s = s.replace(/&lt;kbd&gt;([\s\S]*?)&lt;\/kbd&gt;/gi, '<kbd>$1</kbd>');
   s = s.replace(/&lt;sup&gt;([\s\S]*?)&lt;\/sup&gt;/gi, '<sup>$1</sup>');
   s = s.replace(/&lt;sub&gt;([\s\S]*?)&lt;\/sub&gt;/gi, '<sub>$1</sub>');
+  s = s.replace(/&lt;(?:strong|b)&gt;([\s\S]*?)&lt;\/(?:strong|b)&gt;/gi, '<strong>$1</strong>');
+  s = s.replace(/&lt;(?:em|i)&gt;([\s\S]*?)&lt;\/(?:em|i)&gt;/gi, '<em>$1</em>');
+  s = s.replace(/&lt;(?:s|del)&gt;([\s\S]*?)&lt;\/(?:s|del)&gt;/gi, '<s>$1</s>');
+  s = s.replace(/&lt;mark&gt;([\s\S]*?)&lt;\/mark&gt;/gi, '<mark>$1</mark>');
   return s;
 }
 
@@ -604,12 +1032,15 @@ function buildImageTagHtml(
   return imgTag;
 }
 
-/** 渲染行内 Markdown 语法（代码片段、行内公式、图片、脚注、链接、强调、上下标、安全标签与表情短码） */
+/** 渲染行内 Markdown 语法（代码片段、行内公式、图片、安全 HTML 图片/链接、脚注、强调、上下标、安全标签与表情短码） */
 function renderInlineMarkdown(
   raw: string,
   opts?: MarkdownRenderOptions,
   ctx?: InlineRenderContext,
+  inlineOpts?: { collapseNewlines?: boolean; inheritedAlign?: ImageAlign | '' },
 ): string {
+  const inheritedAlign = inlineOpts?.inheritedAlign || '';
+
   // 1. 优先提取行内代码片段（CommonMark 多反引号规范）
   const codePlaceholders: string[] = [];
   let work = extractInlineCodeSpans(raw, (code) => {
@@ -617,6 +1048,20 @@ function renderInlineMarkdown(
     codePlaceholders.push(`<code>${escapeHtml(code)}</code>`);
     return `\u0000CODE${idx}\u0000`;
   });
+
+  // 1.1 提取行内 HTML <code>...</code> 标签并保护内部字符免受强调语法误伤
+  if (/<code\b/i.test(work)) {
+    work = work.replace(/<code\b[^>]*>([\s\S]*?)<\/code>/gi, (_m, inner: string) => {
+      const idx = codePlaceholders.length;
+      codePlaceholders.push(`<code>${escapeHtml(decodeBasicHtmlEntities(inner))}</code>`);
+      return `\u0000CODE${idx}\u0000`;
+    });
+  }
+
+  // 1.15 剥离行内 HTML 注释 <!-- ... -->
+  if (work.includes('<!--')) {
+    work = work.replace(/<!--[\s\S]*?-->/g, '');
+  }
 
   // 1.2 提取行内数学公式 $...$
   const mathPlaceholders: string[] = [];
@@ -628,21 +1073,40 @@ function renderInlineMarkdown(
     return `\u0000MATH${idx}\u0000`;
   });
 
-  // 1.5 提取 Markdown 图片 ![alt](src){attrs}（跳过被反斜杠转义的 \![，支持尖括号含空格路径与尺寸/对齐属性）
+  // 1.5 提取 Markdown 图片 ![alt](src){attrs}（支持成对括号路径、嵌套方括号 alt、尖括号含空格路径与尺寸/对齐属性）
   const imgPlaceholders: string[] = [];
-  work = work.replace(
-    /!\[([^\]]*)\]\(([^)\n]+)\)(?:\{([^}\n]+)\})?/g,
-    (full, alt: string, rawTarget: string, rawAttrs: string | undefined, offset: number, srcStr: string) => {
-      if (isEscapedAt(srcStr, offset)) return full;
-      const spec = parseMarkdownImageSpec(rawTarget, rawAttrs);
-      const safe = sanitizeImageSrc(spec.src);
-      if (!safe) return escapeHtml(alt || spec.src);
+  work = replaceMarkdownImages(work, (hit) => {
+    const spec = parseMarkdownImageSpec(hit.rawTarget, hit.rawAttrs);
+    if (!spec.align && inheritedAlign) {
+      spec.align = inheritedAlign;
+    }
+    const safe = sanitizeImageSrc(spec.src);
+    if (!safe) return escapeHtml(hit.alt || spec.src);
+    const resolved = opts?.resolveImageSrc ? opts.resolveImageSrc(safe) : safe;
+    const idx = imgPlaceholders.length;
+    imgPlaceholders.push(buildImageTagHtml(resolved, safe, hit.alt, spec));
+    return `\u0000IMG${idx}\u0000`;
+  });
+
+  // 1.6 提取单行/跨行安全 HTML <picture> 与 <img ... />（剥离一切事件属性，校验图片协议并接入本地 Data URL 映射）
+  if (/<picture\b/i.test(work)) {
+    work = work.replace(/<picture\b[^>]*>([\s\S]*?)<\/picture>/gi, (_m, inner: string) => {
+      const imgHit = inner.match(/<img\b[\s\S]*?\/?>/i);
+      return imgHit ? imgHit[0] : '';
+    });
+  }
+  if (/<img\b/i.test(work)) {
+    work = work.replace(/<img\b([\s\S]*?)\/?>/gi, (_full, attrStr: string) => {
+      const parsed = parseSafeHtmlImgTag(attrStr, inheritedAlign);
+      if (!parsed) return '';
+      const safe = sanitizeImageSrc(parsed.src);
+      if (!safe) return escapeHtml(parsed.alt);
       const resolved = opts?.resolveImageSrc ? opts.resolveImageSrc(safe) : safe;
       const idx = imgPlaceholders.length;
-      imgPlaceholders.push(buildImageTagHtml(resolved, safe, alt, spec));
+      imgPlaceholders.push(buildImageTagHtml(resolved, safe, parsed.alt, parsed.spec));
       return `\u0000IMG${idx}\u0000`;
-    },
-  );
+    });
+  }
 
   // 1.8 提取脚注引用 [^id]（跳过被反斜杠转义的 \[^id]，多次引用生成唯一 fnref ID）
   const fnPlaceholders: string[] = [];
@@ -677,20 +1141,46 @@ function renderInlineMarkdown(
     return `\u0000ESC${idx}\u0000`;
   });
 
-  // 2. 提取 Markdown 链接 [label](url)（支持外部链接、文内 #锚点 与相对 .md 文档链接）
+  // 2. 提取 HTML <a href="...">...</a> 与 Markdown 链接 [label](url)（统一执行协议与相对文档路径安全校验）
   const linkPlaceholders: string[] = [];
   const allowInternal = opts?.allowInternalLinks !== false;
+  const resolveSanitizedLink = (candidateUrl: string): ReturnType<typeof sanitizeMarkdownHref> => {
+    if (allowInternal) {
+      return sanitizeMarkdownHref(candidateUrl);
+    }
+    const ext = sanitizeHref(candidateUrl);
+    if (ext) {
+      return { href: ext, kind: 'external' };
+    }
+    return null;
+  };
+
+  if (/<a\b/i.test(work)) {
+    work = work.replace(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi, (_m, attrStr: string, innerRaw: string) => {
+      const rawHref = extractHtmlAttr(attrStr, 'href');
+      const normalizedInner = innerRaw.replace(/\s*\n\s*/g, ' ').trim();
+      const inner = renderTextEmphasis(restoreSafeInlineTags(escapeHtml(normalizedInner)));
+      const sanitized = resolveSanitizedLink(rawHref);
+      const idx = linkPlaceholders.length;
+      if (!sanitized) {
+        // 非法协议（如 javascript:）或非文档相对路径剥离 <a> 外壳，仅保留安全可读内部内容
+        linkPlaceholders.push(inner);
+      } else if (sanitized.kind === 'external') {
+        linkPlaceholders.push(
+          `<a href="${escapeHtml(sanitized.href)}" target="_blank" rel="noopener noreferrer">${inner}</a>`,
+        );
+      } else {
+        linkPlaceholders.push(
+          `<a href="${escapeHtml(sanitized.href)}" data-doc-link="${escapeHtml(sanitized.href)}" data-link-kind="${sanitized.kind}">${inner}</a>`,
+        );
+      }
+      return `\u0000LINK${idx}\u0000`;
+    });
+  }
+
   work = work.replace(/\[([^\]]+)\]\(([^)\n]+)\)/g, (_m, label: string, rawUrl: string) => {
     const parsedUrl = parseMarkdownImageTarget(rawUrl);
-    let sanitized: ReturnType<typeof sanitizeMarkdownHref> = null;
-    if (allowInternal) {
-      sanitized = sanitizeMarkdownHref(parsedUrl);
-    } else {
-      const ext = sanitizeHref(parsedUrl);
-      if (ext) {
-        sanitized = { href: ext, kind: 'external' };
-      }
-    }
+    const sanitized = resolveSanitizedLink(parsedUrl);
     if (!sanitized) return escapeHtml(`${label} (${parsedUrl})`);
     const idx = linkPlaceholders.length;
     const inner = renderTextEmphasis(restoreSafeInlineTags(escapeHtml(label)));
@@ -709,7 +1199,16 @@ function renderInlineMarkdown(
   // 3. 转义剩余 HTML 防止 XSS
   work = escapeHtml(work);
 
-  // 3.5 仅还原严格白名单内的无属性内联语义标签（u / kbd / sup / sub / br）
+  // 3.2 处理多行段落中的剩余换行符（HTML <p> 块按标准折叠为空格，常规 Markdown 段落转为 <br>）
+  if (work.includes('\n')) {
+    if (inlineOpts?.collapseNewlines) {
+      work = work.replace(/\s*\n\s*/g, ' ').trim();
+    } else {
+      work = work.replace(/\n/g, '<br>');
+    }
+  }
+
+  // 3.5 仅还原严格白名单内的无属性内联语义标签
   work = restoreSafeInlineTags(work);
 
   // 4. 自动识别裸 http(s) 链接（自动剥离尾部标点）
@@ -1103,12 +1602,13 @@ function extractFootnoteDefinitions(lines: string[]): {
   return { bodyLines, footnotes };
 }
 
-/** 预扫描正文所有非空标题列表，供文内 `[TOC]` 自动目录生成使用 */
+/** 预扫描正文所有非空标题列表（含 Markdown `#` 标题与块级 HTML `<h1~h6>`），供文内 `[TOC]` 自动目录生成使用 */
 function collectHeadingsForInlineToc(lines: string[]): Array<{ id: string; level: number; text: string }> {
   const headings: Array<{ id: string; level: number; text: string }> = [];
   let fence: CodeFenceState | null = null;
   let idx = 0;
-  for (const line of lines) {
+  for (let lineIdx = 0; lineIdx < lines.length; lineIdx += 1) {
+    const line = lines[lineIdx];
     if (fence) {
       if (isCodeFenceClose(line, fence)) fence = null;
       continue;
@@ -1116,6 +1616,19 @@ function collectHeadingsForInlineToc(lines: string[]): Array<{ id: string; level
     const fStart = matchCodeFenceStart(line);
     if (fStart) {
       fence = fStart;
+      continue;
+    }
+    const htmlHeading = matchHtmlBlockHeading(lines, lineIdx);
+    if (htmlHeading) {
+      if (htmlHeading.plainText) {
+        headings.push({
+          id: `doc-heading-${idx}`,
+          level: htmlHeading.level,
+          text: htmlHeading.plainText,
+        });
+        idx += 1;
+      }
+      lineIdx = htmlHeading.endIdx;
       continue;
     }
     const m = line.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
@@ -1155,6 +1668,183 @@ function hasBlockSyntaxInLines(lines: string[]): boolean {
 /** 在块级 HTML 字符串首个开始标签上追加 `data-source-line` 属性（用于分屏源码⇄渲染块航线联动） */
 function attachSourceLineAttr(html: string, lineNum: number): string {
   return html.replace(/^<([a-zA-Z][a-zA-Z0-9-]*)\b/, `<$1 data-source-line="${lineNum}"`);
+}
+
+/** 构造块级标签的安全对齐属性片段 */
+function buildBlockAlignAttrs(align: ImageAlign | ''): string {
+  if (!align) return '';
+  return ` data-align="${align}" style="text-align:${align}"`;
+}
+
+/** 判断 HTML `<p>` 块内部是否仅包含唯一一张图片，以便在所见即所得编辑器中同步继承容器对齐 */
+function isSingleImageOnlyFragment(innerRaw: string): boolean {
+  const trimmed = innerRaw.trim();
+  if (!trimmed) return false;
+  if (matchStandaloneMarkdownImage(trimmed)) return true;
+  if (/^<img\b[\s\S]*?\/?>$/i.test(trimmed)) {
+    const count = (trimmed.match(/<img\b/gi) || []).length;
+    return count === 1 && !/<\/?[a-zA-Z]/i.test(trimmed.replace(/^<img\b[\s\S]*?\/?>$/i, ''));
+  }
+  return false;
+}
+
+/** 识别从 `startIdx` 起算的块级 HTML 注释 `<!-- ... -->` 闭合行下标 */
+function matchHtmlCommentBlockEnd(lines: string[], startIdx: number): number {
+  const first = lines[startIdx].trim();
+  if (!first.startsWith('<!--')) return -1;
+  for (let j = startIdx; j < lines.length; j += 1) {
+    const cur = lines[j];
+    const closePos = cur.indexOf('-->');
+    if (closePos >= 0) {
+      const trailing = cur.slice(closePos + 3).trim();
+      return trailing.length === 0 ? j : -1;
+    }
+  }
+  return -1;
+}
+
+/** 识别从 `startIdx` 起算的独立单张 HTML `<img>` 或 `<picture>` 块 */
+function matchStandaloneHtmlImageBlock(
+  lines: string[],
+  startIdx: number,
+): { attrStr: string; endIdx: number } | null {
+  const firstTrim = lines[startIdx].trim();
+  if (/^<img\b/i.test(firstTrim)) {
+    const chunks: string[] = [];
+    const maxEnd = Math.min(lines.length - 1, startIdx + 12);
+    for (let j = startIdx; j <= maxEnd; j += 1) {
+      if (j > startIdx && (!lines[j].trim() || matchCodeFenceStart(lines[j]))) break;
+      chunks.push(lines[j]);
+      const joined = chunks.join(' ').trim();
+      const m = joined.match(/^<img\b([\s\S]*?)\/?>$/i);
+      if (m && (joined.match(/<img\b/gi) || []).length === 1) {
+        return { attrStr: m[1], endIdx: j };
+      }
+      if (joined.includes('>')) break;
+    }
+    return null;
+  }
+  if (/^<picture\b/i.test(firstTrim)) {
+    const chunks: string[] = [];
+    const maxEnd = Math.min(lines.length - 1, startIdx + 20);
+    for (let j = startIdx; j <= maxEnd; j += 1) {
+      if (j > startIdx && matchCodeFenceStart(lines[j])) break;
+      chunks.push(lines[j]);
+      const joined = chunks.join(' ').trim();
+      const m = joined.match(/^<picture\b[^>]*>([\s\S]*?)<\/picture>$/i);
+      if (m) {
+        const imgHit = m[1].match(/<img\b([\s\S]*?)\/?>/i);
+        if (imgHit) return { attrStr: imgHit[1], endIdx: j };
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+/** 识别从 `startIdx` 起算的块级 HTML `<p ...>...</p>` 段落 */
+function matchHtmlParagraphBlock(
+  lines: string[],
+  startIdx: number,
+): { align: ImageAlign | ''; innerRaw: string; endIdx: number } | null {
+  const openMatch = lines[startIdx].match(/^[ ]{0,3}<p((?:\s[^>]*)?)>(.*)$/i);
+  if (!openMatch) return null;
+  const align = parseSafeHtmlAlign(openMatch[1] || '');
+  const sameLineClose = openMatch[2].match(/^([\s\S]*?)<\/p>\s*$/i);
+  if (sameLineClose && !/<p(?:\s|>)/i.test(sameLineClose[1])) {
+    return { align, innerRaw: sameLineClose[1], endIdx: startIdx };
+  }
+  const chunks: string[] = [openMatch[2]];
+  for (let j = startIdx + 1; j < lines.length; j += 1) {
+    const cur = lines[j];
+    if (matchCodeFenceStart(cur) || /^[ ]{0,3}<p(?:\s|>)/i.test(cur)) {
+      return null;
+    }
+    const closeHit = cur.match(/^([\s\S]*?)<\/p>\s*$/i);
+    if (closeHit) {
+      chunks.push(closeHit[1]);
+      return { align, innerRaw: chunks.join('\n'), endIdx: j };
+    }
+    chunks.push(cur);
+  }
+  return null;
+}
+
+/** 识别从 `startIdx` 起算的块级 HTML `<div>...</div>` 或 `<center>...</center>` 容器 */
+function matchHtmlContainerBlock(
+  lines: string[],
+  startIdx: number,
+): { align: ImageAlign | ''; bodyLines: string[]; endIdx: number } | null {
+  const singleMatch = lines[startIdx].match(
+    /^[ ]{0,3}<(div|center)((?:\s[^>]*)?)>([\s\S]*?)<\/\1>\s*$/i,
+  );
+  if (singleMatch) {
+    const tag = singleMatch[1].toLowerCase();
+    const inner = singleMatch[3];
+    const openRe = new RegExp(`<${tag}(?:\\s|>)`, 'i');
+    if (!openRe.test(inner)) {
+      let align = parseSafeHtmlAlign(singleMatch[2] || '');
+      if (tag === 'center') align = 'center';
+      return { align, bodyLines: [inner], endIdx: startIdx };
+    }
+  }
+
+  const openOnly = lines[startIdx].match(/^[ ]{0,3}<(div|center)((?:\s[^>]*)?)>\s*$/i);
+  if (!openOnly) return null;
+  const tag = openOnly[1].toLowerCase();
+  let align = parseSafeHtmlAlign(openOnly[2] || '');
+  if (tag === 'center') align = 'center';
+
+  const openLineRe = new RegExp(`^[ ]{0,3}<${tag}(?:\\s[^>]*)?>\\s*$`, 'i');
+  const closeLineRe = new RegExp(`^[ ]{0,3}<\\/${tag}>\\s*$`, 'i');
+  let depth = 1;
+  let innerFence: CodeFenceState | null = null;
+  for (let j = startIdx + 1; j < lines.length; j += 1) {
+    const cur = lines[j];
+    if (innerFence) {
+      if (isCodeFenceClose(cur, innerFence)) innerFence = null;
+      continue;
+    }
+    const f = matchCodeFenceStart(cur);
+    if (f) {
+      innerFence = f;
+      continue;
+    }
+    if (openLineRe.test(cur)) {
+      depth += 1;
+    } else if (closeLineRe.test(cur)) {
+      depth -= 1;
+      if (depth === 0) {
+        return { align, bodyLines: lines.slice(startIdx + 1, j), endIdx: j };
+      }
+    }
+  }
+  return null;
+}
+
+/** 判断指定行是否触发普通 Markdown 段落终止（即新块级语法的起始行） */
+function isParagraphStopAt(lines: string[], idx: number): boolean {
+  const cur = lines[idx];
+  const trimmed = cur.trim();
+  if (!trimmed) return true;
+  if (matchCodeFenceStart(cur)) return true;
+  if (trimmed === '$$' || /^\$\$(.+)\$\$$/.test(trimmed)) return true;
+  if (/^[ ]{0,3}<details(?:\s+open(?:=["']?open["']?)?)?\s*>/i.test(cur)) return true;
+  if (/^\[toc\]$/i.test(trimmed)) return true;
+  if (/^(#{1,6})(?:\s+|$)/.test(cur)) return true;
+  if (/^>\s?/.test(cur)) return true;
+  if (matchListLine(cur)) return true;
+  if (isHorizontalRuleLine(cur) || /^[ ]{0,3}<hr\s*\/?>\s*$/i.test(cur)) return true;
+  if (cur.includes('|') && idx + 1 < lines.length && isTableSeparatorLine(lines[idx + 1])) {
+    return true;
+  }
+  if (matchStandaloneMarkdownImage(cur)) return true;
+  if (matchHtmlCommentBlockEnd(lines, idx) >= idx) return true;
+  if (matchStandaloneHtmlImageBlock(lines, idx)) return true;
+  if (matchHtmlBlockHeading(lines, idx)) return true;
+  if (matchHtmlParagraphBlock(lines, idx)) return true;
+  if (matchHtmlContainerBlock(lines, idx)) return true;
+  return false;
 }
 
 /**
@@ -1203,7 +1893,9 @@ function renderBlocksToHtml(
       const renderedCode = opts?.highlightCode
         ? opts.highlightCode(rawCode, fenceStart.lang)
         : escapeHtml(rawCode);
-      pushBlock(`<pre><code${cls}>${renderedCode}</code></pre>`, blockStart);
+      // 逐逻辑行包裹 `.ap-code-line`，折行时实现续行悬挂缩进（2ch）并保持跨行语法高亮闭合
+      const wrappedCode = wrapCodeHtmlIntoLines(renderedCode);
+      pushBlock(`<pre><code${cls}>${wrappedCode}</code></pre>`, blockStart);
       continue;
     }
 
@@ -1320,10 +2012,17 @@ function renderBlocksToHtml(
       continue;
     }
 
-    // 水平分割线
-    if (isHorizontalRuleLine(line)) {
+    // 水平分割线（Markdown `---` / `***` / `___` 或独立 HTML `<hr>`）
+    if (isHorizontalRuleLine(line) || /^[ ]{0,3}<hr\s*\/?>\s*$/i.test(line)) {
       pushBlock('<hr>', blockStart);
       i += 1;
+      continue;
+    }
+
+    // 块级 HTML 注释 <!-- ... -->（静默跳过，不在阅读/预览正文中裸露注释源码）
+    const commentEnd = matchHtmlCommentBlockEnd(lines, i);
+    if (commentEnd >= i) {
+      i = commentEnd + 1;
       continue;
     }
 
@@ -1364,20 +2063,86 @@ function renderBlocksToHtml(
       continue;
     }
 
-    // 独立图片行 ![alt](src){width=... align=...}（阅读/导出态按需渲染可见底部图注）
-    const imgOnlyMatch = line.trim().match(/^!\[([^\]]*)\]\(([^)\n]+)\)(?:\{([^}\n]+)\})?$/);
+    // 独立图片行 ![alt](src){width=... align=...}（支持成对圆括号路径，阅读/导出态按需渲染可见底部图注）
+    const imgOnlyMatch = matchStandaloneMarkdownImage(line);
     if (imgOnlyMatch) {
-      const spec = parseMarkdownImageSpec(imgOnlyMatch[2], imgOnlyMatch[3]);
+      const spec = parseMarkdownImageSpec(imgOnlyMatch.rawTarget, imgOnlyMatch.rawAttrs);
       const safe = sanitizeImageSrc(spec.src);
       if (safe) {
         const resolved = opts?.resolveImageSrc ? opts.resolveImageSrc(safe) : safe;
         pushBlock(
-          buildImageTagHtml(resolved, safe, imgOnlyMatch[1], spec, Boolean(opts?.renderImageCaptions)),
+          buildImageTagHtml(resolved, safe, imgOnlyMatch.alt, spec, Boolean(opts?.renderImageCaptions)),
           blockStart,
         );
         i += 1;
         continue;
       }
+    }
+
+    // 独立单张 HTML <img> 或 <picture> 块（兼容 Typora 缩放图片与跨行属性写法）
+    const htmlImgBlock = matchStandaloneHtmlImageBlock(lines, i);
+    if (htmlImgBlock) {
+      const parsed = parseSafeHtmlImgTag(htmlImgBlock.attrStr);
+      const safe = parsed ? sanitizeImageSrc(parsed.src) : null;
+      if (parsed && safe) {
+        const resolved = opts?.resolveImageSrc ? opts.resolveImageSrc(safe) : safe;
+        pushBlock(
+          buildImageTagHtml(resolved, safe, parsed.alt, parsed.spec, Boolean(opts?.renderImageCaptions)),
+          blockStart,
+        );
+        i = htmlImgBlock.endIdx + 1;
+        continue;
+      }
+    }
+
+    // 块级 HTML 标题 <h1~h6 align="...">...</h1~h6>（与 extractToc 严格共享 doc-heading-N 递增序列）
+    const htmlHeading = matchHtmlBlockHeading(lines, i);
+    if (htmlHeading) {
+      let idAttr = '';
+      if (isTopLevel && opts?.addHeadingIds && htmlHeading.plainText.length > 0) {
+        idAttr = ` id="doc-heading-${headingState.index}"`;
+        headingState.index += 1;
+      }
+      const alignAttr = buildBlockAlignAttrs(htmlHeading.align);
+      const innerHtml = renderInlineMarkdown(htmlHeading.innerRaw, opts, ctx, {
+        collapseNewlines: true,
+      });
+      pushBlock(`<h${htmlHeading.level}${idAttr}${alignAttr}>${innerHtml}</h${htmlHeading.level}>`, blockStart);
+      i = htmlHeading.endIdx + 1;
+      continue;
+    }
+
+    // 块级 HTML 段落 <p align="...">...</p>（内部换行按 HTML 规范折叠为空格，支持多徽章横向居中与单图对齐继承）
+    const htmlPara = matchHtmlParagraphBlock(lines, i);
+    if (htmlPara) {
+      const alignAttr = buildBlockAlignAttrs(htmlPara.align);
+      const inheritedAlign =
+        htmlPara.align && isSingleImageOnlyFragment(htmlPara.innerRaw) ? htmlPara.align : '';
+      const innerHtml = renderInlineMarkdown(htmlPara.innerRaw, opts, ctx, {
+        collapseNewlines: true,
+        inheritedAlign,
+      });
+      pushBlock(`<p${alignAttr}>${innerHtml}</p>`, blockStart);
+      i = htmlPara.endIdx + 1;
+      continue;
+    }
+
+    // 块级 HTML 容器 <div align="...">...</div> 与 <center>...</center>
+    const htmlContainer = matchHtmlContainerBlock(lines, i);
+    if (htmlContainer) {
+      const alignAttr = buildBlockAlignAttrs(htmlContainer.align);
+      const innerHtml = renderBlocksToHtml(
+        htmlContainer.bodyLines,
+        opts,
+        ctx,
+        headingState,
+        allHeadings,
+        isTopLevel,
+        lineOffset + i + 1,
+      );
+      pushBlock(`<div${alignAttr}>${innerHtml}</div>`, blockStart);
+      i = htmlContainer.endIdx + 1;
+      continue;
     }
 
     // 标题 (# ~ ######；仅非空标题分配并递增 doc-heading-N，与 extractToc 严格 1:1 对齐)
@@ -1445,32 +2210,19 @@ function renderBlocksToHtml(
       continue;
     }
 
-    // 普通段落（聚合连续普通文本行直到空行或下一个块级语法）
+    // 普通段落（聚合连续普通文本行直到空行或下一个块级语法，统一行内解析以兼容跨行 <img / <a 标签）
     const startIdx = i;
-    const paraLines: string[] = [];
-    while (
-      i < lines.length &&
-      lines[i].trim() !== '' &&
-      !matchCodeFenceStart(lines[i]) &&
-      lines[i].trim() !== '$$' &&
-      !/^\$\$(.+)\$\$$/.test(lines[i].trim()) &&
-      !/^[ ]{0,3}<details(?:\s+open)?\s*>\s*$/i.test(lines[i]) &&
-      !/^\[toc\]$/i.test(lines[i].trim()) &&
-      !/^(#{1,6})(?:\s+|$)/.test(lines[i]) &&
-      !/^>\s?/.test(lines[i]) &&
-      !matchListLine(lines[i]) &&
-      !isHorizontalRuleLine(lines[i]) &&
-      !(lines[i].includes('|') && i + 1 < lines.length && isTableSeparatorLine(lines[i + 1]))
-    ) {
-      paraLines.push(renderInlineMarkdown(lines[i], opts, ctx));
+    const rawParaLines: string[] = [];
+    while (i < lines.length && !isParagraphStopAt(lines, i)) {
+      rawParaLines.push(lines[i]);
       i += 1;
     }
     // 严格进展守卫：若未匹配任何块级规则且段落未消费任何行，强制按普通文本消费当前行防止死循环
     if (i === startIdx) {
-      paraLines.push(renderInlineMarkdown(lines[i], opts, ctx));
+      rawParaLines.push(lines[i]);
       i += 1;
     }
-    pushBlock(`<p>${paraLines.join('<br>')}</p>`, blockStart);
+    pushBlock(`<p>${renderInlineMarkdown(rawParaLines.join('\n'), opts, ctx)}</p>`, blockStart);
   }
 
   return out.join('');
@@ -1494,11 +2246,12 @@ export function looksLikeMarkdown(raw: string): boolean {
     if (/^\s*(?:---|___|\*\*\*)\s*$/.test(line)) return true;
     if (line.trim() === '$$' || /^\$\$(.+)\$\$$/.test(line.trim())) return true;
     if (/^[ ]{0,3}<details(?:\s+open)?\s*>\s*$/i.test(line)) return true;
+    if (/^[ ]{0,3}<(?:p|div|center|h[1-6])\b[^>]*>/i.test(line)) return true;
     if (line.includes('|') && i + 1 < lines.length && isTableSeparatorLine(lines[i + 1])) {
       return true;
     }
   }
-  if (/!\[[^\]]*\]\([^)\n]+\)/.test(s)) return true;
+  if (extractMarkdownImageTargets(s).length > 0) return true;
   if (/\[[^\]]+\]\((?:https?:\/\/|\.\.?\/|#)[^)\s]+\)/.test(s)) return true;
   if (/\[[^\]]+\]\([^)\s]+\.(?:md|markdown|pdf)(?:#[^)\s]*)?\)/i.test(s)) return true;
   if (/\*\*[^*\n]+?\*\*/.test(s)) return true;
@@ -2204,10 +2957,14 @@ export function markdownToPlainText(md: string): string {
     (code) => code,
   );
   return stripped
+    .replace(/<!--[\s\S]*?-->/g, '')
     // 先剥离图片语法再剥离链接，避免残留孤立叹号 `!`
     .replace(/!\[([^\]]*)\]\([^)\n]+\)(?:\{[^}\n]+\})?/g, '$1')
     .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '$1')
-    .replace(/<\/?(?:details|summary|u|kbd|sup|sub|br)\b[^>]*>/gi, '')
+    .replace(
+      /<\/?(?:details|summary|p|div|center|h[1-6]|a|img|picture|source|strong|b|em|i|s|del|mark|code|hr|u|kbd|sup|sub|br)\b[^>]*>/gi,
+      '',
+    )
     .replace(/\*\*([^*\n]+?)\*\*/g, '$1')
     .replace(/==([^=\n]+?)==/g, '$1')
     .replace(/~~([^~\n]+?)~~/g, '$1')
