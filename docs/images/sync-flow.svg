@@ -11,7 +11,7 @@
   <rect width="1180" height="860" fill="#F4F7FA"/>
 
   <text x="48" y="50" font-size="25" font-weight="700" fill="#16212B">一次同步（syncNow）到底做了什么</text>
-  <text x="48" y="78" font-size="13.5" fill="#5A6B78">Pull → Merge → Push 三段式流程：只读写约定的数据文件，两端同时修改也不丢任何一方的数据</text>
+  <text x="48" y="78" font-size="13.5" fill="#5A6B78">Pull → Merge → Push 三段式流程（Gitee / GitHub / GitLab 同一套协议）：只读写约定的数据文件，两端同时修改也不丢任何一方的数据</text>
 
   <!-- ============ 左侧 7 步 ============ -->
   <!-- Step 1 -->
@@ -19,7 +19,7 @@
   <circle cx="84" cy="151" r="16" fill="#2B7FA8"/>
   <text x="84" y="157" text-anchor="middle" font-size="14" font-weight="700" fill="#FFFFFF">1</text>
   <text x="116" y="140" font-size="14.5" font-weight="700" fill="#16212B">拉取分支 HEAD 与全仓文件树</text>
-  <text x="116" y="164" font-size="12" fill="#4A616A">GET branches/{branch} → GET git/trees/{sha}?recursive=1，整轮同步只发 1 次树请求</text>
+  <text x="116" y="164" font-size="12" fill="#4A616A">getBranch → getTree（各客户端按自家 API 实现），整轮同步只发 1 次树请求</text>
   <line x1="84" y1="192" x2="84" y2="200" stroke="#A9B7C4" stroke-width="1.6" marker-end="url(#arr)"/>
 
   <!-- Step 2 -->
@@ -34,7 +34,7 @@
   <rect x="48" y="290" width="700" height="82" rx="13" fill="#FFFFFF" stroke="#DCE4EA" stroke-width="1.4" filter="url(#shadow2)"/>
   <circle cx="84" cy="331" r="16" fill="#9A7330"/>
   <text x="84" y="337" text-anchor="middle" font-size="14" font-weight="700" fill="#FFFFFF">3</text>
-  <text x="116" y="320" font-size="14.5" font-weight="700" fill="#16212B">LWW 语义合并（复用 PC 端 mergeWorkspaces）</text>
+  <text x="116" y="320" font-size="14.5" font-weight="700" fill="#16212B">LWW 语义合并（与 PC 端同源规则）</text>
   <text x="116" y="344" font-size="12" fill="#4A616A">按 id 归并、updatedAt 取新；保留 3 天软删除墓碑，避免已删条目复活</text>
   <line x1="84" y1="372" x2="84" y2="380" stroke="#A9B7C4" stroke-width="1.6" marker-end="url(#arr)"/>
 
@@ -51,7 +51,7 @@
   <circle cx="84" cy="511" r="16" fill="#B7791F"/>
   <text x="84" y="517" text-anchor="middle" font-size="14" font-weight="700" fill="#FFFFFF">5</text>
   <text x="116" y="500" font-size="14.5" font-weight="700" fill="#16212B">冲突自动重试</text>
-  <text x="116" y="524" font-size="12" fill="#4A616A">PUT 返回 409 / 422（同步间隙 PC 刚提交）→ 整轮重新 Pull → Merge → Push，最多重试 2 次</text>
+  <text x="116" y="524" font-size="12" fill="#4A616A">PUT 返回 409 / 422（同步间隙 PC 刚提交）→ 整轮重新 Pull → Merge → Push，首次 + 2 次重试（共 3 次）</text>
   <line x1="84" y1="552" x2="84" y2="560" stroke="#A9B7C4" stroke-width="1.6" marker-end="url(#arr)"/>
 
   <!-- Step 6 -->
@@ -59,7 +59,7 @@
   <circle cx="84" cy="601" r="16" fill="#1F9D63"/>
   <text x="84" y="607" text-anchor="middle" font-size="14" font-weight="700" fill="#FFFFFF">6</text>
   <text x="116" y="590" font-size="14.5" font-weight="700" fill="#16212B">知识库文档同步与冲突副本</text>
-  <text x="116" y="614" font-size="12" fill="#4A616A">脏文档推送；两端同改时保留远端原文件，本地版本另存 &lt;stem&gt;.conflict-时间戳.md</text>
+  <text x="116" y="614" font-size="11.5" fill="#4A616A">脏文档推送；两端同改时主文档保留本地改动，远端版本另存为冲突副本（.conflict-时间戳.md）</text>
   <line x1="84" y1="642" x2="84" y2="650" stroke="#A9B7C4" stroke-width="1.6" marker-end="url(#arr)"/>
 
   <!-- Step 7 -->
@@ -77,11 +77,11 @@
   <g font-size="12">
     <circle cx="798" cy="182" r="3.5" fill="#2B7FA8"/>
     <text x="810" y="186" font-weight="700" fill="#16212B">自动触发</text>
-    <text x="810" y="206" fill="#4A616A">启动 / 回到前台 / 联网，距上次同步超过 5 分钟时静默拉取</text>
+    <text x="810" y="206" fill="#4A616A">启动 / 回前台 / 联网，距上次同步 &gt; 5 分钟时静默拉取</text>
 
     <circle cx="798" cy="238" r="3.5" fill="#2B7FA8"/>
     <text x="810" y="242" font-weight="700" fill="#16212B">自动推送</text>
-    <text x="810" y="262" fill="#4A616A">本地写操作 2.5 秒去抖后推送（设置中可关闭）</text>
+    <text x="810" y="262" fill="#4A616A">本地写操作 2.5 秒去抖后推送（可关闭）</text>
 
     <circle cx="798" cy="294" r="3.5" fill="#B7791F"/>
     <text x="810" y="298" font-weight="700" fill="#16212B">超期提醒</text>
@@ -104,8 +104,8 @@
 
     <circle cx="798" cy="578" r="3.5" fill="#6B7C8A"/>
     <text x="810" y="582" font-weight="700" fill="#16212B">隐私</text>
-    <text x="810" y="602" fill="#4A616A">Gitee 令牌只保存在本机（IndexedDB + 本地镜像），</text>
-    <text x="810" y="622" fill="#4A616A">随请求经 Authorization 头透传，不写入仓库与日志</text>
+    <text x="810" y="602" fill="#4A616A">数据源令牌（Gitee / GitHub / GitLab）只存在本机</text>
+    <text x="810" y="622" fill="#4A616A">不写入仓库与日志；仅 Gitee 需经同源代理转发</text>
   </g>
 
   <rect x="792" y="648" width="320" height="60" rx="9" fill="#F6F8FA" stroke="#E3E9EE" stroke-width="1"/>

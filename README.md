@@ -19,8 +19,9 @@
   <a href="https://779235394.github.io/anchor/">🖥️ Anchor 桌面版（PC 端）</a> ·
   <a href="https://anchor-mobile.app.workbuddy.host/?sharecode=5WO5JN5GD6">🌐 在线使用（PWA）</a> ·
   <a href="https://github.com/LQ742394833/anchor-app/releases">📦 Android APK 下载</a> ·
-  <a href="docs/PRD.md">📄 产品需求文档</a> ·
+  <a href="docs/README.md">📚 文档索引</a> ·
   <a href="docs/DEPLOYMENT.md">🚀 部署手册</a> ·
+  <a href="docs/RELEASE.md">🏷️ 发布手册</a> ·
   <a href="docs/prototype.html">🎨 交互原型</a>
 </p>
 
@@ -503,20 +504,22 @@ sequenceDiagram
 
 ```bash
 # 1. 改 package.json 的 version，并在 src/domain/changelog.ts 追加同版本条目
-# 2. 提交后打标签（标签版本号即 CI 注入构建产物的版本号）
+# 2. 覆盖部署线上 PWA（WorkBuddy 同链接）并验证
+# 3. 提交并推送 master，再打标签（标签版本号即 CI 注入构建产物的版本号）
+git add -A && git commit -m "feat(mobile): … vX.Y.Z" && git push origin master
 git tag v1.5.0
 git push origin v1.5.0
 
-# 3. 等待 GitHub Actions "Android Release" 完成，Release 自动生成 APK 与 sha256
+# 4. 等待 GitHub Actions "Android Release" 完成，Release 自动生成 APK 与 sha256
 ```
 
-当前版本 **1.5.0**（`vite.config.ts` 构建期注入 `VITE_APP_VERSION` / `VITE_APP_VERSION_CODE`，env 优先、缺省取 `package.json` 的 `version`）。
+当前版本 **1.5.0**（`vite.config.ts` 构建期注入 `VITE_APP_VERSION` / `VITE_APP_VERSION_CODE`，env 优先、缺省取 `package.json` 的 `version`）。完整流程（发版前检查、版本号三处同步、Secrets、验证与回滚）见 [docs/RELEASE.md](docs/RELEASE.md)。
 
 ---
 
 ## 七、快速开始
 
-**环境要求**：Node.js 20+（CI 使用 Node 22）；本地构建 Android 需 JDK 21 与 Android SDK（`platforms/android-35`、`build-tools;35.0.0`）。
+**环境要求**：Node.js 22（CI 使用 Node 22；最低 20 可跑，以 22 为准）；本地构建 Android 需 JDK 21 与 Android SDK（`platforms/android-35`、`build-tools;35.0.0`）。
 
 ```bash
 # 安装依赖
@@ -578,7 +581,7 @@ anchor-app/
 │   ├── storage/db.ts            # IndexedDB v3（kv / docs / assets / docBlobs）与 localStorage 存储层
 │   ├── services/                # updater.ts（更新检查 + 版本号读取）/ codeHighlight.ts（代码高亮）
 │   └── lib/                     # runtimeCache.ts（Cache Storage 统计清理）/ share.ts（iOS 分享）/ clipboard.ts
-├── docs/                        # PRD、部署手册、交互原型、README 配图（images/）
+├── docs/                        # 文档体系（索引 docs/README.md：架构 / 数据 / 同步 / 主题 / 开发 / 测试 / 部署 / 发布）+ 配图 images/ + 交互原型
 ├── public/                      # 图标、_routes.json、静态资源
 ├── functions/api/gitee/         # 边缘函数：/api/gitee/* 同源代理
 ├── android/                     # Capacitor Android 工程（含签名配置读取逻辑）
@@ -666,11 +669,37 @@ npm run test:watch    # 监听模式
 
 ## 十二、相关文档
 
-- [docs/PRD.md](docs/PRD.md)：产品背景、目标、数据契约、Gitee API 映射、里程碑与验收用例（部分早期表述已被实现取代，以本 README 与代码为准）
-- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)：部署手册与排错表（同样含历史方案，当前主力为 WorkBuddy 托管 + GitHub Actions）
+> **文档索引见 [docs/README.md](docs/README.md)**——按「了解产品 / 改代码 / 部署发布 / 历史评估」四条阅读路径整理，含文档与源码对应表与维护约定。
+
+**产品与功能**
+
+- [docs/FEATURES.md](docs/FEATURES.md)：**功能清单与实现方案总览**（按模块整理已实现能力、实现落点、状态，含多语言待办与路线图）
+- [docs/images/](docs/images/)：本 README 使用的架构图、同步流程图、交付通道图（SVG）与界面截图（PNG）
 - [docs/prototype.html](docs/prototype.html)：v1.1 单文件交互原型（浏览器直接打开）
+
+**设计与实现**
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)：架构总览（分层与目录映射、启动链路、状态与数据流、运行形态、代理拓扑）
+- [docs/DATA-MODEL.md](docs/DATA-MODEL.md)：数据模型与数据契约（`WorkspaceData` / 分片 / IndexedDB / `SyncState` / 备份格式）
+- [docs/SYNC-PROTOCOL.md](docs/SYNC-PROTOCOL.md)：同步协议（Pull → Merge → Push、冲突与墓碑、文档同步与冲突副本、三家 API 映射、错误码与代理安全）
+- [docs/THEMING.md](docs/THEMING.md)：主题与视觉规范（11 套诗境、5 档强调色、4 档字号、CSS 变量、首帧防闪白、旧内核兜底）
+- [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)：开发指南（环境、脚本、编码约定、常见改动路径、依赖约束）
+- [docs/TESTING.md](docs/TESTING.md)：测试说明（30 文件 / 272 用例分布、覆盖边界、手工验收清单）
+
+**部署与发布**
+
+- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)：**部署手册**（WorkBuddy 托管为主、EdgeOne / Cloudflare 自托管备选、代理安全、Android 构建、iOS PWA 安装、数据源令牌、排错表）
+- [docs/RELEASE.md](docs/RELEASE.md)：**发布手册**（发版前检查、版本号与 tag 规则、CI 版本映射、签名密钥、发布后验证与回滚）
+
+**历史与评估（存档，不作为实现依据）**
+
+- [docs/PRD.md](docs/PRD.md)：早期产品需求（v1.0，2026-12-23；Gitee-only、默认海月潮生+黄铜等表述已被实现取代，以本 README 与源码为准）
+- [docs/FLUTTER_MIGRATION.md](docs/FLUTTER_MIGRATION.md)：Flutter 重构可行性评估（**决策未通过，暂不执行**）
+- [docs/FLUTTER_CHECKLIST.md](docs/FLUTTER_CHECKLIST.md)：Flutter 迁移分阶段任务清单（配套存档，未启动）
+
+**其他**
+
 - [Anchor 桌面版（PC 端）官网](https://779235394.github.io/anchor/)：PC 端产品介绍与下载
-- [docs/images/](docs/images/)：本 README 使用的架构图与界面截图（v1.2.0 界面重拍）
 
 ---
 

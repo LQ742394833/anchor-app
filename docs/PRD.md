@@ -1,10 +1,16 @@
 # Anchor 锚点移动端（Anchor Mobile）产品需求与技术交接文档（PRD）
 
-> **文档版本**：v1.0  
+> **【历史定位 · 只读存档】** 本文为 **v1.0 早期需求文档（2026-12-23）**，用于留存产品背景、最初目标与验收用例。其中以下表述**已被实现取代**，阅读与实现时以 [docs/README.md](./README.md)、[FEATURES.md](./FEATURES.md) 与源码为准：
+> - 「当前主用 Gitee」→ 现已支持 **Gitee / GitHub / GitLab 三选一**（v1.5.0）；
+> - 默认「海月潮生 + 黄铜强调色 `#9A7330`」→ 现默认 **满船星河 `frost-night` + 航标绿 `green`**（`DEFAULT_PREFS`，`PREFS_VERSION = 2` 时已迁移；`nautical` 仅作非法皮肤回落色板）；
+> - 「EdgeOne Pages 免费版」为主力托管 → 现主力为 **WorkBuddy 托管（`server.mjs`）**，EdgeOne / Cloudflare 仅作自托管备选（见 [DEPLOYMENT.md](./DEPLOYMENT.md)）；
+> - 早期 Capacitor / 技术栈版本、里程碑排期、验收用例中的旧界面描述 → 以 [ARCHITECTURE.md](./ARCHITECTURE.md) 与 [TESTING.md](./TESTING.md) 为准。
+
+> **文档版本**：v1.0（历史存档）  
 > **目标仓库**：`anchor-app`（完全独立于 PC 端 `anchor` 仓库）  
 > **配套产出**：
 > - 交互原型图：[prototype.html](./prototype.html)（浏览器直接双击打开可交互）
-> - 部署与运维手册：[DEPLOYMENT.md](./DEPLOYMENT.md)（含腾讯云 EdgeOne Pages、Cloudflare Pages、Android APK 打包）
+> - 部署与运维手册：[DEPLOYMENT.md](./DEPLOYMENT.md)（当前架构见该文；本文末尾提到的 EdgeOne Pages、Cloudflare Pages 已退为备选）
 
 ---
 

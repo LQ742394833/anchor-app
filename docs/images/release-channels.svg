@@ -14,7 +14,7 @@
   <rect width="1180" height="640" fill="#F4F7FA"/>
 
   <text x="48" y="50" font-size="25" font-weight="700" fill="#16212B">两种分发通道 · 从源码到手机</text>
-  <text x="48" y="78" font-size="13.5" fill="#5A6B78">同一份 React 源码，同时交付 PWA 与 Android APK；两条链路互相独立，可并行发布</text>
+  <text x="48" y="78" font-size="13.5" fill="#5A6B78">同一份 React 源码，同时交付 PWA（WorkBuddy 托管为主 · EdgeOne / Cloudflare 备选）与 Android APK；两条链路互相独立，可并行发布</text>
 
   <!-- 源 -->
   <rect x="48" y="150" width="250" height="150" rx="14" fill="#FFFFFF" stroke="#DCE4EA" stroke-width="1.4" filter="url(#shadow3)"/>
@@ -35,9 +35,9 @@
   <rect x="386" y="130" width="360" height="14" fill="#EAF6EF"/>
   <text x="406" y="130" font-size="14" font-weight="700" fill="#1F6E48">通道 A · PWA（iOS + Android 通用）</text>
   <text x="406" y="170" font-size="12" fill="#33475A">① npm run build → dist/（PWA 静态产物）</text>
-  <text x="406" y="194" font-size="12" fill="#33475A">② 托管到云平台，自动运行 server.mjs</text>
-  <text x="406" y="218" font-size="12" fill="#33475A">③ 手机浏览器打开链接 → 添加到主屏幕</text>
-  <text x="406" y="242" font-size="11" fill="#81969E">/api/gitee/* 由 server.mjs 或边缘函数转发</text>
+  <text x="406" y="194" font-size="12" fill="#33475A">② WorkBuddy 托管运行 npm run build &amp;&amp; node server.mjs</text>
+  <text x="406" y="218" font-size="12" fill="#33475A">③ 手机浏览器打开链接（带 sharecode）→ 添加到主屏幕</text>
+  <text x="406" y="242" font-size="11" fill="#81969E">/api/gitee/* 由 server.mjs 或边缘函数转发（仅 Gitee 需要）</text>
   <text x="406" y="264" font-size="11" fill="#81969E">Service Worker 预缓存，离线秒开</text>
   <text x="406" y="286" font-size="11" fill="#81969E">更新：打开自动检查新 SW 并接管</text>
 
@@ -62,7 +62,7 @@
   <text x="840" y="202" font-size="12" fill="#33475A"><tspan font-weight="700">Android 浏览器：</tspan>同上，PWA 离线可用</text>
   <text x="840" y="230" font-size="12" fill="#33475A"><tspan font-weight="700">Android 安装 APK：</tspan>从 Releases 下载安装</text>
   <text x="840" y="258" font-size="11" fill="#81969E">PWA 与 APK 本地数据各自独立存储，</text>
-  <text x="840" y="278" font-size="11" fill="#81969E">通过同一个 Gitee 仓库同步汇总。</text>
+  <text x="840" y="278" font-size="11" fill="#81969E">经同一私有仓库同步汇总（三数据源任选其一）。</text>
 
   <rect x="820" y="344" width="312" height="232" rx="14" fill="#FFFFFF" stroke="#DCE4EA" stroke-width="1.4" filter="url(#shadow3)"/>
   <text x="840" y="378" font-size="15" font-weight="700" fill="#16212B">APK 应用内更新</text>
@@ -73,7 +73,7 @@
   <text x="840" y="492" font-size="12" fill="#33475A">④ 去下载：Custom Tab 打开下载直链</text>
   <text x="840" y="516" font-size="12" fill="#33475A">⑤ 系统下载完成后由系统安装器覆盖安装</text>
   <text x="840" y="546" font-size="11" fill="#81969E">同一签名 keystore 保证可覆盖升级；</text>
-  <text x="840" y="566" font-size="11" fill="#81969E">也可在「外观与字号」底部手动检查更新。</text>
+  <text x="840" y="566" font-size="11" fill="#81969E">也可在「设置 → 关于锚点 → 检查更新」手动检查。</text>
 
   <!-- 通道箭头 -->
   <line x1="748" y1="202" x2="816" y2="202" stroke="#1F9D63" stroke-width="1.7" marker-end="url(#arrG)"/>
