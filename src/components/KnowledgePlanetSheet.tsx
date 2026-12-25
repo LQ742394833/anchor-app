@@ -2080,18 +2080,13 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
             aria-pressed={landscapeRequested}
             aria-label={landscapeRequested ? '恢复竖屏' : '切换横屏'}
             title={landscapeRequested ? '恢复竖屏' : '切换横屏'}
-            className="ap-tap"
+            className="m-iconbtn"
             style={{
-              width: 32,
-              height: 32,
-              borderRadius: 999,
-              border: '0.5px solid var(--line)',
-              background: landscapeRequested ? 'var(--accent-soft)' : 'var(--surface)',
-              color: landscapeRequested ? 'var(--accent)' : 'var(--text-2)',
-              display: 'grid',
-              placeItems: 'center',
-              cursor: 'pointer',
-              flexShrink: 0,
+              width: 34,
+              height: 34,
+              ...(landscapeRequested
+                ? { background: 'var(--accent-soft)', color: 'var(--accent)' }
+                : null),
             }}
           >
             <RotateCw size={15} strokeWidth={2.1} />
@@ -2101,19 +2096,8 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
             type="button"
             onClick={onClose}
             aria-label="关闭知识星球"
-            className="ap-tap"
-            style={{
-              width: 32,
-              height: 32,
-              borderRadius: 999,
-              border: '0.5px solid var(--line)',
-              background: 'var(--surface)',
-              color: 'var(--text-2)',
-              display: 'grid',
-              placeItems: 'center',
-              cursor: 'pointer',
-              flexShrink: 0,
-            }}
+            className="m-iconbtn"
+            style={{ width: 34, height: 34 }}
           >
             <X size={16} strokeWidth={2.2} />
           </button>

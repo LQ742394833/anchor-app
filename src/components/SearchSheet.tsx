@@ -220,21 +220,8 @@ export function SearchSheet(props: {
             </button>
           )}
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          style={{
-            border: 0,
-            background: 'transparent',
-            padding: '8px 10px',
-            fontSize: 'calc(14px * var(--fs))',
-            fontWeight: 500,
-            color: 'var(--accent)',
-            flexShrink: 0,
-            cursor: 'pointer',
-          }}
-        >
-          关闭
+        <button type="button" onClick={onClose} aria-label="关闭" title="关闭" className="m-iconbtn">
+          <X size={16} strokeWidth={2.2} />
         </button>
       </div>
 

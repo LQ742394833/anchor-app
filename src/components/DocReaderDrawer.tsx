@@ -195,23 +195,8 @@ export function DocReaderDrawer(props: { relPath: string | null; onClose: () => 
       <SheetHeader
         title={stripDocExtension(getBaseName(relPath))}
         left={
-          <button
-            type="button"
-            onClick={handleClose}
-            className="ap-tap"
-            style={{
-              padding: '4px 8px',
-              fontSize: 'calc(14px * var(--fs))',
-              color: 'var(--text-2)',
-              border: 0,
-              background: 'transparent',
-              cursor: 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 4,
-            }}
-          >
-            关闭
+          <button type="button" onClick={handleClose} aria-label="关闭" title="关闭" className="m-iconbtn">
+            <X size={16} strokeWidth={2.2} />
           </button>
         }
         right={
@@ -386,8 +371,8 @@ export function DocReaderDrawer(props: { relPath: string | null; onClose: () => 
                   type="button"
                   aria-label="关闭目录"
                   onClick={() => setShowToc(false)}
-                  className="ap-tap"
-                  style={{ display: 'inline-flex', color: 'var(--text-3)', padding: 2 }}
+                  className="m-iconbtn"
+                  style={{ width: 28, height: 28, borderRadius: 9 }}
                 >
                   <X size={13} strokeWidth={2} />
                 </button>

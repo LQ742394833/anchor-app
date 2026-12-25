@@ -207,7 +207,7 @@ interface PoeticThemePreset {
 - **深海 · 液态玻璃**：玻璃 = `backdrop-filter`（`--lg-blur`）+ 顶部高光 `--lg-top` + 指针镜面径向高光（`.ap-lg::before`，`--mx/--my/--lg-spec`）+ 140° 折射渐变描边（`.ap-lg::after`，用 `mask-composite: exclude` 只露 1px 边）。
 - **等深线底纹**：`.ap-contour-bg::before` 用 `--contour-mask`（内联 SVG data URI，900×900 平铺）+ `--contour-color`（浅 7% / 深 8.5%），零运行时计算。
 - **卡片不用 `backdrop-filter`**：长列表用 `.ap-card` 实色表面（`--card-grad` + `--card-bd` + `--card-hi` + `--card-sh`），保障滚动 60fps；浮层（`.ap-glass-float` `.ap-glass-modal`）才用玻璃。
-- **立体卡片（v1.9.0）**：`.ap-card` 走 `--card-grad / --card-bd / --card-hi + --card-sh`；抽屉加重投影 `.ap-lg.ap-lg-thick`（亮色另给一套暖褐投影）；FAB 加强（暗色三层投影 + 内高光，亮色换暖褐投影）；设置分组 `.m-igroup` 与知识库行 `.m-frow` 复用同一组令牌，按压缩到 `--card-sh-press`。
+- **立体卡片（v1.9.0）**：`.ap-card` 走 `--card-grad / --card-bd / --card-hi + --card-sh`；抽屉加重投影 `.ap-lg.ap-lg-thick`（亮色另给一套暖褐投影）；FAB 加强（暗色三层投影 + 内高光，亮色换暖褐投影）；设置分组 `.m-igroup` 与方形圆角图标按钮 `.m-iconbtn` 复用同一组令牌，按压缩到 `--card-sh-press`。
 - **浅色静止无阴影**：`--shadow-shell/--shadow-card` 在浅色为 `none`，只有浮层与弹窗带阴影；深色卡片仅极弱顶沿微光。
 - **淡墨留白（`pure-print`）特殊处理**：`html[data-skin="pure-print"] .ap-lg` 去阴影、去高光/描边伪元素，改 1px 实线框，模拟墨水屏。
 - **动态类名**：`.ap-ease`（统一过渡时长与曲线）、`.ap-din`（DIN 数字，用于日期/计数/时间）、`.ap-pulse`（同步中脉冲）、`.ap-sheet-in` / `.ap-fade-in`（抽屉与遮罩入场）、`.ap-sonar-ring`（点击声呐环）、`.ap-dir-collapse(+-open)`（目录树展开）。
@@ -227,6 +227,8 @@ interface PoeticThemePreset {
 | `mobile.css` | 0 条 | — |
 | **四文件合计** | **1,172 条声明 / 150 个唯一变量名** | 旧文档里的「1,027 个自定义属性」已过时，以本表为准 |
 
+> **v1.9.1 调淡**：`--card-sh`（浅 `0.04/0.06/0.10` 三层、深 `0.18/0.22/0.30`）、`--card-sh-press`、`--card-sh-sm`（浅 `0.04/0.07`、深 `0.16/0.20`）整体减淡，`--card-hi` 内高光与 `--card-bd` 透明度同步收敛；知识库行不再使用 `.m-frow`，恢复 v1.8.0 的单张分组卡片内平铺行。
+>
 > **立体卡片令牌（v1.9.0）**：`--card-grad`（`color-mix()` 从 `--surface/--canvas` 派生的渐变纸面，不写死海图色，11 套诗境自动适配）、`--card-hi`（顶部内高光 + 底部内暗边）、`--card-sh` / `--card-sh-press` / `--card-sh-sm`（三级外投影，按压切 press）、`--card-bd`（卡片描边）。浅深两套分别写在 `:root, :root[data-theme="light"]` 与 `:root[data-theme="dark"]`；`pure-print` 皮肤在文件末显式覆盖为 `--card-grad: var(--surface)` 且阴影全 `none`（保留墨水屏平面观感）。
 
 > 新增令牌时：浅色写进 `:root, :root[data-theme="light"]`，深色写进 `:root[data-theme="dark"]`，固定皮肤需要差异时再写进各自的 `:root[data-skin="…"]` 块；新增变量后重算本表并同步 `FEATURES.md` §11。

@@ -122,13 +122,13 @@
     var(--surface) 62%,
     color-mix(in srgb, var(--surface) 90%, var(--canvas)) 100%
   );
-  --card-hi: inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -1px 0 rgba(15, 35, 43, 0.06);
-  --card-sh: 0 1px 1px rgba(15, 35, 43, 0.05), 0 4px 10px -2px rgba(15, 35, 43, 0.09),
-    0 12px 22px -10px rgba(15, 35, 43, 0.16);
-  --card-sh-press: 0 1px 2px rgba(15, 35, 43, 0.06), 0 2px 6px -2px rgba(15, 35, 43, 0.08),
-    0 6px 12px -8px rgba(15, 35, 43, 0.12);
-  --card-sh-sm: 0 1px 1px rgba(15, 35, 43, 0.05), 0 3px 8px -3px rgba(15, 35, 43, 0.10);
-  --card-bd: rgba(15, 35, 43, 0.10);
+  --card-hi: inset 0 1px 0 rgba(255, 255, 255, 0.80), inset 0 -1px 0 rgba(15, 35, 43, 0.04);
+  --card-sh: 0 1px 1px rgba(15, 35, 43, 0.04), 0 3px 7px -2px rgba(15, 35, 43, 0.06),
+    0 8px 16px -8px rgba(15, 35, 43, 0.10);
+  --card-sh-press: 0 1px 2px rgba(15, 35, 43, 0.05), 0 2px 5px -2px rgba(15, 35, 43, 0.06),
+    0 4px 8px -6px rgba(15, 35, 43, 0.08);
+  --card-sh-sm: 0 1px 1px rgba(15, 35, 43, 0.04), 0 2px 6px -2px rgba(15, 35, 43, 0.07);
+  --card-bd: rgba(15, 35, 43, 0.08);
 
   /* 桌面便签 6 色纸张（浅色） */
   --sticky-yellow-bg: #FFF9DB;
@@ -324,13 +324,13 @@
     var(--surface) 54%,
     color-mix(in srgb, var(--surface) 86%, #0b1016) 100%
   );
-  --card-hi: inset 0 1px 0 rgba(255, 255, 255, 0.07), inset 0 -1px 0 rgba(0, 0, 0, 0.32);
-  --card-sh: 0 1px 1px rgba(0, 0, 0, 0.26), 0 4px 10px -2px rgba(0, 0, 0, 0.30),
-    0 12px 22px -10px rgba(0, 0, 0, 0.42);
-  --card-sh-press: 0 1px 2px rgba(0, 0, 0, 0.24), 0 2px 6px -2px rgba(0, 0, 0, 0.24),
-    0 6px 12px -8px rgba(0, 0, 0, 0.30);
-  --card-sh-sm: 0 1px 1px rgba(0, 0, 0, 0.22), 0 3px 8px -3px rgba(0, 0, 0, 0.26);
-  --card-bd: rgba(176, 212, 235, 0.14);
+  --card-hi: inset 0 1px 0 rgba(255, 255, 255, 0.06), inset 0 -1px 0 rgba(0, 0, 0, 0.28);
+  --card-sh: 0 1px 1px rgba(0, 0, 0, 0.18), 0 3px 7px -2px rgba(0, 0, 0, 0.22),
+    0 8px 16px -8px rgba(0, 0, 0, 0.30);
+  --card-sh-press: 0 1px 2px rgba(0, 0, 0, 0.18), 0 2px 5px -2px rgba(0, 0, 0, 0.20),
+    0 4px 8px -6px rgba(0, 0, 0, 0.24);
+  --card-sh-sm: 0 1px 1px rgba(0, 0, 0, 0.16), 0 2px 6px -2px rgba(0, 0, 0, 0.20);
+  --card-bd: rgba(176, 212, 235, 0.12);
 
   /* 桌面便签 6 色纸张（深色午夜海图协调明度） */
   --sticky-yellow-bg: #2E291A;

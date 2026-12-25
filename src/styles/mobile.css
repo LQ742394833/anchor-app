@@ -750,62 +750,29 @@ html[data-skin="pure-print"] .ap-lg.ap-lg-thick {
 }
 
 /* ==========================================================================
- * 知识库 · 文件行立体（统一 .m-frow，行间留缝）
- * 行距 8px（子行）/ 9px（顶层）让投影不被相邻行吃掉，才像独立卡片。
+ * 立体方形圆角图标按钮（关闭 / 返回 / 取消）
+ * 与卡片同一套立体令牌：顶部提亮渐变 + 内高光 + 小投影，按压换成按压态投影。
+ * 36×36 命中区，圆角 11；纯印皮肤下 card-grad 退为实色、投影为 none。
  * ========================================================================== */
-.m-frow {
-  position: relative;
-  background: var(--card-grad);
-  border: 1px solid var(--card-bd);
-  box-shadow: var(--card-hi), var(--card-sh-sm);
-  border-radius: 12px;
-  margin-bottom: 8px;
-  transition: box-shadow 160ms ease, background 150ms ease;
-}
-.m-frow:active {
-  box-shadow: var(--card-hi), var(--card-sh-press);
-}
-.m-frow-doc {
-  margin-bottom: 8px;
-}
-/* 目录计数：只显示数字、右对齐，紧贴右侧「更多」按钮 */
-.m-frow .m-frow-count {
-  margin-left: auto;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.02em;
-}
-/* 「更多」按钮：视觉 30px，点击区用 ::before 扩到 40×40 */
-.m-frow-more {
-  position: relative;
-  width: 30px;
-  height: 30px;
-  border-radius: 10px;
-  margin-right: 1px;
-  z-index: 2;
-  transition: background 150ms ease, transform 110ms ease;
-  display: grid;
+.m-iconbtn {
+  width: 36px;
+  height: 36px;
+  display: inline-grid;
   place-items: center;
-  border: 0;
-  background: transparent;
-  color: var(--text-3);
+  border-radius: 11px;
+  border: 1px solid var(--card-bd);
+  background: var(--card-grad);
+  box-shadow: var(--card-hi), var(--card-sh-sm);
+  color: var(--text-2);
+  cursor: pointer;
   padding: 0;
   flex-shrink: 0;
-  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: box-shadow 140ms ease, transform 110ms ease, color 140ms ease;
 }
-.m-frow-more::before {
-  content: '';
-  position: absolute;
-  inset: -5px;
-  border-radius: 14px;
+.m-iconbtn:active {
+  box-shadow: var(--card-hi), var(--card-sh-press);
+  transform: scale(0.94);
+  color: var(--text-1);
 }
-.m-frow-more:active {
-  background: var(--hover);
-  transform: scale(0.92);
-}
-/* 根目录/分组容器不再用大卡片包裹：各行自带卡片 */
-.m-frow-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-}
+

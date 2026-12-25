@@ -28,7 +28,8 @@ import { FONT_SCALE_LABEL, SYNC_PROVIDER_LABEL } from '@/app-types';
 import { POETIC_THEMES, getPoeticThemePreset } from '@/domain/poeticThemes';
 import { CHANGELOG, CHANGELOG_TYPE_LABEL, getCurrentChangelog } from '@/domain/changelog';
 import { useWorkbench } from '@/store/workbench';
-import { BottomSheet, SheetHeader } from '@/components/sheet';
+import { createPortal } from 'react-dom';
+import { SheetHeader } from '@/components/sheet';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { TrashSheet } from '@/components/TrashSheet';
 import {
@@ -640,41 +641,52 @@ export function SettingsSheet(props: {
 
   return (
     <>
-      <BottomSheet open={open} onClose={onClose} maxHeight="92%" label="设置">
-        {page === null ? (
-          <SheetHeader title="设置" onCancel={onClose} cancelText="关闭" />
-        ) : (
-          <SheetHeader
-            title={PAGE_TITLE[page]}
-            left={
-              <button
-                type="button"
-                onClick={() => setPage(null)}
-                className="ap-tap"
-                aria-label="返回设置"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 1,
-                  padding: '4px 8px',
-                  fontSize: 'calc(14px * var(--fs))',
-                  color: 'var(--text-2)',
-                }}
-              >
-                <ChevronLeft size={18} strokeWidth={2.2} />
-                返回
-              </button>
-            }
-            right={<span style={{ minWidth: 44 }} />}
-          />
-        )}
+      {/* 设置全屏页：portal 挂到 body，固定在视口最上层（盖住底部悬浮栏）；顶部带安全区，
+          内容区 .m-scroll 独立滚动并隐藏滚动条，避免底部抽屉圆角裁切标题行。 */}
+      {open &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="设置"
+            className="ap-fade-in"
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 50,
+              display: 'flex',
+              flexDirection: 'column',
+              background: 'var(--canvas)',
+              color: 'var(--text-1)',
+              paddingTop: 'env(safe-area-inset-top, 0px)',
+            }}
+          >
+            {page === null ? (
+              <SheetHeader title="设置" onCancel={onClose} cancelText="关闭" />
+            ) : (
+              <SheetHeader
+                title={PAGE_TITLE[page]}
+                left={
+                  <button
+                    type="button"
+                    onClick={() => setPage(null)}
+                    className="m-iconbtn"
+                    aria-label="返回"
+                    title="返回"
+                  >
+                    <ChevronLeft size={18} strokeWidth={2.2} />
+                  </button>
+                }
+                right={<span style={{ minWidth: 36 }} />}
+              />
+            )}
 
         <div
           className="m-scroll"
           style={{
             flex: 1,
             overflowY: 'auto',
-            padding: '14px 16px 24px',
+            padding: '14px 16px calc(24px + env(safe-area-inset-bottom, 0px))',
             display: 'flex',
             flexDirection: 'column',
             gap: 18,
@@ -1437,42 +1449,45 @@ export function SettingsSheet(props: {
           )}
 
         </div>
-      </BottomSheet>
 
-      <ConfirmDialog
-        open={confirmAll}
-        title="清除全部本地缓存？"
-        message={
-          docsDirty > 0
-            ? `将清除知识库正文、PDF、图片附件与离线资源缓存，并保留 ${docsDirty} 篇尚未推送的本地编辑。不影响 ${syncProviderLabel} 仓库与 PC 端数据，清除后文件在下次打开时按需重新下载。`
-            : `将清除知识库正文、PDF、图片附件与离线资源缓存。不影响 ${syncProviderLabel} 仓库与 PC 端数据，清除后文件在下次打开时按需重新下载。`
-        }
-        confirmText="确认清除"
-        danger
-        onConfirm={() => void clearAll()}
-        onCancel={() => setConfirmAll(false)}
-      />
+            {/* 确认弹窗放在全屏页容器内，绝对定位（inset:0）正好覆盖整页 */}
+            <ConfirmDialog
+              open={confirmAll}
+              title="清除全部本地缓存？"
+              message={
+                docsDirty > 0
+                  ? `将清除知识库正文、PDF、图片附件与离线资源缓存，并保留 ${docsDirty} 篇尚未推送的本地编辑。不影响 ${syncProviderLabel} 仓库与 PC 端数据，清除后文件在下次打开时按需重新下载。`
+                  : `将清除知识库正文、PDF、图片附件与离线资源缓存。不影响 ${syncProviderLabel} 仓库与 PC 端数据，清除后文件在下次打开时按需重新下载。`
+              }
+              confirmText="确认清除"
+              danger
+              onConfirm={() => void clearAll()}
+              onCancel={() => setConfirmAll(false)}
+            />
+
+            {/* 从备份恢复二次确认：明确说明覆盖范围与本机现状的差异 */}
+            <ConfirmDialog
+              open={!!restoreCandidate}
+              title="从备份恢复本机数据？"
+              message={
+                restoreCandidate
+                  ? `将用备份（导出于 ${restoreCandidate.exportedAt || '未知时间'}）覆盖当前本机的待办、项目、随手记与偏好设置。${syncProviderLabel} 仓库与已同步的远端内容不受影响；恢复后本机数据会标记为待推送。${syncProviderLabel} 令牌不在备份中，无需重配。`
+                  : ''
+              }
+              confirmText={restoring ? '正在恢复…' : '确认覆盖恢复'}
+              danger
+              onConfirm={() => void handleConfirmRestore()}
+              onCancel={() => {
+                if (restoring) return;
+                setRestoreCandidate(null);
+              }}
+            />
+          </div>,
+          document.body,
+        )}
 
       {/* 回收站抽屉：打开期间保留设置页；关闭后回到设置主列表 */}
       <TrashSheet open={trashOpen} onClose={() => setTrashOpen(false)} />
-
-      {/* 从备份恢复二次确认：明确说明覆盖范围与本机现状的差异 */}
-      <ConfirmDialog
-        open={!!restoreCandidate}
-        title="从备份恢复本机数据？"
-        message={
-          restoreCandidate
-            ? `将用备份（导出于 ${restoreCandidate.exportedAt || '未知时间'}）覆盖当前本机的待办、项目、随手记与偏好设置。${syncProviderLabel} 仓库与已同步的远端内容不受影响；恢复后本机数据会标记为待推送。${syncProviderLabel} 令牌不在备份中，无需重配。`
-            : ''
-        }
-        confirmText={restoring ? '正在恢复…' : '确认覆盖恢复'}
-        danger
-        onConfirm={() => void handleConfirmRestore()}
-        onCancel={() => {
-          if (restoring) return;
-          setRestoreCandidate(null);
-        }}
-      />
     </>
   );
 }

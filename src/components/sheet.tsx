@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { X } from 'lucide-react';
 
 /**
  * 通用底部抽屉容器：负责遮罩、点击遮罩关闭、iOS 安全区与液态玻璃面板。
@@ -93,13 +94,8 @@ export function SheetHeader(props: {
       {/* 左右按钮组不参与压缩（flexShrink:0），标题过长时只压缩标题并单行省略，避免按钮被挤扁 */}
       <div style={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
         {left ?? (
-          <button
-            type="button"
-            onClick={onCancel}
-            className="ap-tap"
-            style={{ padding: '4px 8px', fontSize: 'calc(14px * var(--fs))', color: 'var(--text-2)' }}
-          >
-            {cancelText}
+          <button type="button" onClick={onCancel} className="m-iconbtn" aria-label={cancelText} title={cancelText}>
+            <X size={16} strokeWidth={2.2} />
           </button>
         )}
       </div>

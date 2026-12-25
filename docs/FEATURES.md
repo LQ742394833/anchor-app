@@ -125,7 +125,7 @@ flowchart TB
 | 撤销 | 移动 / 排序成功 Toast 带「撤销」（6 秒） | 已实现 |
 | 删除 | 二次确认；预检远端 sha、并发 3 路 DELETE，失败项入 `pendingDeletes` 下次补删；**不入回收站**（远端 DELETE 不可逆） | 已实现 |
 | 知识星球 | 文档引用关系图谱：力导向布局、四类天体视觉分级、文件夹自动分簇、搜索定位、拖拽/缩放/全图适配；**全应用唯一支持横屏的页面**（顶栏旋转按钮，优先 `screen.orientation.lock('landscape')`，不支持时 CSS 旋转 90° 兜底，切屏后自动重排全图，退出页面恢复竖屏） | 已实现（横屏 v1.9.0） |
-| 列表行立体化 | 目录 / 文件行各自成卡（`.m-frow`，`--card-grad` + `--card-bd` + `--card-hi` + `--card-sh-sm`），行缝 8–9px；按压切 `--card-sh-press`；计数只留数字右对齐（`tabular-nums`）；更多按钮视觉 30 / 点击区 40 | 已实现（v1.9.0） |
+| 列表行 | v1.8.0 视觉：置顶区 / 目录树各包一张 `ap-card` 分组卡片，行透明平铺（`padding: 9px 2px 9px <缩进>`），无行缝；计数只留数字右对齐（`tabular-nums`）；更多按钮 36×36 | 已实现（v1.9.1 回退） |
 
 ---
 
@@ -196,7 +196,9 @@ flowchart TB
 
 **实现落点**：`components/SettingsSheet.tsx`（1,297 行）+ `TrashSheet.tsx` + `SyncSheet.tsx`（650 行）+ `DailyDigestSheet.tsx` + `lib/backup.ts` + `services/reminders.ts` + `services/updater.ts` + `lib/share.ts`
 
-### 9.1 设置（iOS 分组内嵌卡片 + 二级页）
+### 9.1 设置（全屏页 + iOS 分组内嵌卡片 + 二级页，v1.9.1 改为全屏）
+
+> **v1.9.1**：设置不再是底部抽屉，改为 portal 到 body 的全屏固定层（`position: fixed; inset: 0; zIndex: 50; background: var(--canvas)`，顶部 `env(safe-area-inset-top)`），标题行左关闭 / 返回按钮为立体方形圆角图标按钮（`.m-iconbtn`），内容区 `.m-scroll` 独立滚动并隐藏滚动条；修复了抽屉圆角裁切标题行的问题。
 
 | 分组 | 条目 | 方案要点 | 状态 |
 | --- | --- | --- | --- |

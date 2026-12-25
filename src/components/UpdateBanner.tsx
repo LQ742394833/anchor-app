@@ -74,20 +74,10 @@ export function UpdateBanner(props: {
           type="button"
           aria-label="关闭提示"
           onClick={onDismiss}
-          style={{
-            width: 28,
-            height: 28,
-            border: 0,
-            background: 'transparent',
-            borderRadius: 8,
-            display: 'grid',
-            placeItems: 'center',
-            color: 'var(--text-3)',
-            cursor: 'pointer',
-            flexShrink: 0,
-          }}
+          className="m-iconbtn"
+          style={{ width: 30, height: 30, borderRadius: 9 }}
         >
-          <X size={16} strokeWidth={2} />
+          <X size={15} strokeWidth={2} />
         </button>
       </div>
 

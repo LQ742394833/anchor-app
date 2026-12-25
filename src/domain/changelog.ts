@@ -41,6 +41,18 @@ export const CHANGELOG_TYPE_LABEL: Record<ChangelogItem['type'], string> = {
  */
 export const CHANGELOG: ReadonlyArray<ChangelogEntry> = [
   {
+    version: '1.9.1',
+    date: '2026-12-25',
+    title: '设置全屏化 + 卡片投影减淡 + 知识库行回归 + 方形圆角按钮',
+    items: [
+      { type: 'feat', text: '设置改为全屏页面（跳转新页面，顶部为方形圆角返回/关闭按钮），去掉可视滚动条，修复设置页顶部标题行被圆角裁切的问题' },
+      { type: 'feat', text: '所有关闭 / 返回按钮统一为立体方形圆角图标按钮，与卡片同一套渐变 + 描边 + 小投影，按压有收紧反馈' },
+      { type: 'opt', text: '全局卡片立体投影整体调淡：三层阴影透明度与扩散范围都收敛，层次感保留但不再「阴影差太大」' },
+      { type: 'opt', text: '知识库恢复为单张分组卡片内平铺行（置顶区 / 目录树），不再逐行独立卡片；保留计数右对齐与更大的更多按钮点击区' },
+      { type: 'opt', text: '与 Flutter 原生端版本号统一为 1.9.1' },
+    ],
+  },
+  {
     version: '1.9.0',
     date: '2026-12-25',
     title: '立体卡片 + 设置与关于页重构 + 知识星球横屏',
