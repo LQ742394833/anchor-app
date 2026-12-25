@@ -59,16 +59,27 @@ describe('domain/docSync 冲突副本与附件路径', () => {
     expect(resolveDocAssetRelPath('方案/架构.md', '../../attachments/a.png')).toBe(
       'attachments/a.png',
     );
+    expect(
+      resolveDocAssetRelPath('方案/架构.md', '../../attachments/att-1745000000123456789-4210-1.bmp'),
+    ).toBe('attachments/att-1745000000123456789-4210-1.bmp');
+    expect(
+      resolveDocAssetRelPath('readme.md', '../attachments/att-1745000000123456999-4210-2.avif'),
+    ).toBe('attachments/att-1745000000123456999-4210-2.avif');
     expect(resolveDocAssetRelPath('方案/架构.md', 'img/local.png')).toBe('方案/img/local.png');
     expect(resolveDocAssetRelPath('readme.md', 'https://example.com/a.png')).toBeNull();
     expect(resolveDocAssetRelPath('readme.md', 'data:image/png;base64,xxx')).toBeNull();
   });
 
-  it('buildAttachmentFileName 生成 att-{hex}-{rand}.{ext} 形式路径', () => {
+  it('buildAttachmentFileName 生成 att-{hex}-{rand}.{ext} 形式路径（含 bmp / avif）', () => {
     const { id, relPath } = buildAttachmentFileName('PNG', 0x1234);
     expect(id.startsWith('att-1234-')).toBe(true);
     expect(relPath).toBe(`attachments/${id}.png`);
     expect(relPath).toMatch(/^attachments\/att-[0-9a-f]+-[a-z0-9]+\.png$/);
+
+    const bmp = buildAttachmentFileName('BMP', 0x1234);
+    expect(bmp.relPath).toBe(`attachments/${bmp.id}.bmp`);
+    const avif = buildAttachmentFileName('avif', 0x1234);
+    expect(avif.relPath).toBe(`attachments/${avif.id}.avif`);
   });
 });
 

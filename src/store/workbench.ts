@@ -81,7 +81,7 @@ import { createRemoteClient, type RemoteClient } from '@/sync/remote';
 import { normalizeRepoPath } from '@/sync/repoPath';
 import { runSync, testConnection } from '@/sync/engine';
 import { buildAttachmentFileName, DOC_DIR_PLACEHOLDER_NAME, isMarkdownDocPath } from '@/domain/docSync';
-import { compressImageBeforeUpload } from '@/domain/imageCompress';
+import { compressImageBeforeUpload, inferImageExt, inferImageMime } from '@/domain/imageCompress';
 import { copyTextToClipboard } from '@/lib/clipboard';
 import { buildBackupPayload, type BackupPayload } from '@/lib/backup';
 import {
@@ -1019,9 +1019,11 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
         }
         const client = createRemoteClient(config, createTransport(config.provider));
         const bytes = await client.getBlobBytes(remoteSha);
-        const blob = new Blob([
-          bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
-        ]);
+        const inferredMime = inferImageMime(clean);
+        const blob = new Blob(
+          [bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer],
+          inferredMime ? { type: inferredMime } : undefined,
+        );
         await setCachedAsset({ relPath: clean, blob, sha: remoteSha, updatedAt: Date.now() });
         return URL.createObjectURL(blob);
       } catch {
@@ -1039,7 +1041,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
       const mime = (file.type || '').toLowerCase();
       const name = (file.name || '').toLowerCase();
       if (mime === 'image/svg+xml' || /\.svg$/.test(name)) {
-        get().showToast('不支持上传 SVG 图片，请更换为 JPG/PNG/WebP', 'err');
+        get().showToast('不支持上传 SVG 图片，请更换为 JPG/PNG/WebP/BMP/AVIF', 'err');
         return null;
       }
       let finalFile: File;
@@ -1052,8 +1054,8 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
         get().showToast('图片超过 15MB 上限，请压缩后再上传', 'err');
         return null;
       }
-      const rawExt = (finalFile.name.split('.').pop() || 'png').toLowerCase();
-      const ext = rawExt === 'jpeg' ? 'jpg' : rawExt;
+      const ext = inferImageExt(finalFile.name, finalFile.type);
+      const resolvedMime = inferImageMime(finalFile.name, finalFile.type) || 'image/png';
       const { id, relPath } = buildAttachmentFileName(ext, Date.now());
       try {
         const bytes = new Uint8Array(await finalFile.arrayBuffer());
@@ -1068,7 +1070,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
           relPath,
           blob: new Blob(
             [bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer],
-            { type: finalFile.type || 'image/png' },
+            { type: resolvedMime },
           ),
           sha: res.sha ?? undefined,
           updatedAt: now,
@@ -1087,7 +1089,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
           kind: 'image',
           name: finalFile.name || `${id}.${ext}`,
           relPath,
-          mimeType: finalFile.type || 'image/png',
+          mimeType: resolvedMime,
           size: bytes.byteLength,
           createdAt: now,
         };

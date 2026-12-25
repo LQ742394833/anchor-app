@@ -114,6 +114,24 @@ describe('workspace merge & cascade rules', () => {
       attachments: [
         { id: 'a1', kind: 'link', name: 'Spec', url: 'https://example.com', createdAt: 2000 },
         { id: 'a2', kind: 'image', name: 'shot.png', relPath: 'attachments/a2.png', size: 1200, createdAt: 2000 },
+        {
+          id: 'att-1745000000123456789-4210-1',
+          kind: 'image',
+          name: 'diagram.bmp',
+          relPath: 'attachments/att-1745000000123456789-4210-1.bmp',
+          mimeType: 'image/bmp',
+          size: 4096,
+          createdAt: 2001,
+        },
+        {
+          id: 'att-1745000000123456999-4210-2',
+          kind: 'image',
+          name: 'hero.avif',
+          relPath: 'attachments/att-1745000000123456999-4210-2.avif',
+          mimeType: 'image/avif',
+          size: 2048,
+          createdAt: 2002,
+        },
       ],
     });
 
@@ -130,7 +148,20 @@ describe('workspace merge & cascade rules', () => {
     expect(rangeNorm.startTime).toBe('09:30');
     expect(rangeNorm.endTime).toBe('11:00');
 
-    expect(merged.tasks.find((t) => t.id === 't_rich')?.attachments).toHaveLength(2);
+    const richAtts = merged.tasks.find((t) => t.id === 't_rich')?.attachments ?? [];
+    expect(richAtts).toHaveLength(4);
+    expect(richAtts[2]).toMatchObject({
+      id: 'att-1745000000123456789-4210-1',
+      kind: 'image',
+      relPath: 'attachments/att-1745000000123456789-4210-1.bmp',
+      mimeType: 'image/bmp',
+    });
+    expect(richAtts[3]).toMatchObject({
+      id: 'att-1745000000123456999-4210-2',
+      kind: 'image',
+      relPath: 'attachments/att-1745000000123456999-4210-2.avif',
+      mimeType: 'image/avif',
+    });
   });
 
   it('preserves and LWW-merges knowledge docOrder in meta across workspaces', () => {

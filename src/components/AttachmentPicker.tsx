@@ -190,7 +190,7 @@ export function AttachmentPicker(props: {
       <input
         ref={inputRef}
         type="file"
-        accept="image/*"
+        accept="image/*,.bmp,.avif"
         multiple
         hidden
         onChange={(e) => void handlePickFiles(e.target.files)}
