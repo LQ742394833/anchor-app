@@ -1,6 +1,6 @@
 # 发布手册（RELEASE）
 
-> 基线：v1.5.0（`package.json` `version` = `1.5.0`、`src/domain/changelog.ts` 首条 = `1.5.0`）。本文是一次正式发版的完整操作手册：改哪里、按什么顺序、怎么验、出问题怎么退。
+> 基线：v1.6.0（`package.json` `version` = `1.6.0`、`src/domain/changelog.ts` 首条 = `1.6.0`）。本文是一次正式发版的完整操作手册：改哪里、按什么顺序、怎么验、出问题怎么退。
 > 配套：[DEPLOYMENT.md](./DEPLOYMENT.md)（部署环境与排错）、[TESTING.md](./TESTING.md)（发版前测试与手工验收）、[DEVELOPMENT.md](./DEVELOPMENT.md)（依赖与提交约定）。
 
 ---
@@ -62,9 +62,9 @@ ls dist/pdf-cmaps | head                     # .bcmap 文件
 
 | 位置 | 字段 | 当前值 |
 | --- | --- | --- |
-| `package.json` | `"version"` | `1.5.0` |
-| `src/domain/changelog.ts` | `CHANGELOG[0].version` | `'1.5.0'` |
-| `README.md` | 顶部徽章 / 文中版本引用 / `docs/README.md` 顶部基线 | `1.5.0` |
+| `package.json` | `"version"` | `1.6.0` |
+| `src/domain/changelog.ts` | `CHANGELOG[0].version` | `'1.6.0'` |
+| `README.md` | 顶部徽章 / 文中版本引用 / `docs/README.md` 顶部基线 | `1.6.0` |
 
 > `vite.config.ts` 构建期把 `package.json` 的 `version` 注入 `import.meta.env.VITE_APP_VERSION`（CI 会用 tag 派生的版本覆盖）；`services/updater.ts` 的 `getAppVersionNumber / formatCurrentVersion` 读取它用于「关于锚点」与更新检查比较。**`changelog.ts` 首条找不到当前版本时，设置页「更新日志」的「当前版本」徽标会失效**。
 

@@ -41,6 +41,18 @@ export const CHANGELOG_TYPE_LABEL: Record<ChangelogItem['type'], string> = {
  */
 export const CHANGELOG: ReadonlyArray<ChangelogEntry> = [
   {
+    version: '1.6.0',
+    date: '2026-12-25',
+    title: '知识星球关系图谱 + 附件格式补齐',
+    items: [
+      { type: 'feat', text: '知识库新增「知识星球」关系图谱：把文档之间的引用关系画成可拖拽、可缩放的星图，一眼看清哪些知识是枢纽、哪些是孤岛' },
+      { type: 'feat', text: '星球支持按文件夹自动分簇、四类天体视觉分级（核心枢纽行星 / 关联行星 / 独立孤星 / PDF 晶星），并可用搜索框飞跃定位到任意文档' },
+      { type: 'feat', text: '一键「扫描全库建图」：自动拉取未缓存的文档正文并补全航线，不需要手动逐篇打开' },
+      { type: 'feat', text: '支持 .bmp 与 .avif 两种图片附件：与 PC 端互通的这两种格式图片现在可以正常识别、预览与上传' },
+      { type: 'opt', text: '浏览器不支持 avif 编码时，上传会自动回退到其他常见格式，不会失败' },
+    ],
+  },
+  {
     version: '1.5.0',
     date: '2026-12-24',
     title: '同步数据源三选一：Gitee / GitHub / GitLab',
