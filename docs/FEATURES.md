@@ -2,7 +2,7 @@
 
 > 本文是对当前移动端**已实现能力**与**对应实现方案**的重新整理，作为后续迭代（含多语言、以及 Flutter 重构）的单一事实来源。
 > 逐模块对照源码编写；与 `README.md` 的关系：README 偏介绍与使用，本文偏「功能条目 + 实现落点 + 状态」。
-> 配套文档：[docs/README.md](./README.md)（文档索引）、[ARCHITECTURE.md](./ARCHITECTURE.md)（架构）、[DATA-MODEL.md](./DATA-MODEL.md)（数据契约）、[SYNC-PROTOCOL.md](./SYNC-PROTOCOL.md)（同步协议）、[THEMING.md](./THEMING.md)（主题视觉）、[DEPLOYMENT.md](./DEPLOYMENT.md)（部署）、[RELEASE.md](./RELEASE.md)（发布）、[PRD.md](./PRD.md)（早期需求）、[FLUTTER_MIGRATION.md](./FLUTTER_MIGRATION.md)（重构评估）。
+> 配套文档：[docs/README.md](./README.md)（文档索引）、[ARCHITECTURE.md](./ARCHITECTURE.md)（架构）、[DATA-MODEL.md](./DATA-MODEL.md)（数据契约）、[SYNC-PROTOCOL.md](./SYNC-PROTOCOL.md)（同步协议）、[THEMING.md](./THEMING.md)（主题视觉）、[DEPLOYMENT.md](./DEPLOYMENT.md)（部署）、[RELEASE.md](./RELEASE.md)（发布）、[PRD.md](./PRD.md)（早期需求）。
 > 统计口径：行数 = `wc -l`（含末尾换行），文件数不含测试；与 [docs/README.md](./README.md) 顶部一致。
 
 ---

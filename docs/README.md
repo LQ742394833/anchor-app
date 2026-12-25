@@ -40,8 +40,6 @@
 | 文档 | 定位 |
 | --- | --- |
 | [PRD.md](./PRD.md) | **早期需求文档（v1.0，2026-12-23）**，只读留档。其中 Gitee-only、默认「海月潮生 + 黄铜」、Capacitor 6、里程碑排期等已被实现取代，以本 README、FEATURES 与源码为准 |
-| [FLUTTER_MIGRATION.md](./FLUTTER_MIGRATION.md) | Flutter 重构可行性评估（**决策未通过，暂不执行**），保留作为资产盘点与工作量估算的存档 |
-| [FLUTTER_CHECKLIST.md](./FLUTTER_CHECKLIST.md) | 与上文档配套的迁移任务清单（同样为存档，未启动） |
 | [FEATURES.md](./FEATURES.md) §14.1 | 多语言（简体中文 / English）评估结论：**待办，尚未动工** |
 
 ---
@@ -76,7 +74,7 @@
 1. **改代码必查文档**：涉及数据契约（`domain/types.ts`、分片格式）、同步协议（`sync/*`）、默认偏好（`DEFAULT_PREFS`）、脚本或 CI 的改动，必须在同一提交内更新对应文档。
 2. **版本号三处同步**：`package.json` `version`、`src/domain/changelog.ts` 的 `CHANGELOG[0].version`、`docs/FEATURES.md` 顶部「基线版本」与 `docs/README.md` 顶部。发版流程见 [RELEASE.md](./RELEASE.md)。
 3. **行数 / 用例数等统计值**：只在架构性调整或发版时重算，并注明统计口径（`wc -l`、不含测试、不含 `node_modules`）。
-4. **历史文档不删不改**：`PRD.md`、`FLUTTER_*.md` 与 `prototype.html` 只做顶部定位标注；需要修正口径时同步改，不改结论。
+4. **历史文档不删不改**：`PRD.md` 与 `prototype.html` 只做顶部定位标注；需要修正口径时同步改，不改结论（Flutter 方案已独立迁移至平级仓库 `anchor-flutter`）。
 5. **配图更新**：`docs/images/*.svg` 是手写 SVG，改动架构、同步通道或交付链路时同步修改（文字与方框一一对应，见各文档中的「配图」说明）。
 
 ---
@@ -103,7 +101,6 @@ flowchart LR
     end
     subgraph H["历史存档"]
         PRD["PRD.md · 早期需求"]
-        FLUTTER["FLUTTER_*.md · 重构评估"]
     end
     README --> FEATURES
     FEATURES --> ARCH
@@ -113,7 +110,6 @@ flowchart LR
     DEV --> TEST
     DEPLOY --> RELEASE
     README -.历史.-> PRD
-    README -.评估.-> FLUTTER
 ```
 
 ---

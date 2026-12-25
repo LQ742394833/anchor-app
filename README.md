@@ -691,11 +691,9 @@ npm run test:watch    # 监听模式
 - [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)：**部署手册**（WorkBuddy 托管为主、EdgeOne / Cloudflare 自托管备选、代理安全、Android 构建、iOS PWA 安装、数据源令牌、排错表）
 - [docs/RELEASE.md](docs/RELEASE.md)：**发布手册**（发版前检查、版本号与 tag 规则、CI 版本映射、签名密钥、发布后验证与回滚）
 
-**历史与评估（存档，不作为实现依据）**
+**历史存档（不作为实现依据）**
 
 - [docs/PRD.md](docs/PRD.md)：早期产品需求（v1.0，2026-12-23；Gitee-only、默认海月潮生+黄铜等表述已被实现取代，以本 README 与源码为准）
-- [docs/FLUTTER_MIGRATION.md](docs/FLUTTER_MIGRATION.md)：Flutter 重构可行性评估（**决策未通过，暂不执行**）
-- [docs/FLUTTER_CHECKLIST.md](docs/FLUTTER_CHECKLIST.md)：Flutter 迁移分阶段任务清单（配套存档，未启动）
 
 **其他**
 
