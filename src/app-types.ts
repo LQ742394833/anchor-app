@@ -101,6 +101,10 @@ export interface UiPrefs {
   lang: Lang;
   /** 字号档位，默认正常 */
   fontScale: FontScale;
+  /** 触感反馈开关（按压/勾选时的轻震动，默认开启；关闭后不触发 navigator.vibrate） */
+  hapticsEnabled?: boolean;
+  /** 本地待办提醒开关（仅原生壳生效，默认关闭；开启时按任务时间写入系统本地通知） */
+  remindersEnabled?: boolean;
   /** 偏好结构版本（用于把旧默认皮肤迁移到与 PC 对齐的新默认值） */
   prefsVersion?: number;
 }

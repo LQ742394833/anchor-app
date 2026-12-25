@@ -1,6 +1,6 @@
 # Anchor Mobile 项目文档索引
 
-> 基线版本：**v1.8.0**（`package.json` `version` = `1.8.0`，`src/domain/changelog.ts` 首条 = `1.8.0`）
+> 基线版本：**v1.9.0**（`package.json` `version` = `1.9.0`，`src/domain/changelog.ts` 首条 = `1.9.0`）
 > 维护原则：**以 `master` 分支源码为准**；文档与代码不一致时，先改代码再改文档，或明确标注「历史/评估」。
 > 所有数值（行数、用例数、变量数）均按统一口径统计：行数 = `wc -l`（含末尾换行记为 1 行），文件数不含测试。
 
@@ -114,13 +114,13 @@ flowchart LR
 
 ---
 
-## 6. 当前基线速查（v1.8.0）
+## 6. 当前基线速查（v1.9.0）
 
 | 项 | 值 |
 | --- | --- |
-| 版本 | `1.8.0`（构建期注入 `VITE_APP_VERSION` / `VITE_APP_VERSION_CODE`） |
+| 版本 | `1.9.0`（构建期注入 `VITE_APP_VERSION` / `VITE_APP_VERSION_CODE`） |
 | 技术栈 | React 19 · TypeScript 5.9（strict）· Vite 6 · Tailwind v4 · Zustand 5 · `idb` 8 · `pdfjs-dist` 4.10 · `lucide-react` · `lowlight` · `vite-plugin-pwa` · Capacitor 7 |
-| 源码规模 | 72 个非测试 TS/TSX 文件 32,438 行（`domain` 24 文件 10,418 行、`components` 20 文件 8,694 行、`tabs` 5 文件 6,177 行、`store` 1 文件 2,476 行、`sync` 8 文件 2,164 行、`services` 3 文件 643 行、`storage` 1 文件 539 行、`lib` 6 文件 398 行、根 4 文件 929 行）+ 4 个 CSS 共 2,901 行 |
+| 源码规模 | 73 个非测试 TS/TSX 文件 32,840 行（`domain` 24 文件 10,432 行、`components` 20 文件 9,023 行、`tabs` 5 文件 6,165 行、`store` 1 文件 2,476 行、`sync` 8 文件 2,164 行、`services` 3 文件 662 行、`storage` 1 文件 542 行、`lib` 7 文件 433 行、根 4 文件 943 行）+ 4 个 CSS 共 3,156 行 |
 | 测试 | 33 个测试文件 / 298 个用例（`npx vitest run` 全绿） |
 | 页面 | 5 个底部页签 + 顶栏 + 19 个浮层组件 |
 | 数据源 | Gitee / GitHub / GitLab 三选一（同一套文件契约，与 PC 端互通） |

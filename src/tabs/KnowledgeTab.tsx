@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { useWorkbench } from '@/store/workbench';
+import { tapHaptic } from '@/lib/haptics';
 import { formatClock, todayStr } from '@/domain/date';
 import {
   buildDocTree,
@@ -620,11 +621,7 @@ export function KnowledgeTab(props: {
           clearTimeout(longPressTimer);
           longPressTimer = null;
         }
-        try {
-          if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate?.(8);
-        } catch {
-          // 部分浏览器不支持震动，忽略
-        }
+        tapHaptic(8);
         document.body.style.userSelect = 'none';
         document.body.style.webkitUserSelect = 'none';
         document.addEventListener('touchmove', touchMoveBlocker, { passive: false });
@@ -1008,6 +1005,7 @@ export function KnowledgeTab(props: {
               tabIndex={0}
               data-doc-row-path={e.relPath}
               data-doc-row-dir="1"
+              className="m-frow"
               aria-expanded={hasChildren ? isOpen : false}
               onPointerDown={(ev) => handleRowPointerDown(ev, e)}
               onClick={() =>
@@ -1028,9 +1026,7 @@ export function KnowledgeTab(props: {
                 display: 'flex',
                 alignItems: 'center',
                 gap: 5,
-                padding: '9px 2px 9px ' + `${indent}px`,
-                border: 0,
-                background: 'transparent',
+                padding: '9px 6px 9px ' + `${indent}px`,
                 textAlign: 'left',
                 cursor: hasChildren ? 'pointer' : 'default',
                 color: 'var(--text-1)',
@@ -1089,7 +1085,7 @@ export function KnowledgeTab(props: {
                 />
               )}
               <span
-                className="ap-din"
+                className="ap-din m-frow-count"
                 style={{
                   fontSize: 'calc(11.5px * var(--fs))',
                   color: 'var(--text-3)',
@@ -1123,6 +1119,7 @@ export function KnowledgeTab(props: {
           tabIndex={0}
           data-doc-row-path={e.relPath}
           data-doc-row-dir="0"
+          className="m-frow m-frow-doc"
           onPointerDown={(ev) => handleRowPointerDown(ev, e)}
           onClick={() => handleRowClick(() => openDoc(e.relPath))}
           onKeyDown={(ev) => {
@@ -1136,9 +1133,7 @@ export function KnowledgeTab(props: {
             display: 'flex',
             alignItems: 'center',
             gap: 5,
-            padding: '9px 2px 9px ' + `${indent + 20}px`,
-            border: 0,
-            background: 'transparent',
+            padding: '9px 6px 9px ' + `${indent + 20}px`,
             textAlign: 'left',
             cursor: 'pointer',
             color: 'var(--text-1)',
@@ -1525,10 +1520,7 @@ export function KnowledgeTab(props: {
             {/* 收藏置顶分区：收藏的 Markdown 文档置顶展示，点击直达阅读，行尾 `⋯` 可取消收藏 */}
             {pinnedEntries.length > 0 && (
               <div
-                className="ap-card"
                 style={{
-                  padding: '4px 0 2px',
-                  border: '0.5px solid var(--line)',
                   marginBottom: 10,
                   display: 'flex',
                   flexDirection: 'column',
@@ -1556,6 +1548,7 @@ export function KnowledgeTab(props: {
                     key={`pin:${e.relPath}`}
                     role="button"
                     tabIndex={0}
+                    className="m-frow m-frow-doc"
                     onClick={() =>
                       handleRowClick(() => {
                         if (e.isDir) {
@@ -1592,7 +1585,7 @@ export function KnowledgeTab(props: {
                       display: 'flex',
                       alignItems: 'center',
                       gap: 5,
-                      padding: '6px 2px 6px 10px',
+                      padding: '9px 6px 9px 10px',
                       color: 'var(--text-1)',
                       cursor: 'pointer',
                     }}
@@ -1632,10 +1625,12 @@ export function KnowledgeTab(props: {
               </div>
             )}
             <div
-              className="ap-card"
+              className="m-frow-wrap"
               style={{
-                padding: '2px 0',
-                border: rootDropActive ? '1px dashed var(--accent)' : '0.5px solid var(--line)',
+                padding: 0,
+                outline: rootDropActive ? '1.5px dashed var(--accent)' : 'none',
+                outlineOffset: 2,
+                borderRadius: 12,
                 background: rootDropActive ? 'var(--accent-soft)' : undefined,
                 display: 'flex',
                 flexDirection: 'column',
@@ -2170,23 +2165,9 @@ function RowActionButton(props: { label: string; onActivate: () => void }) {
         ev.stopPropagation();
         props.onActivate();
       }}
-      style={{
-        width: 36,
-        height: 36,
-        flexShrink: 0,
-        display: 'grid',
-        placeItems: 'center',
-        border: 0,
-        background: 'transparent',
-        color: 'var(--text-3)',
-        borderRadius: 8,
-        cursor: 'pointer',
-        padding: 0,
-        // 视觉保持 18px 图标不变，命中区扩大到 36px 便于拇指点击
-        margin: '0 -2px',
-      }}
+      className="m-frow-more"
     >
-      <MoreVertical size={18} strokeWidth={2.1} />
+      <MoreVertical size={17} strokeWidth={2.1} />
     </button>
   );
 }

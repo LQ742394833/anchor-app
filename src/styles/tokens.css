@@ -114,6 +114,22 @@
   --backdrop-mask: rgba(8, 12, 15, 0.32);
   --sticky-specular: rgba(255, 255, 255, 0.72);
 
+  /* 立体卡片令牌（浅色）：顶部提亮渐变 + 内高光/内暗边 + 分级外投影
+     渐变由 --surface / --canvas 派生，11 套诗境自动适配纸面底色，不写死海图色 */
+  --card-grad: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--surface) 92%, #ffffff) 0%,
+    var(--surface) 62%,
+    color-mix(in srgb, var(--surface) 90%, var(--canvas)) 100%
+  );
+  --card-hi: inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -1px 0 rgba(15, 35, 43, 0.06);
+  --card-sh: 0 1px 1px rgba(15, 35, 43, 0.05), 0 4px 10px -2px rgba(15, 35, 43, 0.09),
+    0 12px 22px -10px rgba(15, 35, 43, 0.16);
+  --card-sh-press: 0 1px 2px rgba(15, 35, 43, 0.06), 0 2px 6px -2px rgba(15, 35, 43, 0.08),
+    0 6px 12px -8px rgba(15, 35, 43, 0.12);
+  --card-sh-sm: 0 1px 1px rgba(15, 35, 43, 0.05), 0 3px 8px -3px rgba(15, 35, 43, 0.10);
+  --card-bd: rgba(15, 35, 43, 0.10);
+
   /* 桌面便签 6 色纸张（浅色） */
   --sticky-yellow-bg: #FFF9DB;
   --sticky-yellow-bar: #FEF0B3;
@@ -300,6 +316,21 @@
     0 2px 8px rgba(3, 7, 12, 0.32);
   --backdrop-mask: rgba(6, 10, 15, 0.58);
   --sticky-specular: rgba(212, 236, 250, 0.14);
+
+  /* 立体卡片令牌（深色）：顶部提亮渐变 + 内高光/内暗边 + 分级外投影 */
+  --card-grad: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--surface) 88%, #ffffff) 0%,
+    var(--surface) 54%,
+    color-mix(in srgb, var(--surface) 86%, #0b1016) 100%
+  );
+  --card-hi: inset 0 1px 0 rgba(255, 255, 255, 0.07), inset 0 -1px 0 rgba(0, 0, 0, 0.32);
+  --card-sh: 0 1px 1px rgba(0, 0, 0, 0.26), 0 4px 10px -2px rgba(0, 0, 0, 0.30),
+    0 12px 22px -10px rgba(0, 0, 0, 0.42);
+  --card-sh-press: 0 1px 2px rgba(0, 0, 0, 0.24), 0 2px 6px -2px rgba(0, 0, 0, 0.24),
+    0 6px 12px -8px rgba(0, 0, 0, 0.30);
+  --card-sh-sm: 0 1px 1px rgba(0, 0, 0, 0.22), 0 3px 8px -3px rgba(0, 0, 0, 0.26);
+  --card-bd: rgba(176, 212, 235, 0.14);
 
   /* 桌面便签 6 色纸张（深色午夜海图协调明度） */
   --sticky-yellow-bg: #2E291A;
@@ -1206,6 +1237,14 @@
   --md-callout-important: #141414;
   --md-callout-warning: #141414;
   --md-callout-caution: #141414;
+
+  /* 纯印风格：卡片退为平面线框，不做渐变与立体投影 */
+  --card-grad: var(--surface);
+  --card-hi: none;
+  --card-sh: none;
+  --card-sh-press: none;
+  --card-sh-sm: none;
+  --card-bd: var(--line);
 }
 
 /* 暖纸诗境暖光：玻璃高光、折射描边与浮层落影改暖白/暖褐，消除冷白塑料膜感 */

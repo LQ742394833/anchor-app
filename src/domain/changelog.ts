@@ -41,6 +41,20 @@ export const CHANGELOG_TYPE_LABEL: Record<ChangelogItem['type'], string> = {
  */
 export const CHANGELOG: ReadonlyArray<ChangelogEntry> = [
   {
+    version: '1.9.0',
+    date: '2026-12-25',
+    title: '立体卡片 + 设置与关于页重构 + 知识星球横屏',
+    items: [
+      { type: 'feat', text: '全局卡片升级为立体质感：渐变纸面 + 顶部内高光 + 分级投影，按压时投影收紧；纯印皮肤保持平面零投影' },
+      { type: 'feat', text: '设置页改为 iOS 分组内嵌卡片（外观 / 系统 / 数据 / 关于四组），开关与图标统一为移动端样式；新增「本地待办提醒」与「触感反馈」两个开关' },
+      { type: 'feat', text: '「关于锚点」与版本号合并成一行，右侧显示当前版本，发现新版本时带红点；更新日志并入「关于锚点」页：品牌头 → 版本与更新 → 历史版本（可折叠）→ 版权' },
+      { type: 'feat', text: '知识库文档/目录行改为独立卡片并拉开行缝，计数只保留数字并右对齐；更多按钮视觉缩小到 30，点击区域仍保持 40' },
+      { type: 'feat', text: '知识星球成为唯一支持横屏的页面：顶栏一键切换横竖屏，切屏后自动重排全图，退出页面恢复竖屏' },
+      { type: 'feat', text: '新增轻触感反馈（勾选完成、拖拽激活、设置开关切换），可在设置中关闭，默认开启' },
+      { type: 'opt', text: '与 Flutter 原生端版本号统一为 1.9.0' },
+    ],
+  },
+  {
     version: '1.8.0',
     date: '2026-12-25',
     title: '诗境纸色升级 + 图片与排版容错',

@@ -185,7 +185,7 @@ flowchart LR
 | **领域层** | `src/domain/*` | 与 PC 同源的纯函数：合并、日期、农历、日程、复盘、搜索、文档树、链接重写、图片压缩等 |
 | **本地存储** | `src/storage/db.ts`（`idb`）、`src/lib/runtimeCache.ts` | IndexedDB `anchor-mobile-db` **v3**：`kv` / `docs` / `assets` / `docBlobs` 四个 store；Cache Storage `anchor-pdf-cmaps`；localStorage 备份键 `anchor_mobile_prefs_v1`、`anchor_mobile_sync_v1` |
 | **同步层** | `src/sync/engine.ts`、`manager.ts`、`transport.ts`、`remote.ts`、`repoPath.ts` | Pull → Merge → Push、增量与冲突重试、自动拉取 / 自动推送触发器、传输通道抽象、多数据源客户端（`gitee.ts` / `github.ts` / `gitlab.ts`）与统一工厂 |
-| **服务层** | `src/services/updater.ts`、`codeHighlight.ts`、`src/lib/share.ts` | App 内更新检查（GitHub Releases）、按需代码高亮、版本号读取、iOS 分享 |
+| **服务层** | `src/services/updater.ts`、`codeHighlight.ts`、`src/lib/share.ts`、`src/lib/haptics.ts` | App 内更新检查（GitHub Releases）、按需代码高亮、版本号读取、iOS 分享、触感反馈 |
 | **分发层** | `server.mjs`、`functions/`、`.github/workflows/` | 静态托管 + Gitee 边缘代理、Android 签名构建与 Release 发布 |
 
 **技术栈**：React 19 · TypeScript 5.9 · Vite 6 · Tailwind CSS v4 · Zustand 5 · `idb` 8 · `pdfjs-dist` 4.10 · `lucide-react` · `highlight.js` / `lowlight` · `vite-plugin-pwa` · Vitest · Capacitor 7（Android + Browser）。
@@ -349,21 +349,26 @@ flowchart LR
   &nbsp;&nbsp;
   <img src="docs/images/screen-settings-about-dark.png" width="260" alt="关于锚点（深色）" />
   &nbsp;&nbsp;
-  <img src="docs/images/screen-settings-changelog-dark.png" width="260" alt="更新日志（深色）" />
+  <img src="docs/images/screen-settings-changelog-dark.png" width="260" alt="历史版本（深色，原更新日志屏已并入关于页）" />
 </p>
 
-设置入口为顶栏齿轮，采用**分组列表 + 二级页**结构（`SettingsSheet`，`aria-label="返回设置"` 逐级返回）：
+> 截图停留在 v1.8.0 之前的外观（非立体卡片、独立更新日志屏）；v1.9.0 起的立体卡片、设置分组内嵌卡片与关于页合并见 [docs/THEMING.md](docs/THEMING.md) §6.4 与 [docs/FEATURES.md](docs/FEATURES.md) §9.1。
 
-- **主列表分组**：
-  - **外观与偏好**：主题设置（值如「深色 · 满船星河」）、字体设置；
-  - **数据与存储**：远程同步设置（标题随当前数据源显示，值显示 `repo · branch`）、存储空间（值显示当前总占用）；
-  - **关于**：关于锚点（值「PWA」或「Android」）、当前版本（值 `v1.8.0`）、**仅 iOS** 额外显示「分享给好友」（右侧「发给微信好友」）；
+设置入口为顶栏齿轮，采用 **iOS 分组内嵌卡片（Inset Grouped）+ 二级页**结构（`SettingsSheet`，`aria-label="返回设置"` 逐级返回）：
+
+- **主列表四组**：
+  - **外观**：主题设置（值如「深色 · 满船星河」）、字体设置、语言（简体中文 / English 一键互切，不跳二级页）；
+  - **系统**：本地待办提醒（开关，仅 Android 原生壳可开启，网页端开关直接提示去用原生端）、触感反馈（开关，默认开启）、同步设置（标题随当前数据源显示，值显示 `repo · branch`）；
+  - **数据**：存储空间（值显示当前总占用）、回收站（显示条数）、导出备份（JSON · 不含令牌）、从备份恢复（覆盖本机数据）；
+  - **关于**：关于锚点（与当前版本合并成一行，右侧显示 `v1.9.0`，有新版本时带红点）、**仅 iOS** 额外显示「分享给好友」（右侧「发给微信好友」）；
 - **主题设置**：浅色 / 深色 / 自动三态分段（不再禁用任何一档）+ **11 套诗境皮肤** 2 列网格 + **5 档强调色**；固定极性诗境与显式深浅指向相反时回落通用 `nautical` 板；
 - **字体设置**：小 / 正常 / 大 / 超大 4 档（`data-font` + `--fs` 0.875 / 1 / 1.125 / 1.25），下方预览「锚点 · 记录每一天」；
 - **存储空间**：总占用 + 「全部清除」+ 4 项分项清理（`StorageRow`）：知识库文档缓存（保留未同步的 dirty 文档）、PDF 文档缓存、图片附件缓存、离线资源缓存（只清 `anchor-*` 前缀运行时缓存，不碰 Workbox 预缓存）；
-- **关于锚点**：应用信息、「当前版本」→ 更新日志、更新方式（原生端为「检查更新」，PWA 为「自动」）；
-- **更新日志**：离线内置 `src/domain/changelog.ts`，倒序展示 `1.8.0 / 1.7.0 / 1.6.0 / 1.5.0 / 1.4.0 / 1.3.1 / 1.3.0 / 1.2.0 / 1.1.0 / 1.0.1`，当前版本带 accent 徽标、最新版本带「最新」徽标，条目按「新增 / 修复 / 优化」着色；
+- **关于锚点**（更新日志已并入本页，不再有独立更新日志屏）：品牌头（真实应用图标 + `Anchor 锚点` + 版本号）→ **版本与更新**（原生端发现新版本时展示强调卡：红点 + 版本号 + 「建议更新」+ 更新内容 + 检查更新 / 下载并安装）→ **历史版本**（折叠列表，当前版本带圆点，展开看该版本标题与逐条变更）→ 版权 `© 2026 Anchor · 与 PC 端 v1.8.3 数据互通`；
+- **更新日志数据源**：仍离线内置 `src/domain/changelog.ts`，倒序 `1.9.0 / 1.8.0 / 1.7.0 / 1.6.0 / 1.5.0 / 1.4.0 / 1.3.1 / 1.3.0 / 1.2.0 / 1.1.0 / 1.0.1`，条目按「新增 / 修复 / 优化」着色；
 - **分享给好友（仅 iOS）**：`src/lib/share.ts` 的 `isIOSDevice()` 判定，`shareAppLink()` 优先 `navigator.share`，取消视为放弃，其它情况回退复制链接并 Toast「已复制分享链接，可粘贴给微信好友」。
+- **本地待办提醒开关**：开关值落库 `UiPrefs.remindersEnabled`，开启时先申请系统通知权限（未授权不落库并提示）；`services/reminders.ts` 的 `rescheduleReminders` 在全量重排前读 `remindersEnabledNow()`，关闭时只清空通知队列不写入新提醒；待办页顶部权限引导条也只在开关打开时出现。旧数据（`remindersEnabled` 未设置）启动时按「是否已授予通知权限」推断迁移。
+- **触感反馈**：`src/lib/haptics.ts` 的 `tapHaptic()` 统一封装 `navigator.vibrate`，受 `UiPrefs.hapticsEnabled` 控制（默认开启，存储不可用时按开启处理）；当前接入任务勾选完成、知识库拖拽激活、设置页开关切换。
 
 **11 套诗境皮肤**（与 PC 同源）：海月潮生 `nautical`（动态极性）、雨过天青 `lapis`、茂林修竹 `bamboo`、云帆沧海 `briefing`、红炉点雪 `column`、方塘一鉴 `academic`、晴窗日暖 `flexoki`、秋水文章 `newsprint`、松烟点绛 `xuan`、满船星河 `frost-night`（默认，固定深色）、淡墨留白 `pure-print`。
 
@@ -507,13 +512,13 @@ sequenceDiagram
 # 2. 覆盖部署线上 PWA（WorkBuddy 同链接）并验证
 # 3. 提交并推送 master，再打标签（标签版本号即 CI 注入构建产物的版本号）
 git add -A && git commit -m "feat(mobile): … vX.Y.Z" && git push origin master
-git tag v1.8.0
-git push origin v1.8.0
+git tag v1.9.0
+git push origin v1.9.0
 
 # 4. 等待 GitHub Actions "Android Release" 完成，Release 自动生成 APK 与 sha256
 ```
 
-当前版本 **1.8.0**（`vite.config.ts` 构建期注入 `VITE_APP_VERSION` / `VITE_APP_VERSION_CODE`，env 优先、缺省取 `package.json` 的 `version`）。完整流程（发版前检查、版本号三处同步、Secrets、验证与回滚）见 [docs/RELEASE.md](docs/RELEASE.md)。
+当前版本 **1.9.0**（`vite.config.ts` 构建期注入 `VITE_APP_VERSION` / `VITE_APP_VERSION_CODE`，env 优先、缺省取 `package.json` 的 `version`）。完整流程（发版前检查、版本号三处同步、Secrets、验证与回滚）见 [docs/RELEASE.md](docs/RELEASE.md)。
 
 ---
 
@@ -570,7 +575,7 @@ anchor-app/
 │   ├── store/workbench.ts       # Zustand 工作台：CRUD、收藏置顶、同步动作编排、状态指示
 │   ├── domain/                  # 与 PC 同源的纯函数
 │   │   ├── docDrag.ts           # 知识库拖拽落点判定（上下 20% 插入 / 中间 60% 移入）
-│   │   ├── changelog.ts         # 离线更新日志（当前 1.8.0 / 1.7.0 / 1.6.0 / 1.5.0 / 1.4.0 / 1.3.1 / 1.3.0 / 1.2.0 / 1.1.0 / 1.0.1）
+│   │   ├── changelog.ts         # 离线更新日志（当前 1.9.0 / 1.8.0 / 1.7.0 / 1.6.0 / 1.5.0 / 1.4.0 / 1.3.1 / 1.3.0 / 1.2.0 / 1.1.0 / 1.0.1）
 │   │   ├── poeticThemes.ts      # 11 套诗境皮肤 + 5 档强调色变量
 │   │   ├── search.ts            # searchWorkspace + searchDocs
 │   │   ├── docs.ts / docSync.ts / docMove.ts / docRoots.ts / projectColor.ts / imageCompress.ts
@@ -580,7 +585,7 @@ anchor-app/
 │   │                            # gitee.ts / github.ts / gitlab.ts（三家数据源客户端）
 │   ├── storage/db.ts            # IndexedDB v3（kv / docs / assets / docBlobs）与 localStorage 存储层
 │   ├── services/                # updater.ts（更新检查 + 版本号读取）/ codeHighlight.ts（代码高亮）
-│   └── lib/                     # runtimeCache.ts（Cache Storage 统计清理）/ share.ts（iOS 分享）/ clipboard.ts
+│   └── lib/                     # runtimeCache.ts（Cache Storage 统计清理）/ share.ts（iOS 分享）/ clipboard.ts / haptics.ts（触感反馈）
 ├── docs/                        # 文档体系（索引 docs/README.md：架构 / 数据 / 同步 / 主题 / 开发 / 测试 / 部署 / 发布）+ 配图 images/ + 交互原型
 ├── public/                      # 图标、_routes.json、静态资源
 ├── functions/api/gitee/         # 边缘函数：/api/gitee/* 同源代理
@@ -625,13 +630,16 @@ npm run test:watch    # 监听模式
 
 ## 十、已实现边界与已知限制
 
-**已实现（当前线上 v1.8.0）**
+**已实现（当前线上 v1.9.0）**
 
 - 5 个页签的完整核心链路：待办的列表 / 状态看板 / **项目看板**三视图、日程月历与未排期池、知识库目录树与文档阅读编辑、随手记、复盘；
 - 知识库全能力：新建文档 / 新建目录、行尾 `⋯` 操作面板、拖拽排序与跨目录移动（体感重做）、**「移动到…」目标目录面板**、**移动 / 排序可撤销**、**文件与目录收藏置顶**、重命名、创建副本、删除，含全库相对链接重写；
 - 文档预览：Markdown 渲染与编辑、**PDF 连续滚动预览**（pdfjs-dist + CMap 离线字体）、**HTML 只读预览**（禁用脚本）；
-- **设置分组列表 + 二级页**：主题（三态 + 11 套诗境 + 5 档强调色）、字体（4 档）、远程同步（自动保存）、回收站、存储空间（分项清理）、关于锚点、离线更新日志；
-- **真实版本号**：`package.json` 1.8.0 + 构建期注入，设置与关于页显示 `v1.8.0`，更新日志离线内置；
+- **设置分组内嵌卡片 + 二级页**：外观（主题三态 + 11 套诗境 + 5 档强调色 / 字体 4 档 / 语言切换）、系统（本地待办提醒开关 / 触感反馈开关 / 远程同步）、数据（存储空间分项清理 / 回收站 / 导出与恢复备份）、关于（关于锚点与版本合并行 + 红点，关于页合并版本与更新 / 历史版本 / 版权）；
+- **立体卡片视觉体系**：`--card-grad` / `--card-hi` / `--card-sh` / `--card-sh-press` / `--card-sh-sm` / `--card-bd` 六个令牌，渐变纸面 + 顶部内高光 + 分级投影；纯印皮肤（`pure-print`）自动退平面零投影；
+- **知识库行独立卡片**：文档 / 目录行各自成卡并留 8–9px 行缝，计数只留数字右对齐，更多按钮视觉 30 / 点击区 40；
+- **知识星球横屏**：全应用唯一可横屏页面，顶栏一键切换，优先 `screen.orientation.lock('landscape')`，不支持时退化为 CSS 旋转（`100vh×100vw` 居中旋转 90°），退出页面自动解锁；
+- **真实版本号**：`package.json` 1.9.0 + 构建期注入，设置与关于页显示 `v1.9.0`，更新日志离线内置；
 - 全局搜索覆盖任务 / 项目 / 随手记 / 知识库文档（标题、路径、已缓存正文）；
 - 与 PC 同一数据契约的双向同步（增量、合并、冲突重试、冲突副本、自动拉取与自动推送），数据源支持 Gitee / GitHub / GitLab 三选一；
 - v1.4.0 新增：Android 待办到期本地提醒、回收站、复盘归档、今日摘要（iOS 仅有今日摘要）；
@@ -647,7 +655,7 @@ npm run test:watch    # 监听模式
 | 全局搜索正文范围 | 知识库正文仅检索**已缓存**的文档；未缓存正文的文档只按标题 / 路径命中 |
 | PWA 与 APK 数据 | 各自独立的本地 IndexedDB，通过同一个远端仓库汇总，不直接互通 |
 | iOS 形态 | 仅 PWA（添加到主屏幕），无原生 IPA；「分享给好友」入口也只在 iOS 显示 |
-| 版本号显示 | 当前 `1.8.0`（`package.json`）；构建期 `VITE_APP_VERSION` / `VITE_APP_VERSION_CODE` 覆盖，未注入时显示「未注入版本号」 |
+| 版本号显示 | 当前 `1.9.0`（`package.json`）；构建期 `VITE_APP_VERSION` / `VITE_APP_VERSION_CODE` 覆盖，未注入时显示「未注入版本号」 |
 | 同步数据源 | Gitee / GitHub / GitLab（仅 `gitlab.com`，不支持自建实例）；GitHub 无 1MB 单文件上限（大文件走 Git Data API，每次多 4 个请求）；知识库文档不入回收站（删除直接改远端） |
 | 本地提醒 | 仅 Android 原生壳（`@capacitor/local-notifications`）；iOS PWA 无本地通知能力，只有打开应用时的「今日摘要」 |
 | 覆盖安装升级 | 依赖同一签名密钥；密钥丢失则无法覆盖升级，只能卸载重装（本地未同步数据会丢） |

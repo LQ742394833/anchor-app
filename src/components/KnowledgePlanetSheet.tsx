@@ -9,6 +9,7 @@ import {
   Minus,
   Plus,
   Radar,
+  RotateCw,
   Search,
   Sparkles,
   X,
@@ -762,10 +763,80 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
   const [selectedNode, setSelectedNode] = useState<PlanetLayoutNode | null>(null);
   const [scanning, setScanning] = useState(false);
   const [scanProgress, setScanProgress] = useState<{ done: number; total: number }>({ done: 0, total: 0 });
+  /** 用户是否请求横屏（本页是应用内唯一允许横屏的页面） */
+  const [landscapeRequested, setLandscapeRequested] = useState(false);
+  /** 视口是否仍为竖向：lock 成功时浏览器会真转屏，此时无需 CSS 旋转；lock 失败（如 iOS Safari）才退化 CSS 旋转 */
+  const [viewportPortrait, setViewportPortrait] = useState(
+    () => typeof window === 'undefined' || window.innerHeight >= window.innerWidth,
+  );
+  /** CSS 旋转状态（镜像到 ref 供渲染/指针换算读取，避免闭包拿到旧值） */
+  const cssRotateRef = useRef(false);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const scanAbortRef = useRef(false);
+
+  /** 是否施加 CSS 90° 旋转：请求了横屏且视口仍是竖向时才需要 */
+  const cssRotate = landscapeRequested && viewportPortrait;
+  cssRotateRef.current = cssRotate;
+
+  /** 逻辑视口宽高：CSS 旋转后包围盒宽高与画布局部尺寸互换，统一在这里换算 */
+  const logicalSize = useCallback((el: HTMLElement): { width: number; height: number } => {
+    const rect = el.getBoundingClientRect();
+    return cssRotateRef.current
+      ? { width: rect.height, height: rect.width }
+      : { width: rect.width, height: rect.height };
+  }, []);
+
+  /** 屏幕坐标 → 画布局部坐标：CSS 旋转 90° 时做逆变换（局部 x = 屏幕 Y，局部 y = 屏幕 X 反向） */
+  const clientToLocal = useCallback((el: HTMLElement, clientX: number, clientY: number) => {
+    const rect = el.getBoundingClientRect();
+    if (cssRotateRef.current) {
+      return { x: clientY - rect.top, y: rect.right - clientX };
+    }
+    return { x: clientX - rect.left, y: clientY - rect.top };
+  }, []);
+
+  // 监听视口尺寸变化：横屏请求期间一旦浏览器真转屏，就撤掉 CSS 旋转
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onResize = () => {
+      setViewportPortrait(window.innerHeight >= window.innerWidth);
+    };
+    window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
+    };
+  }, []);
+
+  // 请求横屏：优先调用 screen.orientation.lock('landscape')，失败（iOS Safari 等）时由 cssRotate 兜底
+  useEffect(() => {
+    if (!open) {
+      setLandscapeRequested(false);
+      try {
+        void (screen as unknown as { orientation?: { unlock?: () => void } }).orientation?.unlock?.();
+      } catch {
+        // 某些环境不支持 unlock，忽略
+      }
+      return;
+    }
+    if (!landscapeRequested) return;
+    let cancelled = false;
+    const orientation = (screen as unknown as {
+      orientation?: { lock?: (o: string) => Promise<void> };
+    }).orientation;
+    if (orientation?.lock) {
+      void orientation.lock('landscape').catch(() => {
+        // lock 失败（iOS Safari / 非全屏）：保持 CSS 旋转布局
+      });
+    }
+    return () => {
+      cancelled = true;
+      void cancelled;
+    };
+  }, [open, landscapeRequested]);
 
   const paletteRef = useRef<PlanetThemePalette>(readPlanetThemePalette());
   const cameraRef = useRef<PlanetCameraState>({ x: 0, y: 0, scale: 0.92 });
@@ -891,7 +962,11 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
   const renderCanvas = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
+    const rectRaw = canvas.getBoundingClientRect();
+    // CSS 旋转 90° 时包围盒宽高互换，统一用逻辑宽高参与布局与绘制
+    const rect = cssRotateRef.current
+      ? { width: rectRaw.height, height: rectRaw.width, left: rectRaw.left, top: rectRaw.top }
+      : rectRaw;
     if (rect.width <= 0 || rect.height <= 0) return;
 
     const visibleNodes = visibleNodesRef.current;
@@ -1410,6 +1485,26 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
     rafIdRef.current = requestAnimationFrame(tick);
   }, [open, renderCanvas, syncZoomReadout]);
 
+  // 横竖屏切换后重新适配全图：等一帧让旋转/布局落定再计算
+  useEffect(() => {
+    if (!open) return;
+    const id = window.setTimeout(() => {
+      const stage = stageRef.current;
+      if (!stage) return;
+      const size = logicalSize(stage);
+      if (size.width <= 0 || size.height <= 0) return;
+      const target = computeFitAllCamera(
+        visibleNodesRef.current.length > 0 ? visibleNodesRef.current : nodesRef.current,
+        size.width,
+        size.height,
+      );
+      cameraTargetRef.current = target;
+      scheduleFrame();
+    }, 220);
+    return () => window.clearTimeout(id);
+  }, [cssRotate, logicalSize, open, scheduleFrame]);
+
+
   // 增量同步最新图谱快照与预热布局
   useEffect(() => {
     if (!open) return;
@@ -1448,11 +1543,11 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
     }
 
     if (!hasFittedInitialRef.current && nodes.length > 0 && stageRef.current) {
-      const rect = stageRef.current.getBoundingClientRect();
+      const size = logicalSize(stageRef.current);
       const fitted = computeFitAllCamera(
         visibleNodesRef.current.length > 0 ? visibleNodesRef.current : nodes,
-        rect.width || 390,
-        rect.height || 560,
+        size.width || 390,
+        size.height || 560,
       );
       cameraRef.current = fitted;
       syncZoomReadout(fitted.scale);
@@ -1472,6 +1567,7 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
     galaxyAnchors,
     graph,
     isNodeVisible,
+    logicalSize,
     open,
     scheduleFrame,
     syncVisibleNodesCache,
@@ -1548,31 +1644,38 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const rect = canvas.getBoundingClientRect();
-      const sx = e.clientX - rect.left;
-      const sy = e.clientY - rect.top;
+      const logical = cssRotateRef.current
+        ? { width: rect.height, height: rect.width }
+        : { width: rect.width, height: rect.height };
+      const local = clientToLocal(canvas, e.clientX, e.clientY);
+      const sx = local.x;
+      const sy = local.y;
       const cam = cameraRef.current;
-      const before = screenToWorld(sx, sy, rect.width, rect.height, cam);
+      const before = screenToWorld(sx, sy, logical.width, logical.height, cam);
       const factor = Math.exp(-e.deltaY * 0.0015);
       const nextScale = Math.max(MIN_PLANET_ZOOM, Math.min(MAX_PLANET_ZOOM, cam.scale * factor));
       cam.scale = nextScale;
-      cam.x = before.x - (sx - rect.width / 2) / nextScale;
-      cam.y = before.y - (sy - rect.height / 2) / nextScale;
+      cam.x = before.x - (sx - logical.width / 2) / nextScale;
+      cam.y = before.y - (sy - logical.height / 2) / nextScale;
       cameraTargetRef.current = null;
       syncZoomReadout(nextScale);
       renderCanvas();
     };
     canvas.addEventListener('wheel', onWheel, { passive: false });
     return () => canvas.removeEventListener('wheel', onWheel);
-  }, [open, renderCanvas, syncZoomReadout]);
+  }, [clientToLocal, open, renderCanvas, syncZoomReadout]);
 
   /** 命中检测（移动端放大触摸热区 +14px 便于手指点选） */
   const hitTestNode = useCallback((sx: number, sy: number): PlanetLayoutNode | null => {
     const canvas = canvasRef.current;
     if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
+    const logical = cssRotateRef.current
+      ? { width: rect.height, height: rect.width }
+      : { width: rect.width, height: rect.height };
     const cam = cameraRef.current;
     const visualScale = computePlanetVisualScale(cam.scale);
-    const world = screenToWorld(sx, sy, rect.width, rect.height, cam);
+    const world = screenToWorld(sx, sy, logical.width, logical.height, cam);
     const visible = visibleNodesRef.current;
     for (let i = visible.length - 1; i >= 0; i -= 1) {
       const n = visible[i];
@@ -1593,8 +1696,7 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
     } catch {
       // 忽略不支持捕获的环境
     }
-    const rect = canvas.getBoundingClientRect();
-    const pt = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    const pt = clientToLocal(canvas, e.clientX, e.clientY);
     activePointersRef.current.set(e.pointerId, pt);
     isInteractingRef.current = true;
     cameraTargetRef.current = null;
@@ -1614,15 +1716,18 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
       };
       panLastRef.current = null;
     }
-  }, []);
+  }, [clientToLocal]);
 
   const handlePointerMove = useCallback(
     (e: React.PointerEvent<HTMLCanvasElement>) => {
       if (!activePointersRef.current.has(e.pointerId)) return;
       const canvas = canvasRef.current;
       if (!canvas) return;
-      const rect = canvas.getBoundingClientRect();
-      const pt = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+      const rectRaw = canvas.getBoundingClientRect();
+      const logical = cssRotateRef.current
+        ? { width: rectRaw.height, height: rectRaw.width }
+        : { width: rectRaw.width, height: rectRaw.height };
+      const pt = clientToLocal(canvas, e.clientX, e.clientY);
       activePointersRef.current.set(e.pointerId, pt);
       const cam = cameraRef.current;
 
@@ -1633,12 +1738,12 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
         const midY = (pts[0].y + pts[1].y) / 2;
         const prev = pinchPrevRef.current;
         if (prev) {
-          const worldBefore = screenToWorld(prev.midX, prev.midY, rect.width, rect.height, cam);
+          const worldBefore = screenToWorld(prev.midX, prev.midY, logical.width, logical.height, cam);
           const factor = dist / prev.dist;
           const nextScale = Math.max(MIN_PLANET_ZOOM, Math.min(MAX_PLANET_ZOOM, cam.scale * factor));
           cam.scale = nextScale;
-          cam.x = worldBefore.x - (midX - rect.width / 2) / nextScale;
-          cam.y = worldBefore.y - (midY - rect.height / 2) / nextScale;
+          cam.x = worldBefore.x - (midX - logical.width / 2) / nextScale;
+          cam.y = worldBefore.y - (midY - logical.height / 2) / nextScale;
           syncZoomReadout(nextScale);
           renderCanvas();
         }
@@ -1657,7 +1762,7 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
         renderCanvas();
       }
     },
-    [renderCanvas, syncZoomReadout],
+    [clientToLocal, renderCanvas, syncZoomReadout],
   );
 
   const handlePointerUpOrCancel = useCallback(
@@ -1704,14 +1809,14 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
   const handleFitAll = useCallback(() => {
     const stage = stageRef.current;
     if (!stage) return;
-    const rect = stage.getBoundingClientRect();
+    const size = logicalSize(stage);
     cameraTargetRef.current = computeFitAllCamera(
       visibleNodesRef.current,
-      rect.width,
-      rect.height,
+      size.width,
+      size.height,
     );
     scheduleFrame();
-  }, [scheduleFrame]);
+  }, [logicalSize, scheduleFrame]);
 
   /** 缩放步进或复位至 100% */
   const handleZoomStep = useCallback(
@@ -1842,15 +1947,35 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
       aria-modal="true"
       aria-label="知识星球关系图谱"
       className="ap-fade-in"
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 48,
-        display: 'flex',
-        flexDirection: 'column',
-        background: 'var(--canvas)',
-        color: 'var(--text-1)',
-      }}
+      style={
+        cssRotate
+          ? {
+              // CSS 旋转兜底（screen.orientation.lock 不可用时）：以中心为轴顺时针 90°，
+              // 宽高取视口反向尺寸并居中定位，使整页在竖屏视口内呈横屏排布
+              position: 'fixed',
+              top: '50%',
+              left: '50%',
+              width: '100vh',
+              height: '100vw',
+              transform: 'translate(-50%, -50%) rotate(90deg)',
+              transformOrigin: 'center center',
+              zIndex: 48,
+              display: 'flex',
+              flexDirection: 'column',
+              background: 'var(--canvas)',
+              color: 'var(--text-1)',
+              overflow: 'hidden',
+            }
+          : {
+              position: 'fixed',
+              inset: 0,
+              zIndex: 48,
+              display: 'flex',
+              flexDirection: 'column',
+              background: 'var(--canvas)',
+              color: 'var(--text-1)',
+            }
+      }
     >
       {/* 顶栏：毛玻璃双行控制条 */}
       <div
@@ -1947,6 +2072,29 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
                 <span>扫描建图</span>
               </>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setLandscapeRequested((v) => !v)}
+            aria-pressed={landscapeRequested}
+            aria-label={landscapeRequested ? '恢复竖屏' : '切换横屏'}
+            title={landscapeRequested ? '恢复竖屏' : '切换横屏'}
+            className="ap-tap"
+            style={{
+              width: 32,
+              height: 32,
+              borderRadius: 999,
+              border: '0.5px solid var(--line)',
+              background: landscapeRequested ? 'var(--accent-soft)' : 'var(--surface)',
+              color: landscapeRequested ? 'var(--accent)' : 'var(--text-2)',
+              display: 'grid',
+              placeItems: 'center',
+              cursor: 'pointer',
+              flexShrink: 0,
+            }}
+          >
+            <RotateCw size={15} strokeWidth={2.1} />
           </button>
 
           <button

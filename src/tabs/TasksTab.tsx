@@ -32,6 +32,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { QuickRescheduleSheet } from '@/components/QuickRescheduleSheet';
 import { TASK_STATUS_ORDER } from '@/domain/types';
 import { useReminderPermission } from '@/services/reminders';
+import { tapHaptic } from '@/lib/haptics';
 
 /** 优先级颜色 token */
 const PRIO_COLOR: Record<number, string> = {
@@ -115,6 +116,8 @@ export function TasksTab(props: {
   const createProject = useWorkbench((s) => s.createProject);
   const updateProject = useWorkbench((s) => s.updateProject);
   const showToast = useWorkbench((s) => s.showToast);
+  /** 设置页「本地待办提醒」开关：关闭后不再顶置权限引导条，避免关掉提醒还一直催授权 */
+  const remindersEnabled = useWorkbench((s) => !!s.prefs.remindersEnabled);
   /** 本地提醒权限：仅原生壳需要引导（PWA 无本地通知能力，不显示引导） */
   const reminderPerm = useReminderPermission();
   /** 用户点击「开启提醒」正在请求权限 */
@@ -224,6 +227,8 @@ export function TasksTab(props: {
 
   /** 勾选完成：先置声呐动画标记，950ms 后移除（3 圈扩散与 PC apSonar 一致） */
   function handleToggleDone(task: Task) {
+    // 勾选/取消完成的轻触感反馈（受设置页「触感反馈」开关控制）
+    tapHaptic();
     const nextDone = toggleDone(task.id);
     showToast(nextDone ? '已完成 · 已加入待同步队列' : '已恢复为待办');
     if (nextDone) {
@@ -676,7 +681,7 @@ export function TasksTab(props: {
         </div>
 
         {/* 本地提醒权限引导条：仅原生壳且未授权时显示，拒绝时提示用户去系统设置开启 */}
-        {reminderPerm.supported && reminderPerm.permission !== 'granted' && (
+        {reminderPerm.supported && remindersEnabled && reminderPerm.permission !== 'granted' && (
           <div
             className="ap-fade-in"
             style={{
@@ -705,15 +710,17 @@ export function TasksTab(props: {
                   setReminderRequesting(true);
                   void reminderPerm
                     .request()
-                    .then((next) => {
+                    .then(async (next) => {
                       if (next === 'granted') {
+                        // 授权成功即视为用户确认开启提醒：同步打开设置页的「本地待办提醒」开关并落库，
+                        // 否则重排会被 remindersEnabledNow() 门控拦下，出现「授权了却不提醒」
+                        await useWorkbench.getState().updatePrefs({ remindersEnabled: true });
                         showToast('系统通知已开启，将在待办到期时提醒');
                         // 授权后立即按当前任务全量排一次提醒（此前因未授权没有写入通知队列）
-                        void import('@/services/reminders').then((m) =>
-                          m.rescheduleReminders(
-                            useWorkbench.getState().workspace.tasks,
-                            useWorkbench.getState().prefs.lang,
-                          ),
+                        const m = await import('@/services/reminders');
+                        await m.rescheduleReminders(
+                          useWorkbench.getState().workspace.tasks,
+                          useWorkbench.getState().prefs.lang,
                         );
                       } else if (next === 'denied') {
                         showToast('未授予通知权限，可在系统设置中开启', 'err');

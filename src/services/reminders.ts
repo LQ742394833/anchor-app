@@ -28,6 +28,22 @@ export function remindersSupported(): boolean {
   return isNativeShell();
 }
 
+/**
+ * 读取偏好中的「本地待办提醒」开关（设置页 SwitchRow 的持久化镜像）。
+ * 未设置或读取失败一律视为关闭：提醒属于用户显式开启的能力，不做默认开启兜底。
+ */
+export function remindersEnabledNow(): boolean {
+  try {
+    if (typeof localStorage === 'undefined') return false;
+    const raw = localStorage.getItem('anchor_mobile_prefs_v1');
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as { remindersEnabled?: boolean };
+    return parsed.remindersEnabled === true;
+  } catch {
+    return false;
+  }
+}
+
 /** 读取当前通知权限状态（未在原生壳内返回 unsupported） */
 export async function getReminderPermission(): Promise<ReminderPermission> {
   if (!remindersSupported()) return 'unsupported';
@@ -90,6 +106,9 @@ export function rescheduleReminders(tasks: Task[], lang: Lang): Promise<void> {
           notifications: pending.notifications.map((n) => ({ id: n.id })),
         });
       }
+
+      // 设置页开关关闭：上一步已清空通知队列，这里直接返回，不再写入新提醒
+      if (!remindersEnabledNow()) return;
 
       const plans: ReminderPlan[] = buildReminderPlans(tasks, Date.now(), todayStr(), lang);
       if (plans.length === 0) return;

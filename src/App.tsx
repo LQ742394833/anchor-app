@@ -173,9 +173,19 @@ export function App() {
   useEffect(() => {
     if (!hydrated || loadError) return;
     const state = useWorkbench.getState();
-    void import('@/services/reminders').then((m) =>
-      m.rescheduleReminders(state.workspace.tasks, state.prefs.lang),
-    );
+    void import('@/services/reminders').then(async (m) => {
+      // 旧数据迁移：remindersEnabled 为 undefined（1.9.0 之前无此开关）时，
+      // 按「已授予系统通知权限」推断为已开启，避免老用户升级后提醒被静默停掉。
+      // 用户主动关掉会显式落库 false，不再命中这里。
+      if (state.prefs.remindersEnabled === undefined && m.remindersSupported()) {
+        const perm = await m.getReminderPermission();
+        await state.updatePrefs({ remindersEnabled: perm === 'granted' });
+      }
+      await m.rescheduleReminders(
+        useWorkbench.getState().workspace.tasks,
+        useWorkbench.getState().prefs.lang,
+      );
+    });
   }, [hydrated, loadError, today]);
 
   /* ---------- 自动同步监听（回到前台 / 联网） ---------- */

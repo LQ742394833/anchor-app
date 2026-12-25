@@ -120,6 +120,9 @@ export const DEFAULT_PREFS: UiPrefs = {
   uiAccent: 'green',
   lang: 'zh',
   fontScale: 'md',
+  hapticsEnabled: true,
+  // remindersEnabled 故意不写默认值：undefined 表示「旧数据未设置」，由启动校准按系统通知权限迁移；
+  // 若这里默认 false，会把已有通知权限的老用户升级后静默降级为关闭
   prefsVersion: PREFS_VERSION,
 };
 

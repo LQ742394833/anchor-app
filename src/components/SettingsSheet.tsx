@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Bell,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -7,9 +8,9 @@ import {
   Database,
   Download,
   FileText,
-  History,
   Image as ImageIcon,
   Info,
+  Languages,
   Loader2,
   Palette,
   RefreshCw,
@@ -18,6 +19,7 @@ import {
   Trash2,
   Type,
   Upload,
+  Vibrate,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { AccentColor, PoeticSkinId, ThemeMode } from '@/domain/types';
@@ -48,8 +50,10 @@ import {
   isNativeShell,
   openDownloadUrl,
   shouldShowUpdatePrompt,
+  type UpdateCheckResult,
 } from '@/services/updater';
 import { isIOSDevice, shareAppLink } from '@/lib/share';
+import { tapHaptic } from '@/lib/haptics';
 import {
   buildBackupFileName,
   downloadTextFile,
@@ -92,8 +96,8 @@ interface StorageStats {
 /** 各缓存分区标识 */
 type CachePartition = 'docs' | 'docBlobs' | 'assets' | 'runtime';
 
-/** 设置子页：null 表示分组主列表，其余为二级详情页 */
-type SettingPage = null | 'theme' | 'font' | 'storage' | 'about' | 'changelog';
+/** 设置子页：null 表示分组主列表，其余为二级详情页（更新日志已并入「关于锚点」，不再有独立子页） */
+type SettingPage = null | 'theme' | 'font' | 'storage' | 'about';
 
 /** 统计四类缓存的总占用字节数 */
 function totalBytes(stats: StorageStats): number {
@@ -105,98 +109,87 @@ function totalBytes(stats: StorageStats): number {
   );
 }
 
-/** 分组标题（卡片外的小字标题，对齐主流 App 设置页的分组名） */
+/** 分组标题（卡片外的小字标题，对齐 iOS Inset Grouped 分组名） */
 function SectionLabel(props: { children: ReactNode }) {
-  return (
-    <div
-      style={{
-        padding: '0 6px 6px',
-        fontSize: 'calc(12px * var(--fs))',
-        fontWeight: 600,
-        color: 'var(--text-3)',
-      }}
-    >
-      {props.children}
-    </div>
-  );
+  return <div className="m-slabel">{props.children}</div>;
 }
 
-/** 分组卡片容器（组内行用细分割线隔开） */
+/** 分组卡片容器（Inset Grouped：组内行用左缩进细分割线隔开，行高 52） */
 function GroupCard(props: { children: ReactNode }) {
-  return (
-    <div
-      className="ap-card"
-      style={{ padding: '0 14px', boxShadow: 'none', display: 'flex', flexDirection: 'column' }}
-    >
-      {props.children}
-    </div>
-  );
+  return <div className="m-igroup">{props.children}</div>;
 }
 
-/** 分组导航行：图标 + 标题 + 右侧当前值 + 箭头（点击进入二级页） */
+/** 分组导航行：彩色图标 + 标题 + 右侧当前值 + 可选红点 + 箭头（点击进入二级页） */
 function NavRow(props: {
   icon: ReactNode;
   title: string;
   value?: string;
-  divider?: boolean;
+  /** 图标主题色（CSS 颜色值）；不传则沿用强调色 */
+  tint?: string;
+  /** 右侧是否显示「有新版本」红点 */
+  dot?: boolean;
   onClick: () => void;
   ariaLabel?: string;
 }) {
-  const { icon, title, value, divider = true, onClick, ariaLabel } = props;
+  const { icon, title, value, tint, dot, onClick, ariaLabel } = props;
   return (
     <button
       type="button"
       onClick={onClick}
       aria-label={ariaLabel ?? title}
-      className="ap-tap"
-      style={{
-        width: '100%',
-        padding: '12px 0',
-        border: 0,
-        borderTop: divider ? '0.5px solid var(--hairline-soft)' : 'none',
-        background: 'transparent',
-        display: 'flex',
-        alignItems: 'center',
-        gap: 10,
-        textAlign: 'left',
-        cursor: 'pointer',
-        color: 'var(--text-1)',
-      }}
+      className="m-irow ap-tap"
     >
-      <span
-        style={{
-          width: 32,
-          height: 32,
-          borderRadius: 9,
-          display: 'grid',
-          placeItems: 'center',
-          flexShrink: 0,
-          background: 'var(--accent-soft)',
-          color: 'var(--accent)',
-        }}
-      >
+      <span className="m-irow-ic" style={tint ? ({ ['--ic' as string]: tint } as React.CSSProperties) : undefined}>
         {icon}
       </span>
-      <span style={{ flex: 1, minWidth: 0, fontSize: 'calc(13.5px * var(--fs))', fontWeight: 600 }}>
-        {title}
-      </span>
-      {value && (
-        <span
-          style={{
-            flexShrink: 0,
-            maxWidth: '48%',
-            fontSize: 'calc(12px * var(--fs))',
-            color: 'var(--text-3)',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {value}
-        </span>
-      )}
+      <b>{title}</b>
+      {value && <em>{value}</em>}
+      {dot && <span className="m-vdot" aria-label="有新版本" />}
       <ChevronRight size={15} strokeWidth={2} style={{ color: 'var(--text-4)', flexShrink: 0 }} />
     </button>
+  );
+}
+
+/** 分组开关行：图标 + 标题 + iOS 风格开关（触感反馈 / 本地待办提醒，直接切换不进二级页） */
+function SwitchRow(props: {
+  icon: ReactNode;
+  title: string;
+  tint?: string;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  const { icon, title, tint, checked, onChange } = props;
+  return (
+    <div
+      className="m-irow"
+      role="switch"
+      aria-checked={checked}
+      aria-label={title}
+      tabIndex={0}
+      onClick={() => onChange(!checked)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onChange(!checked);
+        }
+      }}
+      style={{ cursor: 'pointer' }}
+    >
+      <span className="m-irow-ic" style={tint ? ({ ['--ic' as string]: tint } as React.CSSProperties) : undefined}>
+        {icon}
+      </span>
+      <b>{title}</b>
+      <button
+        type="button"
+        className={`m-swt${checked ? ' on' : ''}`}
+        aria-label={title}
+        tabIndex={-1}
+        onClick={(e) => {
+          e.stopPropagation();
+          onChange(!checked);
+        }}
+      />
+    </div>
   );
 }
 
@@ -214,7 +207,7 @@ function SettingRow(props: {
   return (
     <div
       style={{
-        padding: '12px 0',
+        padding: '12px 14px',
         borderTop: divider ? '0.5px solid var(--hairline-soft)' : 'none',
         display: 'flex',
         flexDirection: stacked ? 'column' : 'row',
@@ -308,7 +301,7 @@ function StorageRow(props: {
   return (
     <div
       style={{
-        padding: '12px 0',
+        padding: '12px 14px',
         borderTop: divider ? '0.5px solid var(--hairline-soft)' : 'none',
         display: 'flex',
         alignItems: 'center',
@@ -422,6 +415,10 @@ export function SettingsSheet(props: {
   const backupInputRef = useRef<HTMLInputElement | null>(null);
   /** 回收站抽屉开关 */
   const [trashOpen, setTrashOpen] = useState(false);
+  /** 启动期检查到的新版本（仅原生壳且未被忽略时有值，用于「关于锚点」红点与版本与更新卡） */
+  const [availableVersion, setAvailableVersion] = useState<UpdateCheckResult | null>(null);
+  /** 历史版本列表中展开的版本号（null 表示全部折叠） */
+  const [expandedVersion, setExpandedVersion] = useState<string | null>(null);
 
   // 每次打开抽屉回到主列表，避免停留在上次的二级页
   useEffect(() => {
@@ -470,6 +467,24 @@ export function SettingsSheet(props: {
     const [cache, runtime] = await Promise.all([getCacheStats(), getRuntimeCacheStats()]);
     setStats({ cache, runtime });
   }, []);
+
+  // 静默检查更新：与 App 启动检查同口径（仅原生壳），失败不打扰用户
+  useEffect(() => {
+    if (!native) return;
+    let cancelled = false;
+    void checkForAppUpdate()
+      .then((res) => {
+        if (cancelled) return;
+        if (!shouldShowUpdatePrompt({ available: res.available, version: res.version })) return;
+        setAvailableVersion(res);
+      })
+      .catch(() => {
+        // 无网 / API 限流等失败静默处理
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [native]);
 
   // 每次打开设置时重新统计；打开期间同步更新会改变缓存，因此同时依赖 open 与 syncState.lastSyncAt
   useEffect(() => {
@@ -621,7 +636,6 @@ export function SettingsSheet(props: {
     font: '字体设置',
     storage: '存储空间',
     about: '关于锚点',
-    changelog: '更新日志',
   };
 
   return (
@@ -666,43 +680,106 @@ export function SettingsSheet(props: {
             gap: 18,
           }}
         >
-          {/* ================= 分组主列表 ================= */}
+          {/* ================= 分组主列表（iOS Inset Grouped 四组） ================= */}
           {page === null && (
             <>
-              {/* 外观与偏好 */}
+              {/* 外观 */}
               <div>
-                <SectionLabel>外观与偏好</SectionLabel>
+                <SectionLabel>外观</SectionLabel>
                 <GroupCard>
                   <NavRow
-                    divider={false}
                     icon={<Palette size={17} strokeWidth={1.9} />}
+                    tint="#D2AA6B"
                     title="主题设置"
                     value={`${THEME_MODE_LABEL[prefs.theme]} · ${skinPreset.nameZh}`}
                     onClick={() => setPage('theme')}
                   />
                   <NavRow
                     icon={<Type size={17} strokeWidth={1.9} />}
+                    tint="#4A9BFF"
                     title="字体设置"
                     value={FONT_SCALE_LABEL[prefs.fontScale]}
                     onClick={() => setPage('font')}
                   />
+                  <NavRow
+                    icon={<Languages size={17} strokeWidth={1.9} />}
+                    tint="#57C08A"
+                    title="语言"
+                    value={prefs.lang === 'en' ? 'English' : '简体中文'}
+                    onClick={() => {
+                      void updatePrefs({ lang: prefs.lang === 'en' ? 'zh' : 'en' });
+                      showToast(prefs.lang === 'en' ? '已切换为简体中文' : 'Switched to English');
+                    }}
+                  />
                 </GroupCard>
               </div>
 
-              {/* 数据与存储 */}
+              {/* 系统 */}
               <div>
-                <SectionLabel>数据与存储</SectionLabel>
+                <SectionLabel>系统</SectionLabel>
                 <GroupCard>
+                  {/* 本地待办提醒：仅原生壳支持系统本地通知，PWA 环境直接给出说明 */}
+                  <SwitchRow
+                    icon={<Bell size={17} strokeWidth={1.9} />}
+                    tint="#E0AE60"
+                    title="本地待办提醒"
+                    checked={!!prefs.remindersEnabled}
+                    onChange={(next) => {
+                      if (next && !native) {
+                        showToast('网页端不支持系统本地通知，请使用 Android 原生端', 'err');
+                        return;
+                      }
+                      void (async () => {
+                        // 开启时先申请系统通知权限：未授权直接不落库，避免开关显示开而实际无提醒
+                        if (next) {
+                          const m = await import('@/services/reminders');
+                          const perm = await m.requestReminderPermission();
+                          if (perm !== 'granted') {
+                            showToast('未授予通知权限，无法开启本地待办提醒', 'err');
+                            return;
+                          }
+                        }
+                        await updatePrefs({ remindersEnabled: next });
+                        // 开关落库后立即全量重排：开启写入最新计划，关闭由重排内部清空队列
+                        const m = await import('@/services/reminders');
+                        await m.rescheduleReminders(
+                          useWorkbench.getState().workspace.tasks,
+                          useWorkbench.getState().prefs.lang,
+                        );
+                        tapHaptic();
+                        showToast(next ? '已开启本地待办提醒' : '已关闭本地待办提醒');
+                      })();
+                    }}
+                  />
+                  <SwitchRow
+                    icon={<Vibrate size={17} strokeWidth={1.9} />}
+                    tint="#A98BD6"
+                    title="触感反馈"
+                    checked={prefs.hapticsEnabled !== false}
+                    onChange={(next) => {
+                      // 切换本身按目标值给一次触感：开启时能立刻感知，关闭时不震
+                      tapHaptic(8, next);
+                      void updatePrefs({ hapticsEnabled: next });
+                    }}
+                  />
                   <NavRow
-                    divider={false}
                     icon={<Cloud size={17} strokeWidth={1.9} />}
+                    tint="#6FA8DC"
                     title={`${syncProviderLabel} 同步设置`}
                     value={configured ? `${syncConfig.repo} · ${syncConfig.branch}` : '尚未配置'}
                     onClick={onOpenSync}
                     ariaLabel={`${syncProviderLabel} 同步设置`}
                   />
+                </GroupCard>
+              </div>
+
+              {/* 数据 */}
+              <div>
+                <SectionLabel>数据</SectionLabel>
+                <GroupCard>
                   <NavRow
                     icon={<Database size={17} strokeWidth={1.9} />}
+                    tint="#8094A4"
                     title="存储空间"
                     value={total === null ? '…' : formatBytes(total)}
                     onClick={() => setPage('storage')}
@@ -710,6 +787,7 @@ export function SettingsSheet(props: {
                   {/* 回收站：软删除的待办与随手记可恢复或彻底删除 */}
                   <NavRow
                     icon={<RotateCcw size={17} strokeWidth={1.9} />}
+                    tint="#EC7872"
                     title="回收站"
                     value={trashCount > 0 ? `${trashCount} 条` : '空'}
                     onClick={() => setTrashOpen(true)}
@@ -718,6 +796,7 @@ export function SettingsSheet(props: {
                   {/* 本地备份：导出为 JSON（不含令牌）；从备份恢复覆盖本机数据 */}
                   <NavRow
                     icon={<Download size={17} strokeWidth={1.9} />}
+                    tint="#D2AA6B"
                     title="导出备份"
                     value="JSON · 不含令牌"
                     onClick={handleExportBackup}
@@ -725,6 +804,7 @@ export function SettingsSheet(props: {
                   />
                   <NavRow
                     icon={<Upload size={17} strokeWidth={1.9} />}
+                    tint="#D2AA6B"
                     title="从备份恢复"
                     value="覆盖本机数据"
                     onClick={() => backupInputRef.current?.click()}
@@ -746,62 +826,32 @@ export function SettingsSheet(props: {
                 </GroupCard>
               </div>
 
-              {/* 关于 */}
+              {/* 关于：关于锚点与当前版本合并为单行，右侧显示版本号 + 有新版本时的红点 */}
               <div>
                 <SectionLabel>关于</SectionLabel>
                 <GroupCard>
                   <NavRow
-                    divider={false}
                     icon={<Info size={17} strokeWidth={1.9} />}
+                    tint="#8094A4"
                     title="关于锚点"
-                    value={native ? '原生端' : 'PWA'}
-                    onClick={() => setPage('about')}
-                  />
-                  <NavRow
-                    icon={<History size={17} strokeWidth={1.9} />}
-                    title="当前版本"
                     value={formatCurrentVersion()}
-                    onClick={() => setPage('changelog')}
-                    ariaLabel="当前版本与更新日志"
+                    dot={!!availableVersion}
+                    onClick={() => setPage('about')}
+                    ariaLabel="关于锚点与版本信息"
                   />
                   {/* 仅 iOS 显示：调起系统分享面板，把 PWA 链接直接发给微信好友 */}
                   {showShare && (
                     <button
                       type="button"
                       onClick={() => void handleShare()}
-                      className="ap-tap"
-                      style={{
-                        width: '100%',
-                        padding: '12px 0',
-                        border: 0,
-                        borderTop: '0.5px solid var(--hairline-soft)',
-                        background: 'transparent',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 10,
-                        textAlign: 'left',
-                        cursor: 'pointer',
-                        color: 'var(--text-1)',
-                      }}
+                      className="m-irow ap-tap"
                     >
-                      <span
-                        style={{
-                          width: 32,
-                          height: 32,
-                          borderRadius: 9,
-                          display: 'grid',
-                          placeItems: 'center',
-                          flexShrink: 0,
-                          background: 'var(--accent-soft)',
-                          color: 'var(--accent)',
-                        }}
-                      >
+                      <span className="m-irow-ic" style={{ ['--ic' as string]: '#6FA8DC' } as React.CSSProperties}>
                         <Share2 size={17} strokeWidth={1.9} />
                       </span>
-                      <span style={{ flex: 1, minWidth: 0, fontSize: 'calc(13.5px * var(--fs))', fontWeight: 600 }}>
-                        分享给好友
-                      </span>
-                      <span style={{ fontSize: 'calc(12px * var(--fs))', color: 'var(--text-3)' }}>发给微信好友</span>
+                      <b>分享给好友</b>
+                      <em>发给微信好友</em>
+                      <ChevronRight size={15} strokeWidth={2} style={{ color: 'var(--text-4)', flexShrink: 0 }} />
                     </button>
                   )}
                 </GroupCard>
@@ -970,7 +1020,7 @@ export function SettingsSheet(props: {
               <GroupCard>
                 <div
                   style={{
-                    padding: '12px 0',
+                    padding: '12px 14px',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
@@ -1072,189 +1122,320 @@ export function SettingsSheet(props: {
           {/* ================= 关于锚点 ================= */}
           {page === 'about' && (
             <>
-              <GroupCard>
-                <SettingRow divider={false} title="应用" desc="Anchor 移动端 · 离线优先的个人工作台">
-                  <span style={{ fontSize: 'calc(12px * var(--fs))', color: 'var(--text-3)' }}>
-                    {native ? 'Android 原生端' : 'PWA 网页应用'}
-                  </span>
-                </SettingRow>
-                <SettingRow title="当前版本" desc={currentChangelog ? currentChangelog.title : undefined}>
-                  <button
-                    type="button"
-                    className="ap-tap"
-                    onClick={() => setPage('changelog')}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 2,
-                      fontSize: 'calc(12.5px * var(--fs))',
-                      fontWeight: 600,
-                      color: 'var(--accent)',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {formatCurrentVersion()}
-                    <ChevronRight size={14} strokeWidth={2} />
-                  </button>
-                </SettingRow>
-                <SettingRow
-                  title="更新方式"
-                  desc={native ? '从 GitHub Releases 下载安装包覆盖安装' : 'PWA 自动更新，重开或下拉刷新即可'}
-                >
-                  {native ? (
-                    <button
-                      type="button"
-                      onClick={() => void handleCheckUpdate()}
-                      disabled={checking}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 5,
-                        border: '0.5px solid var(--hairline)',
-                        background: 'var(--bg-subtle)',
-                        borderRadius: 999,
-                        padding: '7px 12px',
-                        fontSize: 'calc(12px * var(--fs))',
-                        fontWeight: 600,
-                        color: 'var(--text-1)',
-                        cursor: checking ? 'default' : 'pointer',
-                        opacity: checking ? 0.6 : 1,
-                      }}
-                    >
-                      <RefreshCw size={12} strokeWidth={2} className={checking ? 'ap-spin' : undefined} />
-                      {checking ? '检查中' : '检查更新'}
-                    </button>
-                  ) : (
-                    <span style={{ fontSize: 'calc(12px * var(--fs))', color: 'var(--text-3)' }}>自动</span>
-                  )}
-                </SettingRow>
-              </GroupCard>
-
+              {/* 品牌头：真实应用图标 + 名称 + 当前版本 */}
               <div
                 style={{
                   display: 'flex',
-                  alignItems: 'flex-start',
+                  flexDirection: 'column',
+                  alignItems: 'center',
                   gap: 6,
-                  fontSize: 'calc(11px * var(--fs))',
-                  color: 'var(--text-3)',
-                  lineHeight: 1.55,
+                  padding: '14px 0 18px',
                 }}
               >
-                <Check size={13} strokeWidth={2} style={{ flexShrink: 0, color: 'var(--accent)', marginTop: 2 }} />
-                <span>点击「当前版本」可查看各版本的更新与变更记录。</span>
+                <img
+                  src="/app-icon.png"
+                  alt="Anchor 锚点"
+                  width={72}
+                  height={72}
+                  style={{
+                    width: 72,
+                    height: 72,
+                    borderRadius: 18,
+                    display: 'block',
+                    boxShadow: '0 8px 22px rgba(0, 0, 0, 0.22)',
+                  }}
+                />
+                <b style={{ fontSize: 'calc(16px * var(--fs))', fontWeight: 700, color: 'var(--text-1)' }}>
+                  Anchor 锚点
+                </b>
+                <span style={{ fontSize: 'calc(12.5px * var(--fs))', color: 'var(--text-3)' }}>
+                  v{versionNumber}
+                </span>
+              </div>
+
+              <div>
+                <SectionLabel>版本与更新</SectionLabel>
+                {availableVersion ? (
+                  <>
+                    <div
+                      style={{
+                        marginTop: 2,
+                        background: 'var(--accent-soft)',
+                        border: '1px solid var(--accent)',
+                        borderRadius: 14,
+                        padding: '13px 14px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span
+                          style={{
+                            width: 8,
+                            height: 8,
+                            borderRadius: '50%',
+                            background: 'var(--accent)',
+                            flexShrink: 0,
+                          }}
+                        />
+                        <b style={{ fontSize: 'calc(13.5px * var(--fs))', fontWeight: 700, color: 'var(--text-1)' }}>
+                          发现新版本 v{availableVersion.version}
+                        </b>
+                        <span
+                          style={{
+                            marginLeft: 'auto',
+                            fontSize: 'calc(10.5px * var(--fs))',
+                            fontWeight: 600,
+                            color: 'var(--accent)',
+                            border: '1px solid var(--accent)',
+                            borderRadius: 7,
+                            padding: '1px 7px',
+                          }}
+                        >
+                          建议更新
+                        </span>
+                      </div>
+                      {!!availableVersion.body && (
+                        <div
+                          style={{
+                            fontSize: 'calc(12px * var(--fs))',
+                            color: 'var(--text-2)',
+                            lineHeight: 1.6,
+                            marginTop: 6,
+                            whiteSpace: 'pre-wrap',
+                          }}
+                        >
+                          {availableVersion.body.slice(0, 400)}
+                        </div>
+                      )}
+                      <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
+                        <button
+                          type="button"
+                          className="ap-tap"
+                          onClick={() => void handleCheckUpdate()}
+                          disabled={checking}
+                          style={{
+                            flex: 1,
+                            padding: '9px 12px',
+                            borderRadius: 11,
+                            border: '0.5px solid var(--line)',
+                            background: 'var(--surface)',
+                            color: 'var(--text-1)',
+                            fontSize: 'calc(12.5px * var(--fs))',
+                            fontWeight: 600,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 5,
+                            cursor: checking ? 'default' : 'pointer',
+                            opacity: checking ? 0.6 : 1,
+                          }}
+                        >
+                          <RefreshCw size={13} strokeWidth={2} className={checking ? 'ap-spin' : undefined} />
+                          {checking ? '检查中' : '检查更新'}
+                        </button>
+                        <button
+                          type="button"
+                          className="ap-tap"
+                          onClick={() => {
+                            const url = availableVersion.downloadUrl || availableVersion.htmlUrl;
+                            if (url) void openDownloadUrl(url);
+                          }}
+                          style={{
+                            flex: 1,
+                            padding: '9px 12px',
+                            borderRadius: 11,
+                            border: 0,
+                            background: 'var(--accent)',
+                            color: 'var(--accent-ink)',
+                            fontSize: 'calc(12.5px * var(--fs))',
+                            fontWeight: 700,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 5,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <Download size={13} strokeWidth={2.2} />
+                          下载并安装
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <GroupCard>
+                      <SettingRow
+                        divider={false}
+                        title={native ? '从 GitHub Releases 下载安装包覆盖安装' : 'PWA 自动更新，重开或下拉刷新即可'}
+                        desc={currentChangelog ? `当前版本 v${versionNumber} · ${currentChangelog.title}` : `当前版本 v${versionNumber}`}
+                      >
+                        {native ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleCheckUpdate()}
+                            disabled={checking}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 5,
+                              border: '0.5px solid var(--line)',
+                              background: 'var(--bg-subtle)',
+                              borderRadius: 999,
+                              padding: '7px 12px',
+                              fontSize: 'calc(12px * var(--fs))',
+                              fontWeight: 600,
+                              color: 'var(--text-1)',
+                              cursor: checking ? 'default' : 'pointer',
+                              opacity: checking ? 0.6 : 1,
+                            }}
+                          >
+                            <RefreshCw size={12} strokeWidth={2} className={checking ? 'ap-spin' : undefined} />
+                            {checking ? '检查中' : '检查更新'}
+                          </button>
+                        ) : (
+                          <span style={{ fontSize: 'calc(12px * var(--fs))', color: 'var(--text-3)' }}>自动</span>
+                        )}
+                      </SettingRow>
+                    </GroupCard>
+                  </>
+                )}
+              </div>
+
+              {/* 历史版本：当前版本默认折叠标题行，点其他版本展开详情 */}
+              <div>
+                <SectionLabel>历史版本</SectionLabel>
+                {CHANGELOG.map((entry) => {
+                  const isCurrent = entry.version === versionNumber;
+                  const open = expandedVersion === entry.version;
+                  return (
+                    <div key={entry.version} style={{ marginBottom: 10 }}>
+                      <button
+                        type="button"
+                        className="m-igroup ap-tap"
+                        onClick={() => setExpandedVersion((prev) => (prev === entry.version ? null : entry.version))}
+                        aria-expanded={open}
+                        style={{
+                          width: '100%',
+                          padding: '12px 13px',
+                          textAlign: 'left',
+                          cursor: 'pointer',
+                          border: 0,
+                          background: 'var(--card-grad)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 8,
+                        }}
+                      >
+                        {isCurrent && (
+                          <i
+                            style={{
+                              width: 7,
+                              height: 7,
+                              borderRadius: '50%',
+                              background: 'var(--accent)',
+                              display: 'inline-block',
+                              flexShrink: 0,
+                            }}
+                          />
+                        )}
+                        <b
+                          className="ap-din"
+                          style={{ fontSize: 'calc(13px * var(--fs))', fontWeight: 700, color: 'var(--text-1)' }}
+                        >
+                          {entry.version}
+                        </b>
+                        <span style={{ fontSize: 'calc(11.5px * var(--fs))', color: 'var(--text-3)' }}>
+                          {isCurrent ? `当前版本 · ${entry.date}` : entry.date}
+                        </span>
+                        <ChevronRight
+                          size={14}
+                          strokeWidth={2}
+                          style={{
+                            marginLeft: 'auto',
+                            color: 'var(--text-4)',
+                            transform: open ? 'rotate(90deg)' : 'none',
+                            transition: 'transform 160ms ease',
+                          }}
+                        />
+                      </button>
+                      {open && (
+                        <div
+                          style={{
+                            padding: '12px 13px 4px',
+                            border: '1px solid var(--hairline-soft)',
+                            borderTop: 0,
+                            borderRadius: '0 0 14px 14px',
+                            background: 'var(--card-grad)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 8,
+                          }}
+                        >
+                          <span
+                            style={{
+                              fontSize: 'calc(13px * var(--fs))',
+                              fontWeight: 600,
+                              color: 'var(--text-1)',
+                            }}
+                          >
+                            {entry.title}
+                          </span>
+                          {entry.items.map((item, i) => {
+                            const tone =
+                              item.type === 'feat'
+                                ? { bg: 'var(--accent-soft)', fg: 'var(--accent)' }
+                                : item.type === 'fix'
+                                  ? { bg: 'var(--status-red-soft)', fg: 'var(--status-red)' }
+                                  : { bg: 'var(--bg-subtle)', fg: 'var(--text-2)' };
+                            return (
+                              <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                                <span
+                                  style={{
+                                    flexShrink: 0,
+                                    marginTop: 1,
+                                    padding: '1px 6px',
+                                    borderRadius: 6,
+                                    background: tone.bg,
+                                    color: tone.fg,
+                                    fontSize: 'calc(10.5px * var(--fs))',
+                                    fontWeight: 600,
+                                  }}
+                                >
+                                  {CHANGELOG_TYPE_LABEL[item.type]}
+                                </span>
+                                <span
+                                  style={{
+                                    fontSize: 'calc(12px * var(--fs))',
+                                    lineHeight: 1.6,
+                                    color: 'var(--text-2)',
+                                  }}
+                                >
+                                  {item.text}
+                                </span>
+                              </div>
+                            );
+                          })}
+                          <div style={{ height: 8 }} />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div
+                style={{
+                  fontSize: 'calc(11.5px * var(--fs))',
+                  color: 'var(--text-3)',
+                  marginTop: 2,
+                  textAlign: 'center',
+                }}
+              >
+                © 2026 Anchor · 与 PC 端 v1.8.3 数据互通
               </div>
             </>
           )}
 
-          {/* ================= 更新日志 ================= */}
-          {page === 'changelog' && (
-            <>
-              {CHANGELOG.map((entry, idx) => {
-                const isCurrent = entry.version === versionNumber;
-                return (
-                  <div key={entry.version} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, paddingLeft: 2 }}>
-                      <span
-                        className="ap-din"
-                        style={{
-                          fontSize: 'calc(14px * var(--fs))',
-                          fontWeight: 700,
-                          color: 'var(--text-1)',
-                        }}
-                      >
-                        v{entry.version}
-                      </span>
-                      {isCurrent && (
-                        <span
-                          style={{
-                            padding: '1px 8px',
-                            borderRadius: 999,
-                            background: 'var(--accent)',
-                            color: 'var(--accent-ink)',
-                            fontSize: 'calc(10.5px * var(--fs))',
-                            fontWeight: 700,
-                          }}
-                        >
-                          当前版本
-                        </span>
-                      )}
-                      {idx === 0 && !isCurrent && (
-                        <span
-                          style={{
-                            padding: '1px 8px',
-                            borderRadius: 999,
-                            background: 'var(--accent-soft)',
-                            color: 'var(--accent)',
-                            fontSize: 'calc(10.5px * var(--fs))',
-                            fontWeight: 700,
-                          }}
-                        >
-                          最新
-                        </span>
-                      )}
-                      <span
-                        style={{
-                          marginLeft: 'auto',
-                          fontSize: 'calc(11px * var(--fs))',
-                          color: 'var(--text-3)',
-                        }}
-                      >
-                        {entry.date}
-                      </span>
-                    </div>
-                    <GroupCard>
-                      <div style={{ padding: '12px 0', display: 'flex', flexDirection: 'column', gap: 8 }}>
-                        <span
-                          style={{
-                            fontSize: 'calc(13px * var(--fs))',
-                            fontWeight: 600,
-                            color: 'var(--text-1)',
-                          }}
-                        >
-                          {entry.title}
-                        </span>
-                        {entry.items.map((item, i) => {
-                          const tone =
-                            item.type === 'feat'
-                              ? { bg: 'var(--accent-soft)', fg: 'var(--accent)' }
-                              : item.type === 'fix'
-                                ? { bg: 'var(--status-red-soft)', fg: 'var(--status-red)' }
-                                : { bg: 'var(--bg-subtle)', fg: 'var(--text-2)' };
-                          return (
-                            <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-                              <span
-                                style={{
-                                  flexShrink: 0,
-                                  marginTop: 1,
-                                  padding: '1px 6px',
-                                  borderRadius: 6,
-                                  background: tone.bg,
-                                  color: tone.fg,
-                                  fontSize: 'calc(10.5px * var(--fs))',
-                                  fontWeight: 700,
-                                }}
-                              >
-                                {CHANGELOG_TYPE_LABEL[item.type]}
-                              </span>
-                              <span
-                                style={{
-                                  fontSize: 'calc(12px * var(--fs))',
-                                  lineHeight: 1.6,
-                                  color: 'var(--text-2)',
-                                }}
-                              >
-                                {item.text}
-                              </span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </GroupCard>
-                  </div>
-                );
-              })}
-            </>
-          )}
         </div>
       </BottomSheet>
 

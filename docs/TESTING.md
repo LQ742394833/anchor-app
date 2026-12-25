@@ -1,6 +1,6 @@
 # 测试与质量（TESTING）
 
-> 基线：v1.8.0。实测：`npx vitest run` → **33 个测试文件 / 298 个用例全部通过**（约 12 秒）；`npx tsc --noEmit` 通过。
+> 基线：v1.9.0。实测：`npx vitest run` → **33 个测试文件 / 298 个用例全部通过**（约 12 秒）；`npx tsc --noEmit` 通过。
 > 配套：[DEVELOPMENT.md](./DEVELOPMENT.md)（开发约定）、[SYNC-PROTOCOL.md](./SYNC-PROTOCOL.md) §9（同步单测索引）、[DEPLOYMENT.md](./DEPLOYMENT.md) §9（排错表）。
 
 ---
