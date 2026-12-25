@@ -1,0 +1,241 @@
+import { describe, expect, it } from 'vitest';
+import type { DocEntry } from '../docs';
+import {
+  MAX_PLANET_ZOOM,
+  MIN_PLANET_ZOOM,
+  buildKnowledgeGraphFromLocal,
+  buildPlanetLayoutNodes,
+  classifyPlanetArchetype,
+  computeArcControlPoint,
+  computeFitAllCamera,
+  computeGalaxyAnchors,
+  computePlanetVisualScale,
+  doesLabelBoxOverlap,
+  extractMarkdownDocTargets,
+  hashPathToSeed,
+  sampleQuadraticBezier,
+  screenToWorld,
+  seededNoise,
+  stepPlanetLayout,
+  worldToScreen,
+} from '../knowledgeGraph';
+
+function makeFile(relPath: string, size = 120, updatedAt = 1700000000000): DocEntry {
+  const parts = relPath.split('/');
+  return {
+    relPath,
+    name: parts[parts.length - 1],
+    isDir: false,
+    updatedAt,
+    size,
+  };
+}
+
+function makeDir(relPath: string): DocEntry {
+  const parts = relPath.split('/');
+  return {
+    relPath,
+    name: parts[parts.length - 1],
+    isDir: true,
+    updatedAt: 0,
+    size: 0,
+  };
+}
+
+describe('extractMarkdownDocTargets', () => {
+  it('解析相对链接、父目录跳转、尖括号含空格路径、标题与锚点，并跳过图片与代码块', () => {
+    const content = [
+      '# 概览',
+      '参考 [架构](./arch.md#设计) 和 [总纲](../index.md "总纲")。',
+      '还有 [带空格](<./my notes/spec (v1).md>) 以及 [手册](./manual.pdf)。',
+      '跳过图片 ![示意图](./arch.md) 与嵌套图片 ![[图]说明](./other.md)。',
+      '跳过外链 [官网](https://example.com/a.md) 与纯锚点 [本页](#概览)。',
+      '跳过行内代码 `[示例](./ignored.md)` 和 `` `[双反引号](./ignored2.md)` ``。',
+      '```md',
+      '[围栏内不解析](./fenced.md)',
+      '```',
+    ].join('\n');
+
+    const targets = extractMarkdownDocTargets('guide/start.md', content);
+    expect(targets).toEqual([
+      'guide/arch.md',
+      'index.md',
+      'guide/my notes/spec (v1).md',
+      'guide/manual.pdf',
+    ]);
+  });
+});
+
+describe('buildKnowledgeGraphFromLocal', () => {
+  it('合并 cachedDocs 与 linkIndex 构建节点、去重聚合边权并统计出入度', () => {
+    const docsTree: DocEntry[] = [
+      makeDir('guide'),
+      makeFile('index.md'),
+      makeFile('guide/arch.md'),
+      makeFile('guide/manual.pdf'),
+      makeFile('orphan.md'),
+      makeFile('assets/logo.png'), // 非受管文档，应忽略
+    ];
+
+    const payload = buildKnowledgeGraphFromLocal({
+      docsTree,
+      cachedDocs: {
+        // 含重复链接、自指链接、悬空链接
+        'index.md':
+          '[架构](./guide/arch.md) [再看架构](./guide/arch.md) [自己](./index.md) [不存在](./ghost.md)',
+      },
+      linkIndex: {
+        // index.md 已被 cachedDocs 覆盖，不应使用过期 linkIndex
+        'index.md': ['orphan.md'],
+        // guide/arch.md 未缓存正文，回退使用 linkIndex
+        'guide/arch.md': ['guide/manual.pdf', 'index.md'],
+      },
+    });
+
+    expect(payload.galaxies).toHaveLength(1);
+    expect(payload.galaxies[0].docCount).toBe(4);
+    expect(payload.nodes.map((n) => n.path).sort()).toEqual([
+      'guide/arch.md',
+      'guide/manual.pdf',
+      'index.md',
+      'orphan.md',
+    ]);
+
+    const edgeToArch = payload.edges.find(
+      (e) => e.source === 'index.md' && e.target === 'guide/arch.md',
+    );
+    expect(edgeToArch?.weight).toBe(2);
+    expect(payload.edges).toHaveLength(3);
+
+    const byPath = new Map(payload.nodes.map((n) => [n.path, n]));
+    expect(byPath.get('index.md')).toMatchObject({ outDegree: 1, inDegree: 1 });
+    expect(byPath.get('guide/arch.md')).toMatchObject({ outDegree: 2, inDegree: 1 });
+    expect(byPath.get('guide/manual.pdf')).toMatchObject({ isPdf: true, inDegree: 1, outDegree: 0 });
+    expect(byPath.get('orphan.md')).toMatchObject({ inDegree: 0, outDegree: 0 });
+  });
+
+  it('支持按顶层目录聚类为多个星系且保留跨目录边', () => {
+    const docsTree: DocEntry[] = [
+      makeFile('root.md'),
+      makeFile('design/a.md'),
+      makeFile('tech/b.md'),
+    ];
+    const payload = buildKnowledgeGraphFromLocal({
+      docsTree,
+      cachedDocs: {
+        'design/a.md': '[技术](../tech/b.md)',
+      },
+      clusterByFolder: true,
+    });
+
+    expect(payload.galaxies).toHaveLength(3);
+    expect(payload.edges).toEqual([{ source: 'design/a.md', target: 'tech/b.md', weight: 1 }]);
+  });
+});
+
+describe('classifyPlanetArchetype & 确定性种子', () => {
+  it('按入度/出度与 PDF 类型正确划分四种天体形态', () => {
+    expect(classifyPlanetArchetype({ isPdf: true, inDegree: 6, outDegree: 0 }).planetArchetype).toBe(
+      'crystal',
+    );
+    const hub = classifyPlanetArchetype({ isPdf: false, inDegree: 5, outDegree: 2 });
+    expect(hub.planetArchetype).toBe('gas-giant');
+    expect(hub.hasRing).toBe(true);
+    expect(hub.hasMoon).toBe(true);
+
+    const planet = classifyPlanetArchetype({ isPdf: false, inDegree: 1, outDegree: 1 });
+    expect(planet.planetArchetype).toBe('terrestrial');
+    expect(planet.hasRing).toBe(false);
+    expect(planet.hasMoon).toBe(true);
+
+    const rocky = classifyPlanetArchetype({ isPdf: false, inDegree: 0, outDegree: 0 });
+    expect(rocky.planetArchetype).toBe('rocky');
+    expect(rocky.hasRing).toBe(false);
+    expect(rocky.hasMoon).toBe(false);
+  });
+
+  it('hashPathToSeed 与 seededNoise 保持确定性且落在合法区间', () => {
+    const s1 = hashPathToSeed('guide/arch.md');
+    const s2 = hashPathToSeed('guide/arch.md');
+    expect(s1).toBe(s2);
+    expect(s1).toBeGreaterThanOrEqual(1);
+    expect(s1).toBeLessThanOrEqual(100000);
+
+    const n = seededNoise(s1);
+    expect(n).toBeGreaterThanOrEqual(0);
+    expect(n).toBeLessThan(1);
+  });
+});
+
+describe('布局、相机与几何辅助函数', () => {
+  it('buildPlanetLayoutNodes 增量保留既有节点坐标，stepPlanetLayout 驱动力导向并锁定拖拽节点', () => {
+    const payload = buildKnowledgeGraphFromLocal({
+      docsTree: [makeFile('a.md'), makeFile('b.md'), makeFile('c.md')],
+      cachedDocs: {
+        'a.md': '[b](./b.md) [c](./c.md)',
+        'b.md': '[c](./c.md)',
+      },
+    });
+    const anchors = computeGalaxyAnchors(payload.galaxies);
+    const anchorMap = new Map(anchors.map((a) => [a.id, a]));
+    const first = buildPlanetLayoutNodes(payload, anchors);
+
+    const pinned = first.nodeMap.get('a.md')!;
+    const pinnedX = pinned.baseX;
+    const pinnedY = pinned.baseY;
+
+    const speed = stepPlanetLayout({
+      nodes: first.nodes,
+      edges: payload.edges,
+      nodeMap: first.nodeMap,
+      anchorMap,
+      alpha: 0.9,
+      draggedPath: 'a.md',
+    });
+    expect(speed).toBeGreaterThan(0);
+    expect(pinned.baseX).toBe(pinnedX);
+    expect(pinned.baseY).toBe(pinnedY);
+
+    // 增量合并保留已有坐标
+    const second = buildPlanetLayoutNodes(payload, anchors, first.nodeMap);
+    expect(second.nodeMap.get('b.md')!.baseX).toBe(first.nodeMap.get('b.md')!.baseX);
+  });
+
+  it('computeFitAllCamera、坐标互转、贝塞尔曲线与标题碰撞检测口径正确', () => {
+    const payload = buildKnowledgeGraphFromLocal({
+      docsTree: [makeFile('a.md'), makeFile('b.md')],
+      cachedDocs: { 'a.md': '[b](./b.md)' },
+    });
+    const anchors = computeGalaxyAnchors(payload.galaxies);
+    const { nodes } = buildPlanetLayoutNodes(payload, anchors);
+
+    const cam = computeFitAllCamera(nodes, 390, 640);
+    expect(cam.scale).toBeGreaterThanOrEqual(MIN_PLANET_ZOOM);
+    expect(cam.scale).toBeLessThanOrEqual(MAX_PLANET_ZOOM);
+
+    const world = screenToWorld(180, 260, 390, 640, cam);
+    const back = worldToScreen(world.x, world.y, 390, 640, cam);
+    expect(back.x).toBeCloseTo(180, 5);
+    expect(back.y).toBeCloseTo(260, 5);
+
+    expect(computePlanetVisualScale(0.5)).toBeGreaterThan(1);
+    expect(computePlanetVisualScale(2.5)).toBeLessThan(1);
+
+    // 双向边控制点应分离为不同侧
+    const c1 = computeArcControlPoint(0, 0, 100, 0, true);
+    const c2 = computeArcControlPoint(100, 0, 0, 0, true);
+    expect(c1.cy).toBeCloseTo(-c2.cy, 5);
+    expect(Math.abs(c1.cy)).toBeGreaterThan(0);
+
+    const mid = sampleQuadraticBezier(0, 0, 50, 20, 100, 0, 0.5);
+    expect(mid.x).toBeCloseTo(50, 5);
+    expect(mid.y).toBeCloseTo(10, 5);
+    expect(Math.hypot(mid.ux, mid.uy)).toBeCloseTo(1, 5);
+
+    const boxA = { left: 10, right: 80, top: 20, bottom: 36 };
+    const boxOverlap = { left: 75, right: 120, top: 22, bottom: 38 };
+    const boxFar = { left: 200, right: 260, top: 20, bottom: 36 };
+    expect(doesLabelBoxOverlap(boxOverlap, [boxA])).toBe(true);
+    expect(doesLabelBoxOverlap(boxFar, [boxA])).toBe(false);
+  });
+});

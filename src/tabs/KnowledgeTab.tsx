@@ -45,6 +45,7 @@ import { isMarkdownDocPath } from '@/domain/docSync';
 import { dropZoneKey, resolveDropZone, type DropZone } from '@/domain/docDrag';
 import { DocReaderDrawer } from '@/components/DocReaderDrawer';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { KnowledgePlanetSheet, PlanetOrbitIcon } from '@/components/KnowledgePlanetSheet';
 import { MoveToSheet } from '@/components/MoveToSheet';
 import { BottomSheet, SheetHeader } from '@/components/sheet';
 
@@ -184,6 +185,8 @@ export function KnowledgeTab(props: {
   const [query, setQuery] = useState('');
   /** 当前打开的文档 relPath（null 表示未打开阅读抽屉） */
   const [readingRelPath, setReadingRelPath] = useState<string | null>(null);
+  /** 知识星球关系图谱全屏抽屉 */
+  const [planetOpen, setPlanetOpen] = useState(false);
   /** 待删除目标（操作菜单选定后弹确认框） */
   const [deleteTarget, setDeleteTarget] = useState<{ relPath: string; name: string; isDir: boolean; fileCount: number } | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -1256,6 +1259,30 @@ export function KnowledgeTab(props: {
           </div>
           <button
             type="button"
+            onClick={() => setPlanetOpen(true)}
+            aria-label="打开知识星球关系图谱"
+            className="ap-tap"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              flexShrink: 0,
+              padding: '9px 10px',
+              borderRadius: 10,
+              border: '0.5px solid var(--line)',
+              background: 'var(--surface)',
+              color: 'var(--text-1)',
+              fontSize: 'calc(12.5px * var(--fs))',
+              fontWeight: 600,
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <PlanetOrbitIcon size={15} />
+            星球
+          </button>
+          <button
+            type="button"
             onClick={() => setCreatorOpen(true)}
             aria-label="新建文档或目录"
             className="ap-tap"
@@ -2051,6 +2078,13 @@ export function KnowledgeTab(props: {
         danger
         onConfirm={() => void confirmDelete()}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      {/* 知识星球关系图谱全屏抽屉 */}
+      <KnowledgePlanetSheet
+        open={planetOpen}
+        onClose={() => setPlanetOpen(false)}
+        onOpenDoc={(relPath) => openDoc(relPath)}
       />
 
       {/* 文档阅读 / 编辑抽屉 */}
