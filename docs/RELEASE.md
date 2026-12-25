@@ -1,6 +1,6 @@
 # 发布手册（RELEASE）
 
-> 基线：v1.6.0（`package.json` `version` = `1.6.0`、`src/domain/changelog.ts` 首条 = `1.6.0`）。本文是一次正式发版的完整操作手册：改哪里、按什么顺序、怎么验、出问题怎么退。
+> 基线：v1.7.0（`package.json` `version` = `1.7.0`、`src/domain/changelog.ts` 首条 = `1.7.0`）。本文是一次正式发版的完整操作手册：改哪里、按什么顺序、怎么验、出问题怎么退。
 > 配套：[DEPLOYMENT.md](./DEPLOYMENT.md)（部署环境与排错）、[TESTING.md](./TESTING.md)（发版前测试与手工验收）、[DEVELOPMENT.md](./DEVELOPMENT.md)（依赖与提交约定）。
 
 ---
@@ -62,9 +62,9 @@ ls dist/pdf-cmaps | head                     # .bcmap 文件
 
 | 位置 | 字段 | 当前值 |
 | --- | --- | --- |
-| `package.json` | `"version"` | `1.6.0` |
-| `src/domain/changelog.ts` | `CHANGELOG[0].version` | `'1.6.0'` |
-| `README.md` | 顶部徽章 / 文中版本引用 / `docs/README.md` 顶部基线 | `1.6.0` |
+| `package.json` | `"version"` | `1.7.0` |
+| `src/domain/changelog.ts` | `CHANGELOG[0].version` | `'1.7.0'` |
+| `README.md` | 顶部徽章 / 文中版本引用 / `docs/README.md` 顶部基线 | `1.7.0` |
 
 > `vite.config.ts` 构建期把 `package.json` 的 `version` 注入 `import.meta.env.VITE_APP_VERSION`（CI 会用 tag 派生的版本覆盖）；`services/updater.ts` 的 `getAppVersionNumber / formatCurrentVersion` 读取它用于「关于锚点」与更新检查比较。**`changelog.ts` 首条找不到当前版本时，设置页「更新日志」的「当前版本」徽标会失效**。
 
@@ -74,7 +74,7 @@ ls dist/pdf-cmaps | head                     # .bcmap 文件
 
 ```ts
 {
-  version: '1.6.0',              // 不带前导 v，与 package.json 一致
+  version: '1.7.0',              // 不带前导 v，与 package.json 一致
   date: 'YYYY-MM-DD',            // 发布日期（本地日期）
   title: '一句话概括本版主题',
   items: [
@@ -161,7 +161,7 @@ CI（`.github/workflows/android-release.yml`，名称 **Android Release**）在 
 | 发布 | tag 触发时 `softprops/action-gh-release@v2`（`generate_release_notes: true`，非草稿非预发布） |
 | 清理 | `if: always()` 删除 `android/anchor-release.jks` 与 `android/keystore.properties` |
 
-> 版本号映射示例：`v1.5.0` → `versionCode = 1*10000 + 5*100 + 0 = 10500`。Android 要求新包 `versionCode` 严格递增——**补丁位不足 100**，`v1.5.100` 会与 `v1.6.0` 冲突（`10600`），补丁号不要超过 99。
+> 版本号映射示例：`v1.5.0` → `versionCode = 1*10000 + 5*100 + 0 = 10500`。Android 要求新包 `versionCode` 严格递增——**补丁位不足 100**，`v1.5.100` 会与 `v1.7.0` 冲突（`10600`），补丁号不要超过 99。
 
 ### 4.3 签名密钥与 Secrets
 

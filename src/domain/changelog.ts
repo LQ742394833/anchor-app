@@ -41,6 +41,16 @@ export const CHANGELOG_TYPE_LABEL: Record<ChangelogItem['type'], string> = {
  */
 export const CHANGELOG: ReadonlyArray<ChangelogEntry> = [
   {
+    version: '1.7.0',
+    date: '2026-12-25',
+    title: '目录浮层修复 + 交互细节打磨',
+    items: [
+      { type: 'fix', text: '修复知识库预览页「目录」悬浮面板错位、被正文裁切与遮挡的问题：面板改为固定在右上角的浮层，带半透明遮罩，点击空白处即可收起' },
+      { type: 'feat', text: '目录面板支持按标题层级缩进，层级结构一目了然' },
+      { type: 'opt', text: '与 Flutter 原生端版本号统一为 1.7.0' },
+    ],
+  },
+  {
     version: '1.6.0',
     date: '2026-12-25',
     title: '知识星球关系图谱 + 附件格式补齐',

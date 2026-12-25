@@ -327,17 +327,110 @@ export function DocReaderDrawer(props: { relPath: string | null; onClose: () => 
       />
 
       <div
-        className={isPdf ? undefined : 'm-scroll'}
         style={{
+          position: 'relative',
           flex: 1,
           minHeight: 0,
-          overflowY: isPdf ? 'hidden' : 'auto',
-          padding: isPdf ? '10px 16px 12px' : '10px 16px 24px',
           display: 'flex',
-          flexDirection: 'column',
-          gap: 10,
         }}
       >
+        {showToc && toc.length > 0 && !editing && (
+          <>
+            {/* 遮罩：点击空白处关闭目录，同时压暗正文避免目录与正文混在一起 */}
+            <div
+              aria-hidden="true"
+              onClick={() => setShowToc(false)}
+              style={{
+                position: 'absolute',
+                inset: 0,
+                zIndex: 6,
+                background: 'rgba(0, 0, 0, 0.28)',
+              }}
+            />
+            {/* 悬浮目录：脱离滚动流，贴右上角悬浮在正文之上，不再随内容被裁切或挤压 */}
+            <div
+              aria-label="文内目录"
+              role="dialog"
+              style={{
+                position: 'absolute',
+                top: 8,
+                right: 12,
+                zIndex: 7,
+                width: 'min(220px, 62vw)',
+                maxHeight: '52vh',
+                overflowY: 'auto',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 2,
+                padding: '8px 10px',
+                borderRadius: 12,
+                background: 'var(--surface)',
+                border: '0.5px solid var(--line)',
+                boxShadow: '0 10px 28px rgba(0,0,0,0.34)',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 6,
+                  marginBottom: 2,
+                  fontSize: 'calc(11px * var(--fs))',
+                  fontWeight: 600,
+                  color: 'var(--text-3)',
+                }}
+              >
+                <span>目录 · {toc.length}</span>
+                <button
+                  type="button"
+                  aria-label="关闭目录"
+                  onClick={() => setShowToc(false)}
+                  className="ap-tap"
+                  style={{ display: 'inline-flex', color: 'var(--text-3)', padding: 2 }}
+                >
+                  <X size={13} strokeWidth={2} />
+                </button>
+              </div>
+              {toc.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => jumpToHeading(item)}
+                  style={{
+                    border: 0,
+                    background: 'transparent',
+                    textAlign: 'left',
+                    padding: '5px 4px',
+                    paddingLeft: (item.level - 1) * 10 + 4,
+                    borderRadius: 6,
+                    fontSize: 'calc(12px * var(--fs))',
+                    color: 'var(--text-2)',
+                    cursor: 'pointer',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {item.text}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+
+        <div
+          className={isPdf ? undefined : 'm-scroll'}
+          style={{
+            flex: 1,
+            minHeight: 0,
+            overflowY: isPdf ? 'hidden' : 'auto',
+            padding: isPdf ? '10px 16px 12px' : '10px 16px 24px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
+          }}
+        >
         <div
           style={{
             display: 'flex',
@@ -452,86 +545,6 @@ export function DocReaderDrawer(props: { relPath: string | null; onClose: () => 
           </>
         ) : (
           <>
-            {/* 悬浮目录：sticky 高度 0 的包裹层不占布局，面板向右下浮在正文之上（滚动时保持吸顶） */}
-            {showToc && toc.length > 0 && (
-              <div
-                style={{
-                  position: 'sticky',
-                  top: 4,
-                  height: 0,
-                  display: 'flex',
-                  justifyContent: 'flex-end',
-                  zIndex: 5,
-                  pointerEvents: 'none',
-                }}
-              >
-                <div
-                  aria-label="文内目录"
-                  style={{
-                    pointerEvents: 'auto',
-                    width: 'min(210px, 60vw)',
-                    maxHeight: '46vh',
-                    overflowY: 'auto',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 2,
-                    padding: '8px 10px',
-                    borderRadius: 12,
-                    background: 'var(--surface)',
-                    border: '0.5px solid var(--line)',
-                    boxShadow: '0 8px 24px rgba(0,0,0,0.28)',
-                  }}
-                >
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 6,
-                      marginBottom: 2,
-                      fontSize: 'calc(11px * var(--fs))',
-                      fontWeight: 600,
-                      color: 'var(--text-3)',
-                    }}
-                  >
-                    <span>目录 · {toc.length}</span>
-                    <button
-                      type="button"
-                      aria-label="关闭目录"
-                      onClick={() => setShowToc(false)}
-                      className="ap-tap"
-                      style={{ display: 'inline-flex', color: 'var(--text-3)', padding: 2 }}
-                    >
-                      <X size={13} strokeWidth={2} />
-                    </button>
-                  </div>
-                  {toc.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => jumpToHeading(item)}
-                      style={{
-                        border: 0,
-                        background: 'transparent',
-                        textAlign: 'left',
-                        padding: '5px 4px',
-                        paddingLeft: (item.level - 1) * 10 + 4,
-                        borderRadius: 6,
-                        fontSize: 'calc(12px * var(--fs))',
-                        color: 'var(--text-2)',
-                        cursor: 'pointer',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {item.text}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
             {content.trim() ? (
               <div className="m-md-prose" dangerouslySetInnerHTML={{ __html: html }} />
             ) : (
@@ -562,6 +575,7 @@ export function DocReaderDrawer(props: { relPath: string | null; onClose: () => 
             </div>
           </>
         )}
+        </div>
       </div>
     </BottomSheet>
   );

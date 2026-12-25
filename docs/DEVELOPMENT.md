@@ -1,6 +1,6 @@
 # 开发指南（DEVELOPMENT）
 
-> 基线：v1.6.0。面向要动手改代码的人：环境怎么装、脚本干什么、代码写在哪一层、常见改动按什么路径落。
+> 基线：v1.7.0。面向要动手改代码的人：环境怎么装、脚本干什么、代码写在哪一层、常见改动按什么路径落。
 > 配套：[ARCHITECTURE.md](./ARCHITECTURE.md)（分层与目录）、[DATA-MODEL.md](./DATA-MODEL.md)（数据契约）、[SYNC-PROTOCOL.md](./SYNC-PROTOCOL.md)（同步协议）、[TESTING.md](./TESTING.md)（测试）、[THEMING.md](./THEMING.md)（主题）。
 > 文档索引见 [docs/README.md](./README.md)。
 

@@ -1,6 +1,6 @@
 # 部署手册（DEPLOYMENT）
 
-> 基线：v1.6.0。本文讲**怎么把锚点移动端跑起来、放在哪、怎么联网同步、出问题怎么查**：主力是 WorkBuddy 托管（在线 PWA），备选是 EdgeOne / Cloudflare 自托管 PWA，Android 走 GitHub Actions 自动构建 APK，iOS 用 Safari 添加到主屏幕。
+> 基线：v1.7.0。本文讲**怎么把锚点移动端跑起来、放在哪、怎么联网同步、出问题怎么查**：主力是 WorkBuddy 托管（在线 PWA），备选是 EdgeOne / Cloudflare 自托管 PWA，Android 走 GitHub Actions 自动构建 APK，iOS 用 Safari 添加到主屏幕。
 > 配套：[ARCHITECTURE.md](./ARCHITECTURE.md) §8（网络拓扑）、[SYNC-PROTOCOL.md](./SYNC-PROTOCOL.md) §7（通道与代理安全）、[RELEASE.md](./RELEASE.md)（发版流程）、[TESTING.md](./TESTING.md) §4（手工验收）。
 
 ---

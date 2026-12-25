@@ -1,6 +1,6 @@
 # 架构设计（ARCHITECTURE）
 
-> 基线：v1.6.0。本文说明工程怎么分层、一次启动发生什么、数据怎么流动、同一份前端产物如何以 PWA 与 Android APK 两种形态运行。
+> 基线：v1.7.0。本文说明工程怎么分层、一次启动发生什么、数据怎么流动、同一份前端产物如何以 PWA 与 Android APK 两种形态运行。
 > 配套：[DATA-MODEL.md](./DATA-MODEL.md)（数据结构与契约）、[SYNC-PROTOCOL.md](./SYNC-PROTOCOL.md)（同步协议）、[THEMING.md](./THEMING.md)（主题机制）。
 
 ---

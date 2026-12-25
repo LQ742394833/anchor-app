@@ -1,6 +1,6 @@
 # 数据模型与数据契约（DATA-MODEL）
 
-> 基线：v1.6.0。本文定义**仓库里有哪些文件、每个 JSON 长什么样、移动端能读写什么**，以及**本机 IndexedDB / localStorage 里存了什么**。
+> 基线：v1.7.0。本文定义**仓库里有哪些文件、每个 JSON 长什么样、移动端能读写什么**，以及**本机 IndexedDB / localStorage 里存了什么**。
 > 源码对应：`src/domain/types.ts`、`src/domain/merge.ts`、`src/storage/db.ts`、`src/app-types.ts`、`src/lib/backup.ts`、`src/domain/docs.ts`（`DocEntry`）。
 > 配套：[SYNC-PROTOCOL.md](./SYNC-PROTOCOL.md)（怎么同步这些数据）、[ARCHITECTURE.md](./ARCHITECTURE.md)（分层）。
 
