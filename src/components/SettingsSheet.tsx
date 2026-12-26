@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Bell,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Cloud,
   Database,
   Download,
@@ -50,6 +52,7 @@ import {
   getAppVersionNumber,
   isNativeShell,
   openDownloadUrl,
+  readIgnoredUpdateVersion,
   shouldShowUpdatePrompt,
   type UpdateCheckResult,
 } from '@/services/updater';
@@ -384,8 +387,22 @@ export function SettingsSheet(props: {
   polarity: 'light' | 'dark';
   /** 打开远程同步设置抽屉 */
   onOpenSync: () => void;
+  /** 打开时落到的子页：'main' 为分组主列表（默认），'about' 直达「关于锚点」（启动自动更新用） */
+  initialMode?: 'main' | 'about';
+  /** 打开后是否自动开始下载安装（仅原生壳且 initialUpdate 命中新版本时生效，同一次打开只触发一次） */
+  autoStartUpdate?: boolean;
+  /** 调用方已检查过的新版本结果：传入时不再重复请求，直接展示更新卡并供自动更新使用 */
+  initialUpdate?: UpdateCheckResult | null;
 }) {
-  const { open, onClose, polarity, onOpenSync } = props;
+  const {
+    open,
+    onClose,
+    polarity,
+    onOpenSync,
+    initialMode = 'main',
+    autoStartUpdate = false,
+    initialUpdate = null,
+  } = props;
   const prefs = useWorkbench((s) => s.prefs);
   const updatePrefs = useWorkbench((s) => s.updatePrefs);
   const syncConfig = useWorkbench((s) => s.syncConfig);
@@ -420,12 +437,24 @@ export function SettingsSheet(props: {
   const [availableVersion, setAvailableVersion] = useState<UpdateCheckResult | null>(null);
   /** 历史版本列表中展开的版本号（null 表示全部折叠） */
   const [expandedVersion, setExpandedVersion] = useState<string | null>(null);
+  /** 「关于锚点」页底部「更多 · 历史版本」折叠入口是否展开（默认折叠，只突出当前版本 / 更新卡） */
+  const [historyExpanded, setHistoryExpanded] = useState(false);
+  /** 更新包下载调起状态：idle 空闲 / opening 正在调起系统下载 / opened 已调起（等待用户在通知栏安装） */
+  const [updatePhase, setUpdatePhase] = useState<'idle' | 'opening' | 'opened'>('idle');
+  /** 自动更新单次触发标记（同一次打开只自动下载一次，避免重复调起） */
+  const autoStartGuardRef = useRef(false);
 
-  // 每次打开抽屉回到主列表，避免停留在上次的二级页
+  // 每次打开：按调用方指定落点进入子页（默认主列表；启动自动更新直达「关于锚点」），并复位临时状态
   useEffect(() => {
     if (!open) return;
-    setPage(null);
+    setPage(initialMode === 'about' ? 'about' : null);
     setRestoreCandidate(null);
+    setHistoryExpanded(false);
+    setUpdatePhase('idle');
+    autoStartGuardRef.current = false;
+    if (initialUpdate) setAvailableVersion(initialUpdate);
+    // 仅在开合切换时执行：落点 / 预置结果取打开那一刻的入参，后续手动切页不受影响
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   /** 导出本机数据为 JSON 备份文件（不含 Gitee 令牌） */
@@ -469,14 +498,17 @@ export function SettingsSheet(props: {
     setStats({ cache, runtime });
   }, []);
 
-  // 静默检查更新：与 App 启动检查同口径（仅原生壳），失败不打扰用户
+  // 静默检查更新：与 App 启动检查同口径（仅原生壳），失败不打扰用户；
+  // 调用方已预置 initialUpdate 时直接复用结果，不再重复请求 GitHub API
   useEffect(() => {
-    if (!native) return;
+    if (!native || initialUpdate) return;
     let cancelled = false;
     void checkForAppUpdate()
       .then((res) => {
         if (cancelled) return;
-        if (!shouldShowUpdatePrompt({ available: res.available, version: res.version })) return;
+        if (!shouldShowUpdatePrompt({ available: res.available, version: res.version, ignoredVersion: readIgnoredUpdateVersion() })) {
+          return;
+        }
         setAvailableVersion(res);
       })
       .catch(() => {
@@ -485,7 +517,7 @@ export function SettingsSheet(props: {
     return () => {
       cancelled = true;
     };
-  }, [native]);
+  }, [native, initialUpdate]);
 
   // 每次打开设置时重新统计；打开期间同步更新会改变缓存，因此同时依赖 open 与 syncState.lastSyncAt
   useEffect(() => {
@@ -493,19 +525,57 @@ export function SettingsSheet(props: {
     void refreshStats();
   }, [open, refreshStats, syncState.lastSyncAt]);
 
+  /**
+   * 调起新版本下载（原生壳经 Custom Tab / 系统浏览器下载 APK，完成后由通知栏拉起安装器）：
+   * 当前下载已在调起中时直接忽略，避免连点重复打开；返回是否已成功调起。
+   */
+  const startUpdateDownload = async (info: UpdateCheckResult): Promise<boolean> => {
+    if (updatePhase === 'opening') return false;
+    const url = info.downloadUrl || info.htmlUrl;
+    if (!url) {
+      showToast('该版本暂无可用安装包，请到 Releases 页面手动下载', 'err');
+      return false;
+    }
+    setUpdatePhase('opening');
+    try {
+      await openDownloadUrl(url);
+      setUpdatePhase('opened');
+      showToast(`已开始下载 v${info.version}，完成后在通知栏点击安装`, 'ok');
+      return true;
+    } catch (err) {
+      setUpdatePhase('idle');
+      showToast(`打开下载失败：${err instanceof Error ? err.message : String(err)}`, 'err');
+      return false;
+    }
+  };
+
+  // 启动自动更新：打开时已直达「关于锚点」且预置了新版本，则自动开始下载安装（每次打开只触发一次）
+  useEffect(() => {
+    if (!open || !autoStartUpdate || !native) return;
+    if (autoStartGuardRef.current) return;
+    const info = availableVersion ?? initialUpdate;
+    if (!info || !info.available || !(info.downloadUrl || info.htmlUrl)) return;
+    autoStartGuardRef.current = true;
+    void startUpdateDownload(info);
+    // 仅在「打开且预置结果就绪」时触发一次；后续手动点「下载并安装」走按钮回调
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, autoStartUpdate, native, availableVersion, initialUpdate]);
+
   /** 手动检查更新：有新版直接跳转下载，无新版给出提示 */
   const handleCheckUpdate = async () => {
     if (checking) return;
     setChecking(true);
     try {
       const res = await checkForAppUpdate();
-      if (!shouldShowUpdatePrompt({ available: res.available, version: res.version })) {
+      // 手动检查：不套用「忽略此版本」，只要高于当前版本就展示更新卡并引导下载
+      if (!res.available) {
         showToast('当前已是最新版本');
         return;
       }
-      const url = res.downloadUrl || res.htmlUrl;
-      showToast(`发现新版本 v${res.version}，正在打开下载…`);
-      await openDownloadUrl(url);
+      // 检查到新版本同步到状态：更新卡立即展示「发现新版本」与下载进度区
+      setAvailableVersion(res);
+      setHistoryExpanded(false);
+      await startUpdateDownload(res);
     } catch (err) {
       showToast(err instanceof Error ? err.message : '检查更新失败', 'err');
     } finally {
@@ -1218,12 +1288,30 @@ export function SettingsSheet(props: {
                           {availableVersion.body.slice(0, 400)}
                         </div>
                       )}
+                      {/* 下载进度区：自动更新 / 点击下载后展示流动进度条与状态说明 */}
+                      {updatePhase !== 'idle' && (
+                        <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          <div
+                            className="m-update-bar"
+                            role="progressbar"
+                            aria-label="正在下载新版本安装包"
+                            aria-valuetext={updatePhase === 'opening' ? '正在调起下载' : '已开始下载'}
+                          >
+                            <i />
+                          </div>
+                          <span style={{ fontSize: 'calc(11.5px * var(--fs))', color: 'var(--text-2)', lineHeight: 1.5 }}>
+                            {updatePhase === 'opening'
+                              ? '正在打开下载通道…'
+                              : '已开始下载，完成后在通知栏点击安装即可覆盖升级，本机数据不会丢失'}
+                          </span>
+                        </div>
+                      )}
                       <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
                         <button
                           type="button"
                           className="ap-tap"
                           onClick={() => void handleCheckUpdate()}
-                          disabled={checking}
+                          disabled={checking || updatePhase === 'opening'}
                           style={{
                             flex: 1,
                             padding: '9px 12px',
@@ -1238,7 +1326,7 @@ export function SettingsSheet(props: {
                             justifyContent: 'center',
                             gap: 5,
                             cursor: checking ? 'default' : 'pointer',
-                            opacity: checking ? 0.6 : 1,
+                            opacity: checking || updatePhase === 'opening' ? 0.6 : 1,
                           }}
                         >
                           <RefreshCw size={13} strokeWidth={2} className={checking ? 'ap-spin' : undefined} />
@@ -1247,10 +1335,8 @@ export function SettingsSheet(props: {
                         <button
                           type="button"
                           className="ap-tap"
-                          onClick={() => {
-                            const url = availableVersion.downloadUrl || availableVersion.htmlUrl;
-                            if (url) void openDownloadUrl(url);
-                          }}
+                          onClick={() => void startUpdateDownload(availableVersion)}
+                          disabled={updatePhase === 'opening'}
                           style={{
                             flex: 1,
                             padding: '9px 12px',
@@ -1264,11 +1350,16 @@ export function SettingsSheet(props: {
                             alignItems: 'center',
                             justifyContent: 'center',
                             gap: 5,
-                            cursor: 'pointer',
+                            cursor: updatePhase === 'opening' ? 'default' : 'pointer',
+                            opacity: updatePhase === 'opening' ? 0.72 : 1,
                           }}
                         >
-                          <Download size={13} strokeWidth={2.2} />
-                          下载并安装
+                          {updatePhase === 'opening' ? (
+                            <Loader2 size={13} strokeWidth={2.2} className="ap-spin" />
+                          ) : (
+                            <Download size={13} strokeWidth={2.2} />
+                          )}
+                          {updatePhase === 'opening' ? '下载中…' : updatePhase === 'opened' ? '重新打开下载' : '下载并安装'}
                         </button>
                       </div>
                     </div>
@@ -1276,10 +1367,19 @@ export function SettingsSheet(props: {
                 ) : (
                   <>
                     <GroupCard>
+                      {/* 当前版本：只展示版本号与当前版本标题，不铺开说明文案 */}
+                      <SettingRow divider={false} title="当前版本" desc={currentChangelog ? currentChangelog.title : '与 PC 端数据互通'}>
+                        <span
+                          className="ap-din"
+                          style={{ fontSize: 'calc(13px * var(--fs))', fontWeight: 700, color: 'var(--text-1)' }}
+                        >
+                          {formatCurrentVersion()}
+                        </span>
+                      </SettingRow>
+                      {/* 最新版本：原生端可立即检查并下载，PWA 由 Service Worker 自动更新 */}
                       <SettingRow
-                        divider={false}
-                        title={native ? '从 GitHub Releases 下载安装包覆盖安装' : 'PWA 自动更新，重开或下拉刷新即可'}
-                        desc={currentChangelog ? `当前版本 v${versionNumber} · ${currentChangelog.title}` : `当前版本 v${versionNumber}`}
+                        title="最新版本"
+                        desc={native ? '从 GitHub Releases 检查并下载安装包覆盖安装' : 'PWA 自动更新，重开或下拉刷新即可'}
                       >
                         {native ? (
                           <button
@@ -1313,10 +1413,43 @@ export function SettingsSheet(props: {
                 )}
               </div>
 
-              {/* 历史版本：当前版本默认折叠标题行，点其他版本展开详情 */}
-              <div>
-                <SectionLabel>历史版本</SectionLabel>
-                {CHANGELOG.map((entry) => {
+              {/* 历史版本入口：默认折叠为一行不显眼的小字按钮，展开后才渲染版本列表（当前版本带圆点、可逐条展开） */}
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: 10,
+                }}
+              >
+                <button
+                  type="button"
+                  className="ap-tap"
+                  onClick={() => {
+                    setHistoryExpanded((v) => !v);
+                    // 收起时同步清掉单条展开态，下次展开保持「当前版本默认折叠」的初始观感
+                    if (historyExpanded) setExpandedVersion(null);
+                  }}
+                  aria-expanded={historyExpanded}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 3,
+                    padding: '6px 10px',
+                    borderRadius: 10,
+                    fontSize: 'calc(11.5px * var(--fs))',
+                    fontWeight: 500,
+                    color: 'var(--text-4)',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {historyExpanded ? '收起 · 历史版本' : '更多 · 历史版本'}
+                  {historyExpanded ? <ChevronUp size={13} strokeWidth={2} /> : <ChevronDown size={13} strokeWidth={2} />}
+                </button>
+                {historyExpanded && (
+                  <div style={{ width: '100%' }}>
+                    <SectionLabel>历史版本</SectionLabel>
+                    {CHANGELOG.map((entry) => {
                   const isCurrent = entry.version === versionNumber;
                   const open = expandedVersion === entry.version;
                   return (
@@ -1433,6 +1566,8 @@ export function SettingsSheet(props: {
                     </div>
                   );
                 })}
+                  </div>
+                )}
               </div>
 
               <div

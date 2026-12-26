@@ -485,6 +485,16 @@
   --accent-soft: rgba(192, 200, 208, 0.20);
 }
 
+/* 强调色描边令牌（对齐原型 --accent-line）：由 --accent 派生，随主题 / 5 档强调色 / 10 套诗境自动适配；
+ * 用于热力图 1 档格描边等「强调色淡底 + 强调色细线」场景 */
+:root {
+  --accent-line: color-mix(in srgb, var(--accent) 34%, transparent);
+}
+:root[data-theme="light"],
+:root:not([data-theme="dark"]) {
+  --accent-line: color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
 /* ============================================================================
  * 十套固定古典诗境全局外壳令牌（v1.7.0 · 双属性正交：data-theme + data-skin）
  * 层叠优先级约定：

@@ -136,6 +136,14 @@ export function App() {
   const [docOpenRequest, setDocOpenRequest] = useState<{ relPath: string; seq: number } | null>(null);
   /** Android 原生壳的新版本检查结果（仅 available 时有值） */
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+  /** 设置面板打开时的落点与自动更新入参：启动自动更新命中新版本时直达「关于锚点」并自动开始下载 */
+  const [settingsLaunch, setSettingsLaunch] = useState<{
+    mode: 'main' | 'about';
+    autoUpdate: boolean;
+    info: UpdateCheckResult | null;
+  }>({ mode: 'main', autoUpdate: false, info: null });
+  /** 启动自动更新是否已触发过（保证只自动跳转 / 自动下载一次） */
+  const autoUpdateRef = useRef(false);
   /** 今日摘要浮层：每天首次打开且有待办时弹出一次 */
   const [digestOpen, setDigestOpen] = useState(false);
 
@@ -273,7 +281,7 @@ export function App() {
 
   /* ---------- Android 原生壳：启动后静默检查 GitHub Release 新版本 ---------- */
   useEffect(() => {
-    // PWA / 浏览器由 Service Worker 自动更新，不弹整包更新提示
+    // PWA / 浏览器由 Service Worker 自动更新，不弹整包更新提示、不做自动跳转
     if (!isNativeShell()) return;
     let cancelled = false;
     void checkForAppUpdate()
@@ -281,9 +289,16 @@ export function App() {
         if (cancelled) return;
         const ignored = readIgnoredUpdateVersion();
         if (!shouldShowUpdatePrompt({ available: res.available, version: res.version, ignoredVersion: ignored })) {
+          // 被忽略过的版本 / 已是最新：不打扰（不自动跳转、不弹横幅）
           return;
         }
         setUpdateInfo(res);
+        // 命中未忽略的新版本：自动打开设置并直达「关于锚点」，自动开始下载安装（只触发一次）
+        if (!autoUpdateRef.current) {
+          autoUpdateRef.current = true;
+          setSettingsLaunch({ mode: 'about', autoUpdate: true, info: res });
+          setSettingsOpen(true);
+        }
       })
       .catch(() => {
         // 启动静默检查失败不打扰用户（无网 / API 限流），下次启动会重试
@@ -527,7 +542,16 @@ export function App() {
               className={syncing ? 'ap-spin' : undefined}
             />
           </HeaderIconButton>
-          <HeaderIconButton label="设置" onClick={() => setSettingsOpen(true)}>
+          <HeaderIconButton
+            label="设置"
+            onClick={() => {
+              // 手动打开设置：回到默认主列表，不触发自动更新（除非启动自动更新已预置且尚未消费）
+              setSettingsLaunch((prev) =>
+                prev.autoUpdate ? prev : { mode: 'main', autoUpdate: false, info: null },
+              );
+              setSettingsOpen(true);
+            }}
+          >
             <Settings size={18} strokeWidth={1.9} />
           </HeaderIconButton>
         </div>
@@ -674,10 +698,18 @@ export function App() {
       {/* 全局浮层 */}
       <SettingsSheet
         open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
+        onClose={() => {
+          setSettingsOpen(false);
+          // 关闭设置后消费掉「启动自动更新」入参：下次手动打开回到普通主列表
+          setSettingsLaunch({ mode: 'main', autoUpdate: false, info: null });
+        }}
         polarity={polarity}
+        initialMode={settingsLaunch.mode}
+        autoStartUpdate={settingsLaunch.autoUpdate}
+        initialUpdate={settingsLaunch.info}
         onOpenSync={() => {
           setSettingsOpen(false);
+          setSettingsLaunch({ mode: 'main', autoUpdate: false, info: null });
           setSyncOpen(true);
         }}
       />

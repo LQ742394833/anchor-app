@@ -51,7 +51,8 @@ export function ScheduleTab(props: {
   }, []);
 
   const [selectedYmd, setSelectedYmd] = useState(today);
-  const [compactWeek, setCompactWeek] = useState(false);
+  /** 默认周视图（紧凑单周）：日历更矮，下方至少能露出 2 条任务；点「展开月历」才切到整月 */
+  const [compactWeek, setCompactWeek] = useState(true);
   const [showUnscheduled, setShowUnscheduled] = useState(false);
   const [sonarSeqMap, setSonarSeqMap] = useState<Record<string, number>>({});
   const sonarTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
@@ -68,7 +69,20 @@ export function ScheduleTab(props: {
   const viewMonth = selectedDate.getMonth();
 
   const projectMap = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
-  const monthWeeks = useMemo(() => buildMonthGrid(viewYear, viewMonth, 0), [viewYear, viewMonth]);
+  /**
+   * 月历只保留「与本月有交集」的周：buildMonthGrid 的 42 格（6 周）里，
+   * 首周整周属于上月或末周整周属于下月时整行裁剪掉，避免首尾出现整行空白日期。
+   */
+  const monthWeeks = useMemo(() => {
+    const all = buildMonthGrid(viewYear, viewMonth, 0);
+    const monthPrefix = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}`;
+    const inMonth = (week: string[]) => week.some((d) => d.startsWith(monthPrefix));
+    let first = 0;
+    let last = all.length - 1;
+    while (first < last && !inMonth(all[first])) first += 1;
+    while (last > first && !inMonth(all[last])) last -= 1;
+    return all.slice(first, last + 1);
+  }, [viewYear, viewMonth]);
   const weekDates = useMemo(() => buildWeekDates(selectedYmd, 0), [selectedYmd]);
 
   /** 当前可见网格内的任务圆点（按区间求交集，跨天长任务不会被截断） */
@@ -176,16 +190,16 @@ export function ScheduleTab(props: {
 
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-      {/* 日历头部 */}
+      {/* 日历头部：更紧凑的格高与行距，周视图下方至少能露出 2 条任务 */}
       <div
         className="m-glass-bar"
         style={{
-          padding: '10px 16px',
+          padding: '8px 16px 8px',
           flexShrink: 0,
           borderBottom: '1px solid var(--hairline-soft)',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
             <button
               type="button"
@@ -267,17 +281,29 @@ export function ScheduleTab(props: {
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', textAlign: 'center', marginBottom: 4 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', textAlign: 'center', marginBottom: 2 }}>
           {WEEKDAYS_ZH.map((w) => (
-            <div key={w} style={{ fontSize: 'calc(11px * var(--fs))', fontWeight: 500, color: 'var(--text-3)' }}>
+            <div
+              key={w}
+              style={{ fontSize: 'calc(10.5px * var(--fs))', lineHeight: 1.3, fontWeight: 500, color: 'var(--text-3)' }}
+            >
               {w}
             </div>
           ))}
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: compactWeek ? 3 : 2 }}>
           {gridCells.map((week, rIdx) => (
-            <div key={rIdx} style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 2 }}>
+            <div
+              key={rIdx}
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(7, 1fr)',
+                gap: compactWeek ? 4 : 2,
+                // 周视图每格显著更矮（约 58px）；月历保持紧凑行高，整月也不至于把任务列表推出屏外
+                gridAutoRows: compactWeek ? 58 : 44,
+              }}
+            >
               {week.map((cell) => {
                 const { ymd, dayNum, inMonth, lunarShort } = cell;
                 const isSelected = ymd === selectedYmd;
@@ -302,7 +328,7 @@ export function ScheduleTab(props: {
                     type="button"
                     onClick={() => setSelectedYmd(ymd)}
                     style={{
-                      padding: '4px 0',
+                      padding: compactWeek ? '2px 0' : '1px 0',
                       borderRadius: 10,
                       display: 'flex',
                       flexDirection: 'column',
@@ -312,13 +338,14 @@ export function ScheduleTab(props: {
                       background: cellBg,
                       border: cellBorder,
                       cursor: 'pointer',
+                      minHeight: 0,
                     }}
                   >
                     <span
                       className="ap-din"
                       style={{
-                        width: 24,
-                        height: 24,
+                        width: compactWeek ? 24 : 22,
+                        height: compactWeek ? 24 : 22,
                         borderRadius: '50%',
                         display: 'inline-flex',
                         alignItems: 'center',
@@ -335,9 +362,9 @@ export function ScheduleTab(props: {
                     {lunarShort && (
                       <span
                         style={{
-                          fontSize: 'calc(9.5px * var(--fs))',
-                          lineHeight: 1.2,
-                          marginTop: 1,
+                          fontSize: 'calc(9px * var(--fs))',
+                          lineHeight: compactWeek ? 1.15 : 1.05,
+                          marginTop: compactWeek ? 1 : 0,
                           maxWidth: '100%',
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
@@ -351,10 +378,10 @@ export function ScheduleTab(props: {
                     )}
                     <span
                       style={{
-                        width: 6,
-                        height: 6,
+                        width: 5,
+                        height: 5,
                         borderRadius: '50%',
-                        marginTop: 1,
+                        marginTop: compactWeek ? 2 : 1,
                         background: dotBg,
                       }}
                     />
@@ -369,7 +396,7 @@ export function ScheduleTab(props: {
       {/* 选中日日程列表 */}
       <div
         className="m-scroll"
-        style={{ flex: 1, overflowY: 'auto', padding: '12px 16px 112px', display: 'flex', flexDirection: 'column', gap: 12 }}
+        style={{ flex: 1, overflowY: 'auto', padding: '8px 16px 112px', display: 'flex', flexDirection: 'column', gap: 10 }}
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <div>

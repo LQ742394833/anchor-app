@@ -436,10 +436,10 @@ export function NotesTab(props: {
         className="m-fab-bottom ap-ease"
         style={{
           position: 'absolute',
-          right: 20,
-          width: 52,
-          height: 52,
-          borderRadius: '50%',
+          right: 18,
+          width: 44,
+          height: 44,
+          borderRadius: 999,
           border: 0,
           background: 'var(--accent)',
           color: 'var(--accent-ink)',
@@ -450,7 +450,7 @@ export function NotesTab(props: {
           cursor: 'pointer',
         }}
       >
-        <Plus size={24} strokeWidth={2.2} />
+        <Plus size={21} strokeWidth={2.2} />
       </button>
     </div>
   );

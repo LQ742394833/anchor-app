@@ -1202,7 +1202,7 @@ export function KnowledgeTab(props: {
     });
 
   return (
-    <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+    <div style={{ height: '100%', display: 'flex', flexDirection: 'column', position: 'relative' }}>
       {/* 头部：搜索 + 同步目录状态 + 展开控制 */}
       <div
         style={{
@@ -1439,7 +1439,7 @@ export function KnowledgeTab(props: {
                 color: 'var(--text-3)',
               }}
             >
-              未找到匹配的文档名
+              未找到匹配的文档
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -2089,6 +2089,32 @@ export function KnowledgeTab(props: {
 
       {/* 文档阅读 / 编辑抽屉 */}
       <DocReaderDrawer relPath={readingRelPath} onClose={() => setReadingRelPath(null)} />
+
+      {/* 右下角悬浮按钮：与待办 / 随手记 / 复盘统一 44px 正圆规格，图标用 Plus；点击打开「新建文档 / 新建目录」面板 */}
+      <button
+        type="button"
+        onClick={() => setCreatorOpen(true)}
+        aria-label="新建文档"
+        title="新建文档或目录"
+        className="m-fab-bottom ap-ease"
+        style={{
+          position: 'absolute',
+          right: 18,
+          width: 44,
+          height: 44,
+          borderRadius: 999,
+          border: 0,
+          background: 'var(--accent)',
+          color: 'var(--accent-ink)',
+          display: 'grid',
+          placeItems: 'center',
+          boxShadow: 'var(--shadow-md)',
+          zIndex: 30,
+          cursor: 'pointer',
+        }}
+      >
+        <Plus size={21} strokeWidth={2.2} />
+      </button>
     </div>
   );
 }

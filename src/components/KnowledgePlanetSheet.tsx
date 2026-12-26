@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   BookOpen,
+  ChevronLeft,
   Compass,
   EyeOff,
   Loader2,
@@ -9,6 +10,7 @@ import {
   Minus,
   Plus,
   Radar,
+  RotateCcw,
   RotateCw,
   Search,
   Sparkles,
@@ -1977,7 +1979,7 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
             }
       }
     >
-      {/* 顶栏：毛玻璃双行控制条 */}
+      {/* 顶栏：毛玻璃控制条 —— 第一行标题区独占（返回 + 标题 + 统计 + 关闭），第二行功能按钮横向排布 */}
       <div
         className="ap-lg ap-lg-thick"
         style={{
@@ -1993,8 +1995,18 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
           zIndex: 4,
         }}
       >
-        {/* Row 1：标题 + 星球/航线统计 + 扫描建图 + 关闭 */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        {/* Row 1：返回按钮 + 标题区（标题与「N 星球 · M 航线」副标题完整可读，不被功能按钮挤压）+ 关闭 */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="返回知识库"
+            title="返回"
+            className="m-iconbtn"
+            style={{ width: 34, height: 34 }}
+          >
+            <ChevronLeft size={18} strokeWidth={2.2} />
+          </button>
           <span
             style={{
               width: 30,
@@ -2009,13 +2021,16 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
           >
             <PlanetOrbitIcon size={17} />
           </span>
-          <div style={{ minWidth: 0, flex: 1 }}>
+          <div style={{ minWidth: 0, flex: 1, overflow: 'hidden' }}>
             <div
               style={{
-                fontSize: 'calc(14.5px * var(--fs))',
+                fontSize: 'calc(15px * var(--fs))',
                 fontWeight: 650,
                 color: 'var(--text-1)',
                 lineHeight: 1.2,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
               }}
             >
               知识星球
@@ -2031,71 +2046,18 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
                 textOverflow: 'ellipsis',
               }}
             >
-              {visibleCount} 星球 · {graph.edges.length} 航线
-              {uncachedMdPaths.length > 0 && !scanning
-                ? ` · ${uncachedMdPaths.length} 篇待扫描`
-                : ''}
+              {scanning
+                ? `扫描中 ${scanProgress.done}/${scanProgress.total}…`
+                : `${visibleCount} 星球 · ${graph.edges.length} 航线${
+                    uncachedMdPaths.length > 0 ? ` · ${uncachedMdPaths.length} 篇待扫描` : ''
+                  }`}
             </div>
           </div>
-
-          <button
-            type="button"
-            onClick={() => void handleScanBuildGraph()}
-            className="ap-tap"
-            aria-label={scanning ? '停止扫描建图' : '扫描建图'}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 4,
-              padding: '6px 10px',
-              borderRadius: 999,
-              border: '0.5px solid var(--line)',
-              background: scanning ? 'var(--accent-soft)' : 'var(--surface)',
-              color: scanning ? 'var(--accent)' : 'var(--text-1)',
-              fontSize: 'calc(11.5px * var(--fs))',
-              fontWeight: 600,
-              cursor: 'pointer',
-              flexShrink: 0,
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {scanning ? (
-              <>
-                <Loader2 size={13} strokeWidth={2.2} className="ap-spin" />
-                <span className="ap-din">
-                  {scanProgress.done}/{scanProgress.total}
-                </span>
-              </>
-            ) : (
-              <>
-                <Radar size={13} strokeWidth={2.1} />
-                <span>扫描建图</span>
-              </>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setLandscapeRequested((v) => !v)}
-            aria-pressed={landscapeRequested}
-            aria-label={landscapeRequested ? '恢复竖屏' : '切换横屏'}
-            title={landscapeRequested ? '恢复竖屏' : '切换横屏'}
-            className="m-iconbtn"
-            style={{
-              width: 34,
-              height: 34,
-              ...(landscapeRequested
-                ? { background: 'var(--accent-soft)', color: 'var(--accent)' }
-                : null),
-            }}
-          >
-            <RotateCw size={15} strokeWidth={2.1} />
-          </button>
-
           <button
             type="button"
             onClick={onClose}
             aria-label="关闭知识星球"
+            title="关闭"
             className="m-iconbtn"
             style={{ width: 34, height: 34 }}
           >
@@ -2103,8 +2065,8 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
           </button>
         </div>
 
-        {/* Row 2：搜索飞跃定位 + 星轨律动 / 隐藏孤星 / 全图 */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        {/* Row 2：搜索飞跃定位 + 横竖屏 / 星轨律动 / 隐藏孤星 / 全图 / 扫描建图（横向排布，窄屏可横向滑动） */}
+        <div className="m-scroll" style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
           <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
             <span
               style={{
@@ -2243,30 +2205,42 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
             )}
           </div>
 
+          {/* 功能按钮组：紧凑图标按钮横向排布，不与标题区抢行宽 */}
+          <button
+            type="button"
+            onClick={() => setLandscapeRequested((v) => !v)}
+            aria-pressed={landscapeRequested}
+            aria-label={landscapeRequested ? '恢复竖屏' : '进入横屏'}
+            title={landscapeRequested ? '恢复竖屏' : '进入横屏'}
+            className="m-iconbtn"
+            style={{
+              width: 32,
+              height: 32,
+              ...(landscapeRequested ? { background: 'var(--accent-soft)', color: 'var(--accent)' } : null),
+            }}
+          >
+            {/* 竖屏显示「进入横屏」顺时针图标；横屏显示「恢复竖屏」逆时针图标 */}
+            {landscapeRequested ? (
+              <RotateCcw size={15} strokeWidth={2.1} />
+            ) : (
+              <RotateCw size={15} strokeWidth={2.1} />
+            )}
+          </button>
+
           <button
             type="button"
             onClick={() => setAmbientMotion((v) => !v)}
             aria-pressed={ambientMotion}
             aria-label="星轨律动开关"
-            className="ap-tap"
+            title={ambientMotion ? '关闭星轨律动' : '开启星轨律动'}
+            className="m-iconbtn"
             style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 3,
-              padding: '6px 8px',
-              borderRadius: 999,
-              border: '0.5px solid var(--line)',
-              background: ambientMotion ? 'var(--accent-soft)' : 'var(--surface)',
-              color: ambientMotion ? 'var(--accent)' : 'var(--text-2)',
-              fontSize: 'calc(11.5px * var(--fs))',
-              fontWeight: 600,
-              cursor: 'pointer',
-              flexShrink: 0,
-              whiteSpace: 'nowrap',
+              width: 32,
+              height: 32,
+              ...(ambientMotion ? { background: 'var(--accent-soft)', color: 'var(--accent)' } : null),
             }}
           >
-            <Sparkles size={12} strokeWidth={2.1} />
-            <span>律动</span>
+            <Sparkles size={15} strokeWidth={2.1} />
           </button>
 
           <button
@@ -2274,50 +2248,45 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
             onClick={() => setHideOrphans((v) => !v)}
             aria-pressed={hideOrphans}
             aria-label="隐藏孤星开关"
-            className="ap-tap"
+            title={hideOrphans ? '显示孤星' : '隐藏孤星'}
+            className="m-iconbtn"
             style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 3,
-              padding: '6px 8px',
-              borderRadius: 999,
-              border: '0.5px solid var(--line)',
-              background: hideOrphans ? 'var(--accent-soft)' : 'var(--surface)',
-              color: hideOrphans ? 'var(--accent)' : 'var(--text-2)',
-              fontSize: 'calc(11.5px * var(--fs))',
-              fontWeight: 600,
-              cursor: 'pointer',
-              flexShrink: 0,
-              whiteSpace: 'nowrap',
+              width: 32,
+              height: 32,
+              ...(hideOrphans ? { background: 'var(--accent-soft)', color: 'var(--accent)' } : null),
             }}
           >
-            <EyeOff size={12} strokeWidth={2.1} />
-            <span>孤星</span>
+            <EyeOff size={15} strokeWidth={2.1} />
           </button>
 
           <button
             type="button"
             onClick={handleFitAll}
             aria-label="全图复位"
-            className="ap-tap"
+            title="全图"
+            className="m-iconbtn"
+            style={{ width: 32, height: 32 }}
+          >
+            <Maximize2 size={15} strokeWidth={2.1} />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleScanBuildGraph()}
+            aria-label={scanning ? '停止扫描建图' : '扫描建图'}
+            title={scanning ? '停止扫描建图' : '扫描建图'}
+            className="m-iconbtn"
             style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 3,
-              padding: '6px 8px',
-              borderRadius: 999,
-              border: '0.5px solid var(--line)',
-              background: 'var(--surface)',
-              color: 'var(--text-2)',
-              fontSize: 'calc(11.5px * var(--fs))',
-              fontWeight: 600,
-              cursor: 'pointer',
-              flexShrink: 0,
-              whiteSpace: 'nowrap',
+              width: 32,
+              height: 32,
+              ...(scanning ? { background: 'var(--accent-soft)', color: 'var(--accent)' } : null),
             }}
           >
-            <Maximize2 size={12} strokeWidth={2.1} />
-            <span>全图</span>
+            {scanning ? (
+              <Loader2 size={15} strokeWidth={2.2} className="ap-spin" />
+            ) : (
+              <Radar size={15} strokeWidth={2.1} />
+            )}
           </button>
         </div>
       </div>

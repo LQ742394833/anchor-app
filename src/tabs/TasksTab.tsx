@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowRight,
   Bell,
@@ -77,6 +77,264 @@ function matchesListFilter(
  * 搜索 + 6 分段筛选（今日/逾期/本周/本月/全部/已完成，均带计数）+ 项目药丸 +
  * 任务行 + FAB。
  */
+/**
+ * 看板风琴分页器：整屏横向分页（每页一列占满屏宽），左右滑动切换；
+ * 当前页正常比例，邻页按滚动进度缩小并淡出（scale 0.94 + opacity 0.6 的「风琴」效果）；
+ * 底部页码索引圆点：当前页为加长胶囊，可点击跳转到对应页。
+ * 用原生横向滚动（snap 由内联 scrollSnapType 提供）承接触摸惯性，避免与列内纵向滚动 / 任务点击冲突。
+ */
+function BoardPager(props: {
+  count: number;
+  /** 当前页索引（受控，外部切换筛选或数据变化时需调用方通过 setIndex 同步） */
+  index: number;
+  onIndexChange: (i: number) => void;
+  /** 每页无障碍标签（如「待办」「进行中」/ 项目名） */
+  pageLabels: string[];
+  renderPage: (i: number) => ReactNode;
+}) {
+  const { count, index, onIndexChange, pageLabels, renderPage } = props;
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  /** 各页横向缩放 / 透明度：由滚动位置直接写 DOM，不经过 React 重渲染（滚动每帧都触发） */
+  const pageElsRef = useRef<Array<HTMLDivElement | null>>([]);
+  const scrollEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const indexRef = useRef(index);
+  indexRef.current = index;
+
+  /** 按滚动偏移量重算每页风琴比例与透明度（距当前偏移越远越小越淡） */
+  const applyAccordion = useCallback(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const w = el.clientWidth;
+    if (w <= 0) return;
+    // 以「滚动偏移 / 单页宽度」作为连续页码：离当前视口越远，缩放越小、越透明（邻页 scale 0.94 + opacity 0.6）
+    const page = el.scrollLeft / w;
+    for (let i = 0; i < count; i += 1) {
+      const node = pageElsRef.current[i];
+      if (!node) continue;
+      const delta = Math.min(1, Math.abs(page - i));
+      node.style.transform = `scale(${(1 - 0.06 * delta).toFixed(4)})`;
+      node.style.opacity = (1 - 0.4 * delta).toFixed(3);
+    }
+  }, [count]);
+
+  /** 页码圆点跳转：平滑滚动到目标页（滚动期间由 scroll 监听实时更新圆点，停下后再落定当前页） */
+  const goTo = useCallback(
+    (i: number) => {
+      const el = scrollerRef.current;
+      const target = Math.max(0, Math.min(count - 1, i));
+      if (!el) {
+        onIndexChange(target);
+        return;
+      }
+      const left = target * el.clientWidth;
+      if (Math.abs(el.scrollLeft - left) <= 2) {
+        if (target !== indexRef.current) onIndexChange(target);
+        return;
+      }
+      el.scrollTo({ left, behavior: 'smooth' });
+    },
+    [count, onIndexChange],
+  );
+
+  // 当前页变化时：把滚动位置对齐到该页（数据变化 / 外部切换导致页数变化时同步，不重复滚动）
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const w = el.clientWidth;
+    if (w <= 0) return;
+    const clamped = Math.max(0, Math.min(count - 1, index));
+    const targetLeft = clamped * w;
+    if (Math.abs(el.scrollLeft - targetLeft) > 2) {
+      el.scrollLeft = targetLeft;
+    }
+    applyAccordion();
+  }, [index, count, applyAccordion]);
+
+  // 横向滚动：rAF 节流刷新风琴比例；滚动停下后把最近的一页回写为当前页
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    let raf = 0;
+    const commit = () => {
+      const w = el.clientWidth;
+      if (w <= 0) return;
+      applyAccordion();
+      const next = Math.max(0, Math.min(count - 1, Math.round(el.scrollLeft / w)));
+      if (next !== indexRef.current) onIndexChange(next);
+    };
+    const onScroll = () => {
+      if (scrollEndTimerRef.current) clearTimeout(scrollEndTimerRef.current);
+      if (!raf) {
+        raf = requestAnimationFrame(() => {
+          raf = 0;
+          applyAccordion();
+        });
+      }
+      // 等滚动真正停下再落定页码
+      scrollEndTimerRef.current = setTimeout(commit, 110);
+    };
+    el.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      el.removeEventListener('scroll', onScroll);
+      if (raf) cancelAnimationFrame(raf);
+      if (scrollEndTimerRef.current) clearTimeout(scrollEndTimerRef.current);
+    };
+  }, [count, applyAccordion, onIndexChange]);
+
+  // 首帧与容器尺寸变化（横竖屏 / 分屏）时重新对齐当前页与风琴比例
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(() => {
+        const w = el.clientWidth;
+        if (w <= 0) return;
+        const target = Math.max(0, Math.min(count - 1, indexRef.current)) * w;
+        if (Math.abs(el.scrollLeft - target) > 2) el.scrollLeft = target;
+        applyAccordion();
+      });
+      ro.observe(el);
+    }
+    applyAccordion();
+    return () => {
+      ro?.disconnect();
+    };
+  }, [count, applyAccordion]);
+
+  /** 当前页（四舍五入）用于页码圆点高亮：滚动中实时跟随 */
+  const [dotIndex, setDotIndex] = useState(index);
+
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    let raf = 0;
+    const onScroll = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        const w = el.clientWidth;
+        if (w <= 0) return;
+        const next = Math.max(0, Math.min(count - 1, Math.round(el.scrollLeft / w)));
+        setDotIndex(next);
+      });
+    };
+    el.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      el.removeEventListener('scroll', onScroll);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [count]);
+
+  // 外部 index 变化（如点击页码 / 数据变更）时同步圆点高亮
+  useEffect(() => {
+    setDotIndex(Math.max(0, Math.min(count - 1, index)));
+  }, [index, count]);
+
+  return (
+    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+      <div
+        ref={scrollerRef}
+        className="m-scroll"
+        role="group"
+        aria-roledescription="可左右滑动切换的分页看板"
+        aria-label="看板分页"
+        style={{
+          flex: 1,
+          minHeight: 0,
+          display: 'flex',
+          overflowX: 'auto',
+          overflowY: 'hidden',
+          scrollSnapType: 'x mandatory',
+          overscrollBehaviorX: 'contain',
+          WebkitOverflowScrolling: 'touch',
+        }}
+      >
+        {Array.from({ length: count }, (_, i) => (
+          <div
+            key={i}
+            ref={(node) => {
+              pageElsRef.current[i] = node;
+            }}
+            role="group"
+            aria-label={pageLabels[i] ?? `第 ${i + 1} 页`}
+            style={{
+              flex: '0 0 100%',
+              width: '100%',
+              minWidth: 0,
+              height: '100%',
+              boxSizing: 'border-box',
+              scrollSnapAlign: 'center',
+              scrollSnapStop: 'always',
+              display: 'flex',
+              flexDirection: 'column',
+              padding: '0 16px',
+              willChange: 'transform, opacity',
+            }}
+          >
+            {renderPage(i)}
+          </div>
+        ))}
+      </div>
+
+      {/* 底部页码索引圆点：当前页为加长胶囊，其余为小圆点，点击跳转对应页 */}
+      {count > 1 && (
+        <div
+          role="tablist"
+          aria-label="看板页码"
+          style={{
+            flexShrink: 0,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 2,
+            padding: '4px 0 100px',
+          }}
+        >
+          {Array.from({ length: count }, (_, i) => {
+            const active = i === dotIndex;
+            return (
+              <button
+                key={i}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                aria-label={`第 ${i + 1} 页${pageLabels[i] ? `：${pageLabels[i]}` : ''}`}
+                onClick={() => {
+                  tapHaptic();
+                  goTo(i);
+                }}
+                style={{
+                  // 视觉 6px 高圆点 / 18px 胶囊，点击热区扩大到 32×24 便于拇指操作
+                  display: 'grid',
+                  placeItems: 'center',
+                  width: 28,
+                  height: 24,
+                  border: 0,
+                  background: 'transparent',
+                  padding: 0,
+                  cursor: 'pointer',
+                }}
+              >
+                <i
+                  style={{
+                    display: 'block',
+                    width: active ? 18 : 6,
+                    height: 6,
+                    borderRadius: 3,
+                    background: active ? 'var(--accent)' : 'color-mix(in srgb, var(--text-4) 60%, transparent)',
+                    transition: 'width 220ms var(--ease), background 220ms var(--ease)',
+                  }}
+                />
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function TasksTab(props: {
   subView: TaskSubView;
   onSubViewChange: (v: TaskSubView) => void;
@@ -216,14 +474,43 @@ export function TasksTab(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tasks, projectFilter, listFilter, today, wEnd, mEnd, q]);
 
-  const boardTasks = useMemo(
-    () =>
-      tasks
-        .filter((t) => (t.status || 'todo') === boardStatus && matchQuery(t))
-        .sort((a, b) => a.prio - b.prio || (b.updatedAt || 0) - (a.updatedAt || 0)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tasks, boardStatus, q],
+  /** 分段切换条当前下标（滑动指示条位移用） */
+  const subViewIndex = Math.max(
+    0,
+    TASK_SUBVIEWS.findIndex((s) => s.key === subView),
   );
+
+  /** 项目看板：每个项目一页 + 末尾「未分组」页（任务未绑定项目或所属项目已删除） */
+  const ungroupedTasks = useMemo(() => {
+    const ids = new Set(projects.map((p) => p.id));
+    return tasks.filter((t) => !t.projectId || !ids.has(t.projectId));
+  }, [tasks, projects]);
+  const projectPageCount = projects.length + (ungroupedTasks.length > 0 ? 1 : 0);
+  const projectPageLabels = useMemo(
+    () => [...projects.map((p) => p.name), ...(ungroupedTasks.length > 0 ? ['未分组'] : [])],
+    [projects, ungroupedTasks.length],
+  );
+  /** 项目看板当前页（独立于列表视图的 projectFilter，滑到哪页看哪页） */
+  const [projectBoardIndex, setProjectBoardIndex] = useState(0);
+  // 项目数量变化（新建 / 删除）或任务归组变化时把页码夹回有效范围
+  useEffect(() => {
+    setProjectBoardIndex((prev) => Math.max(0, Math.min(Math.max(0, projectPageCount - 1), prev)));
+  }, [projectPageCount]);
+
+  /** 状态看板当前页下标（由 App 的 boardStatus 受控，翻页即切换当前状态） */
+  const boardIndex = Math.max(0, TASK_STATUS_ORDER.indexOf(boardStatus));
+  /** 看板页面标题（无障碍 / 页码圆点 aria-label） */
+  const statusPageLabels = useMemo(() => TASK_STATUS_ORDER.map((st) => STATUS_LABEL[st]), []);
+  const handleBoardIndexChange = useCallback(
+    (i: number) => {
+      const next = TASK_STATUS_ORDER[Math.max(0, Math.min(TASK_STATUS_ORDER.length - 1, i))];
+      if (next && next !== boardStatus) onBoardStatusChange(next);
+    },
+    [boardStatus, onBoardStatusChange],
+  );
+  const handleProjectBoardIndexChange = useCallback((i: number) => {
+    setProjectBoardIndex(i);
+  }, []);
 
   /** 勾选完成：先置声呐动画标记，950ms 后移除（3 圈扩散与 PC apSonar 一致） */
   function handleToggleDone(task: Task) {
@@ -634,6 +921,585 @@ export function TasksTab(props: {
     showToast('项目已更新');
   }
 
+  /* ---------- 看板分页器页面：状态列 / 项目列 / 未分组列（每页占满一屏，列内独立纵向滚动） ---------- */
+
+  /** 状态看板单列：列头（状态名 + 计数）+ 列内纵向滚动的任务卡（保留行内状态流转按钮） */
+  function renderStatusColumn(st: TaskStatus) {
+    const colTasks = tasks
+      .filter((t) => (t.status || 'todo') === st && matchQuery(t))
+      .sort((a, b) => a.prio - b.prio || (b.updatedAt || 0) - (a.updatedAt || 0));
+    return (
+      <div
+        className="ap-card"
+        style={{
+          flex: 1,
+          minHeight: 0,
+          padding: 0,
+          display: 'flex',
+          flexDirection: 'column',
+          overflow: 'hidden',
+        }}
+      >
+        <div
+          style={{
+            padding: '12px 14px 9px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            flexShrink: 0,
+          }}
+        >
+          <span style={{ fontSize: 'calc(14.5px * var(--fs))', fontWeight: 700, color: 'var(--text-1)' }}>
+            {STATUS_LABEL[st]}
+          </span>
+          <span className="ap-din" style={{ fontSize: 'calc(12px * var(--fs))', color: 'var(--text-3)' }}>
+            {colTasks.length}
+          </span>
+        </div>
+        <div style={{ height: 1, background: 'var(--hairline-soft)', flexShrink: 0 }} />
+        <div
+          className="m-scroll"
+          style={{
+            flex: 1,
+            minHeight: 0,
+            overflowY: 'auto',
+            padding: '10px 10px 12px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+          }}
+        >
+          {colTasks.length === 0 ? (
+            <div
+              style={{
+                padding: '36px 8px',
+                textAlign: 'center',
+                fontSize: 'calc(12.5px * var(--fs))',
+                color: 'var(--text-4)',
+              }}
+            >
+              暂无任务
+            </div>
+          ) : (
+            colTasks.map((t) => renderTaskRow(t, true))
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  /** 项目看板单列：列头（项目名 / 完成比 / 编辑 / 删除）+ 水位进度条 + 列内任务 + 列底「新建待办」 */
+  function renderProjectColumn(p: Project) {
+    const m = getProjectColorMeta(p);
+    const pt = tasks.filter((t) => t.projectId === p.id);
+    const open = pt.filter((t) => !isTaskDone(t)).length;
+    const done = pt.length - open;
+    const pct = pt.length ? Math.round((done / pt.length) * 100) : 0;
+    const editing = editingProjectId === p.id;
+    const sorted = [...pt].sort((a, b) => {
+      const aDone = isTaskDone(a) ? 1 : 0;
+      const bDone = isTaskDone(b) ? 1 : 0;
+      if (aDone !== bDone) return aDone - bDone;
+      if (a.prio !== b.prio) return a.prio - b.prio;
+      return (a.due || '9999-99-99').localeCompare(b.due || '9999-99-99');
+    });
+    return (
+      <div
+        key={p.id}
+        className="ap-card"
+        style={{
+          flex: 1,
+          minHeight: 0,
+          padding: 0,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 0,
+          overflow: 'hidden',
+        }}
+      >
+        {/* 2px 项目色纯色顶线（对齐 PC 项目看板列头） */}
+        <div style={{ height: 2, width: '100%', background: m.dot, flexShrink: 0 }} />
+
+        {editing ? (
+          <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <input
+              className="ap-input"
+              style={{ padding: '5px 8px', fontSize: 'calc(13px * var(--fs))' }}
+              value={editingProjectName}
+              onChange={(e) => setEditingProjectName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') submitRenameProject(p.id);
+                if (e.key === 'Escape') setEditingProjectId(null);
+              }}
+              aria-label="项目名称"
+              autoFocus
+            />
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              {PROJECT_COLOR_PALETTE.map((c) => {
+                const active = editingProjectColor === c.key;
+                return (
+                  <button
+                    key={c.key}
+                    type="button"
+                    title={c.labelZh}
+                    aria-label={c.labelZh}
+                    aria-pressed={active}
+                    onClick={() => setEditingProjectColor(c.key)}
+                    style={{
+                      width: 26,
+                      height: 26,
+                      borderRadius: '50%',
+                      border: 0,
+                      background: c.dot,
+                      display: 'grid',
+                      placeItems: 'center',
+                      outline: active ? '2px solid var(--text-1)' : 'none',
+                      outlineOffset: 2,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {active && <Check size={13} strokeWidth={3} color="#fff" />}
+                  </button>
+                );
+              })}
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <button type="button" className="ap-btn" onClick={() => setEditingProjectId(null)}>
+                取消
+              </button>
+              <button
+                type="button"
+                className="ap-btn ap-btn-primary"
+                onClick={() => submitRenameProject(p.id)}
+              >
+                保存
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div style={{ padding: '12px 12px 10px', display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+            <span
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: 2,
+                background: m.dot,
+                flexShrink: 0,
+              }}
+            />
+            <span
+              style={{
+                fontSize: 'calc(14px * var(--fs))',
+                fontWeight: 600,
+                flex: 1,
+                minWidth: 0,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                color: 'var(--text-1)',
+              }}
+            >
+              {p.name}
+            </span>
+            <span
+              className="ap-din"
+              style={{
+                fontSize: 'calc(12px * var(--fs))',
+                fontWeight: 700,
+                color: 'var(--text-2)',
+                flexShrink: 0,
+              }}
+            >
+              {done}/{pt.length}
+            </span>
+            <button
+              type="button"
+              className="ap-tap"
+              onClick={() => {
+                setEditingProjectId(p.id);
+                setEditingProjectName(p.name);
+                setEditingProjectColor(getProjectColorMeta(p).key);
+              }}
+              aria-label={`编辑项目 ${p.name}`}
+              style={{
+                padding: 4,
+                borderRadius: 7,
+                background: 'var(--bg-subtle)',
+                color: 'var(--text-2)',
+                display: 'grid',
+                placeItems: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <Pencil size={13} strokeWidth={2} />
+            </button>
+            <button
+              type="button"
+              className="ap-tap"
+              onClick={() => {
+                softDeleteProject(p.id, 'keep');
+                showToast('项目已删除（任务已解绑保留）');
+              }}
+              aria-label={`删除项目 ${p.name}`}
+              style={{
+                padding: 4,
+                borderRadius: 7,
+                background: 'var(--status-red-soft)',
+                color: 'var(--status-red)',
+                display: 'grid',
+                placeItems: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <Trash2 size={13} strokeWidth={2} />
+            </button>
+          </div>
+        )}
+
+        {!editing && (
+          <>
+            {/* 水位进度条（对齐 PC 项目看板） */}
+            <div style={{ padding: '0 12px 10px', flexShrink: 0 }}>
+              <div
+                style={{
+                  height: 3,
+                  borderRadius: 999,
+                  overflow: 'hidden',
+                  background: 'var(--line)',
+                }}
+              >
+                <div
+                  style={{
+                    height: '100%',
+                    width: `${pct}%`,
+                    borderRadius: 999,
+                    background: pct === 100 && pt.length > 0 ? 'var(--status-green)' : m.dot,
+                    transition: 'width 300ms var(--ease)',
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* 列内任务列表（独立纵向滚动，点击可编辑 / 勾选完成） */}
+            <div
+              className="m-scroll"
+              style={{
+                flex: 1,
+                minHeight: 0,
+                overflowY: 'auto',
+                padding: '0 10px 8px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+              }}
+            >
+              {sorted.length === 0 ? (
+                <div
+                  style={{
+                    padding: '18px 8px',
+                    borderRadius: 10,
+                    background: 'var(--bg-subtle)',
+                    textAlign: 'center',
+                    fontSize: 'calc(12px * var(--fs))',
+                    color: 'var(--text-3)',
+                  }}
+                >
+                  暂无关联待办，点下方「新建待办」添加
+                </div>
+              ) : (
+                sorted.map((t) => {
+                  const doneFlag = isTaskDone(t);
+                  const st = (t.status || (doneFlag ? 'done' : 'todo')) as TaskStatus;
+                  return (
+                    <div
+                      key={t.id}
+                      onClick={() => onEditTask(t)}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        padding: '7px 8px',
+                        borderRadius: 9,
+                        background: 'var(--bg-subtle)',
+                        cursor: 'pointer',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleToggleDone(t);
+                        }}
+                        aria-label={doneFlag ? '恢复为待办' : '标记完成'}
+                        style={{
+                          width: 30,
+                          height: 30,
+                          marginLeft: -4,
+                          border: 0,
+                          background: 'transparent',
+                          display: 'grid',
+                          placeItems: 'center',
+                          flexShrink: 0,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <span
+                          style={{
+                            width: 16,
+                            height: 16,
+                            borderRadius: '50%',
+                            display: 'grid',
+                            placeItems: 'center',
+                            background: doneFlag ? m.dot : 'transparent',
+                            border: `1.5px solid ${m.dot}`,
+                            color: '#fff',
+                          }}
+                        >
+                          {doneFlag && <Check size={10} strokeWidth={3} />}
+                        </span>
+                      </button>
+                      <span
+                        style={{
+                          fontSize: 'calc(13px * var(--fs))',
+                          flex: 1,
+                          minWidth: 0,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                          lineHeight: 1.35,
+                          color: 'var(--text-1)',
+                          textDecoration: doneFlag ? 'line-through' : undefined,
+                          opacity: doneFlag ? 0.55 : 1,
+                        }}
+                      >
+                        {getTaskDisplayTitle(t, 'zh')}
+                      </span>
+                      {!doneFlag && st !== 'todo' && (
+                        <span
+                          style={{
+                            flexShrink: 0,
+                            padding: '1px 6px',
+                            borderRadius: 6,
+                            fontSize: 'calc(10.5px * var(--fs))',
+                            fontWeight: 600,
+                            background: 'var(--accent-soft)',
+                            color: 'var(--accent)',
+                          }}
+                        >
+                          {STATUS_LABEL[st]}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* 列底：在该项目下新建待办（闭环） */}
+            <button
+              type="button"
+              className="ap-ease"
+              onClick={() => onNewTask({ projectId: p.id })}
+              aria-label={`在 ${p.name} 下新建待办`}
+              style={{
+                width: '100%',
+                padding: '9px 10px',
+                border: 0,
+                borderTop: '0.5px solid var(--hairline-soft)',
+                background: 'transparent',
+                color: m.dot,
+                fontSize: 'calc(12.5px * var(--fs))',
+                fontWeight: 600,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 4,
+                cursor: 'pointer',
+                flexShrink: 0,
+              }}
+            >
+              <Plus size={14} strokeWidth={2.2} />
+              新建待办
+            </button>
+          </>
+        )}
+      </div>
+    );
+  }
+
+  /** 项目看板末尾「未分组」列：未绑定项目（或所属项目已删除）的任务 */
+  function renderUngroupedColumn() {
+    const sorted = [...ungroupedTasks].sort((a, b) => {
+      const aDone = isTaskDone(a) ? 1 : 0;
+      const bDone = isTaskDone(b) ? 1 : 0;
+      if (aDone !== bDone) return aDone - bDone;
+      if (a.prio !== b.prio) return a.prio - b.prio;
+      return (a.due || '9999-99-99').localeCompare(b.due || '9999-99-99');
+    });
+    const gray = 'var(--text-3)';
+    return (
+      <div
+        className="ap-card"
+        style={{
+          flex: 1,
+          minHeight: 0,
+          padding: 0,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 0,
+          overflow: 'hidden',
+        }}
+      >
+        <div style={{ height: 2, width: '100%', background: gray, flexShrink: 0 }} />
+        <div style={{ padding: '12px 14px 10px', display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+          <span style={{ width: 8, height: 8, borderRadius: '50%', background: gray, flexShrink: 0 }} />
+          <span
+            style={{
+              fontSize: 'calc(14px * var(--fs))',
+              fontWeight: 600,
+              flex: 1,
+              minWidth: 0,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              color: 'var(--text-1)',
+            }}
+          >
+            未分组
+          </span>
+          <span className="ap-din" style={{ fontSize: 'calc(12px * var(--fs))', fontWeight: 700, color: 'var(--text-2)' }}>
+            {sorted.length}
+          </span>
+        </div>
+        <div
+          className="m-scroll"
+          style={{
+            flex: 1,
+            minHeight: 0,
+            overflowY: 'auto',
+            padding: '0 10px 10px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6,
+          }}
+        >
+          {sorted.map((t) => {
+            const doneFlag = isTaskDone(t);
+            const st = (t.status || (doneFlag ? 'done' : 'todo')) as TaskStatus;
+            return (
+              <div
+                key={t.id}
+                onClick={() => onEditTask(t)}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  padding: '7px 8px',
+                  borderRadius: 9,
+                  background: 'var(--bg-subtle)',
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleToggleDone(t);
+                  }}
+                  aria-label={doneFlag ? '恢复为待办' : '标记完成'}
+                  style={{
+                    width: 30,
+                    height: 30,
+                    marginLeft: -4,
+                    border: 0,
+                    background: 'transparent',
+                    display: 'grid',
+                    placeItems: 'center',
+                    flexShrink: 0,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <span
+                    style={{
+                      width: 16,
+                      height: 16,
+                      borderRadius: '50%',
+                      display: 'grid',
+                      placeItems: 'center',
+                      background: doneFlag ? gray : 'transparent',
+                      border: `1.5px solid ${gray}`,
+                      color: '#fff',
+                    }}
+                  >
+                    {doneFlag && <Check size={10} strokeWidth={3} />}
+                  </span>
+                </button>
+                <span
+                  style={{
+                    fontSize: 'calc(13px * var(--fs))',
+                    flex: 1,
+                    minWidth: 0,
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                    lineHeight: 1.35,
+                    color: 'var(--text-1)',
+                    textDecoration: doneFlag ? 'line-through' : undefined,
+                    opacity: doneFlag ? 0.55 : 1,
+                  }}
+                >
+                  {getTaskDisplayTitle(t, 'zh')}
+                </span>
+                {!doneFlag && st !== 'todo' && (
+                  <span
+                    style={{
+                      flexShrink: 0,
+                      padding: '1px 6px',
+                      borderRadius: 6,
+                      fontSize: 'calc(10.5px * var(--fs))',
+                      fontWeight: 600,
+                      background: 'var(--accent-soft)',
+                      color: 'var(--accent)',
+                    }}
+                  >
+                    {STATUS_LABEL[st]}
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <button
+          type="button"
+          className="ap-ease"
+          onClick={() => onNewTask({})}
+          aria-label="新建未归组待办"
+          style={{
+            width: '100%',
+            padding: '9px 10px',
+            border: 0,
+            borderTop: '0.5px solid var(--hairline-soft)',
+            background: 'transparent',
+            color: 'var(--accent)',
+            fontSize: 'calc(12.5px * var(--fs))',
+            fontWeight: 600,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 4,
+            cursor: 'pointer',
+            flexShrink: 0,
+          }}
+        >
+          <Plus size={14} strokeWidth={2.2} />
+          新建待办
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column', position: 'relative' }}>
       {/* 头部：PC 展开态今日锚点 + 计数 + 顺延逾期 */}
@@ -747,34 +1613,61 @@ export function TasksTab(props: {
           </div>
         )}
 
-        {/* 三段分段控件：ap-lg-field 轨道 + ap-lg-lens 滑块 */}
+        {/* 三段分段控件：ap-lg-field 轨道 + 绝对定位的 ap-lg-lens 滑块（320ms easeOutCubic 滑动指示条，与底栏滑块同套观感） */}
         <div
           className="ap-lg ap-lg-field"
+          role="tablist"
+          aria-label="待办视图切换"
           style={{
+            position: 'relative',
             display: 'grid',
             gridTemplateColumns: 'repeat(3, 1fr)',
             padding: 3,
             borderRadius: 11,
           }}
         >
+          <div
+            aria-hidden="true"
+            className="ap-lg ap-lg-lens"
+            style={{
+              position: 'absolute',
+              top: 3,
+              bottom: 3,
+              left: 3,
+              width: 'calc((100% - 6px) / 3)',
+              borderRadius: 8,
+              // 滑块位移按「段宽百分比」计算：cubic-bezier(0.33, 1, 0.68, 1) 即 easeOutCubic
+              transform: `translate3d(${subViewIndex * 100}%, 0, 0)`,
+              transition: 'transform 320ms cubic-bezier(0.33, 1, 0.68, 1)',
+              pointerEvents: 'none',
+            }}
+          />
           {TASK_SUBVIEWS.map((s) => {
             const active = subView === s.key;
             return (
               <button
                 key={s.key}
                 type="button"
-                onClick={() => onSubViewChange(s.key)}
-                className={active ? 'ap-lg ap-lg-lens' : undefined}
+                role="tab"
+                aria-selected={active}
+                onClick={() => {
+                  // 已选中时不重复触发触感与回调（对齐 Flutter _TasksViewSwitch 的 selected 判断）
+                  if (active) return;
+                  tapHaptic();
+                  onSubViewChange(s.key);
+                }}
                 style={{
+                  position: 'relative',
+                  zIndex: 1,
                   border: 0,
                   background: 'transparent',
                   padding: '6px 0',
                   borderRadius: 8,
                   fontSize: 'calc(13px * var(--fs))',
-                  fontWeight: 600,
+                  fontWeight: active ? 700 : 500,
                   cursor: 'pointer',
-                  color: active ? 'var(--text-1)' : 'var(--text-3)',
-                  transition: 'color 160ms var(--ease)',
+                  color: active ? 'var(--accent)' : 'var(--text-3)',
+                  transition: 'color 200ms var(--ease)',
                 }}
               >
                 {s.label}
@@ -997,512 +1890,151 @@ export function TasksTab(props: {
           </div>
         )}
 
-        {/* 看板视图：四状态筛选 */}
-        {subView === 'board' && (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
-            {TASK_STATUS_ORDER.map((st) => {
-              const active = boardStatus === st;
-              const count = tasks.filter((t) => (t.status || 'todo') === st).length;
-              return (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => onBoardStatusChange(st)}
-                  style={{
-                    border: 0,
-                    padding: '6px 4px',
-                    borderRadius: 10,
-                    fontSize: 'calc(12px * var(--fs))',
-                    fontWeight: 600,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 4,
-                    cursor: 'pointer',
-                    background: active ? 'var(--accent)' : 'var(--bg-subtle)',
-                    color: active ? 'var(--accent-ink)' : 'var(--text-2)',
-                  }}
-                >
-                  <span>{STATUS_LABEL[st]}</span>
-                  <span className="ap-din" style={{ fontSize: 'calc(11px * var(--fs))', opacity: 0.8 }}>
-                    {count}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        )}
       </div>
 
-      {/* 内容区 */}
-      <div className="m-scroll" style={{ flex: 1, overflowY: 'auto' }}>
-        <div
-          style={{
-            padding: '0 16px 112px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 10,
-          }}
-        >
-          {subView === 'list' && (
-            listTasks.length === 0 ? (
+      {/* 项目看板：新建项目内联卡片（顶部「新建项目」按钮触发），位于分页器上方 */}
+      {subView === 'projects' && projectComposerOpen && (
+        <div style={{ padding: '0 16px 8px', flexShrink: 0 }}>
+          <div className="ap-card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <input
+              className="ap-input"
+              placeholder="项目名称"
+              value={projectName}
+              onChange={(e) => setProjectName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') submitProject();
+                if (e.key === 'Escape') setProjectComposerOpen(false);
+              }}
+              aria-label="项目名称"
+              autoFocus
+            />
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              {PROJECT_COLOR_PALETTE.map((c) => {
+                const active = projectColor === c.key;
+                return (
+                  <button
+                    key={c.key}
+                    type="button"
+                    title={c.labelZh}
+                    aria-label={c.labelZh}
+                    aria-pressed={active}
+                    onClick={() => setProjectColor(c.key)}
+                    style={{
+                      width: 28,
+                      height: 28,
+                      borderRadius: '50%',
+                      border: 0,
+                      background: c.dot,
+                      display: 'grid',
+                      placeItems: 'center',
+                      outline: active ? '2px solid var(--text-1)' : 'none',
+                      outlineOffset: 2,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {active && <Check size={14} strokeWidth={3} color="#fff" />}
+                  </button>
+                );
+              })}
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <button
+                type="button"
+                className="ap-btn"
+                onClick={() => {
+                  setProjectComposerOpen(false);
+                  setProjectName('');
+                }}
+              >
+                取消
+              </button>
+              <button type="button" className="ap-btn ap-btn-primary" onClick={submitProject}>
+                创建
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 列表视图：纵向滚动内容区 */}
+      {subView === 'list' && (
+        <div className="m-scroll" style={{ flex: 1, overflowY: 'auto' }}>
+          <div
+            style={{
+              padding: '0 16px 112px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+            }}
+          >
+            {listTasks.length === 0 ? (
               <div style={{ padding: '64px 0', textAlign: 'center', fontSize: 'calc(13.5px * var(--fs))', color: 'var(--text-3)' }}>
                 当前筛选下暂无待办，点右下角 + 新建一条吧
               </div>
             ) : (
               listTasks.map((t) => renderTaskRow(t, false))
-            )
-          )}
-
-          {subView === 'board' && (
-            boardTasks.length === 0 ? (
-              <div style={{ padding: '64px 0', textAlign: 'center', fontSize: 'calc(13.5px * var(--fs))', color: 'var(--text-3)' }}>
-                该状态下暂无任务
-              </div>
-            ) : (
-              boardTasks.map((t) => renderTaskRow(t, true))
-            )
-          )}
-
-          {subView === 'projects' && (
-            <div style={{ paddingTop: 4, display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {/* 新建项目内联卡片（顶部「新建项目」按钮触发） */}
-              {projectComposerOpen && (
-                <div className="ap-card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <input
-                    className="ap-input"
-                    placeholder="项目名称"
-                    value={projectName}
-                    onChange={(e) => setProjectName(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') submitProject();
-                      if (e.key === 'Escape') setProjectComposerOpen(false);
-                    }}
-                    aria-label="项目名称"
-                    autoFocus
-                  />
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                    {PROJECT_COLOR_PALETTE.map((c) => {
-                      const active = projectColor === c.key;
-                      return (
-                        <button
-                          key={c.key}
-                          type="button"
-                          title={c.labelZh}
-                          aria-label={c.labelZh}
-                          aria-pressed={active}
-                          onClick={() => setProjectColor(c.key)}
-                          style={{
-                            width: 28,
-                            height: 28,
-                            borderRadius: '50%',
-                            border: 0,
-                            background: c.dot,
-                            display: 'grid',
-                            placeItems: 'center',
-                            outline: active ? '2px solid var(--text-1)' : 'none',
-                            outlineOffset: 2,
-                            cursor: 'pointer',
-                          }}
-                        >
-                          {active && <Check size={14} strokeWidth={3} color="#fff" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                    <button
-                      type="button"
-                      className="ap-btn"
-                      onClick={() => {
-                        setProjectComposerOpen(false);
-                        setProjectName('');
-                      }}
-                    >
-                      取消
-                    </button>
-                    <button type="button" className="ap-btn ap-btn-primary" onClick={submitProject}>
-                      创建
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {projects.length === 0 ? (
-                <div
-                  style={{
-                    padding: '48px 16px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    gap: 10,
-                    textAlign: 'center',
-                  }}
-                >
-                  <span style={{ fontSize: 'calc(13.5px * var(--fs))', color: 'var(--text-3)' }}>
-                    暂无项目看板，先建一个项目来归置待办
-                  </span>
-                  <button
-                    type="button"
-                    className="ap-btn ap-btn-primary"
-                    onClick={() => {
-                      setProjectName('');
-                      setProjectColor('blue');
-                      setProjectComposerOpen(true);
-                    }}
-                  >
-                    <Plus size={14} strokeWidth={2.4} />
-                    新建项目
-                  </button>
-                </div>
-              ) : (
-                <div
-                  className="m-scroll"
-                  style={{
-                    display: 'flex',
-                    gap: 10,
-                    overflowX: 'auto',
-                    alignItems: 'stretch',
-                    paddingBottom: 4,
-                  }}
-                >
-                  {projects.map((p) => {
-                    const m = getProjectColorMeta(p);
-                    const pt = tasks.filter((t) => t.projectId === p.id);
-                    const open = pt.filter((t) => !isTaskDone(t)).length;
-                    const done = pt.length - open;
-                    const pct = pt.length ? Math.round((done / pt.length) * 100) : 0;
-                    const editing = editingProjectId === p.id;
-                    const sorted = [...pt].sort((a, b) => {
-                      const aDone = isTaskDone(a) ? 1 : 0;
-                      const bDone = isTaskDone(b) ? 1 : 0;
-                      if (aDone !== bDone) return aDone - bDone;
-                      if (a.prio !== b.prio) return a.prio - b.prio;
-                      return (a.due || '9999-99-99').localeCompare(b.due || '9999-99-99');
-                    });
-                    return (
-                      <div
-                        key={p.id}
-                        className="ap-card"
-                        style={{
-                          flex: '0 0 264px',
-                          width: 264,
-                          padding: 0,
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: 0,
-                          overflow: 'hidden',
-                          alignSelf: 'flex-start',
-                        }}
-                      >
-                        {/* 2px 项目色纯色顶线（对齐 PC 项目看板列头） */}
-                        <div style={{ height: 2, width: '100%', background: m.dot, flexShrink: 0 }} />
-
-                        {editing ? (
-                          <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                            <input
-                              className="ap-input"
-                              style={{ padding: '5px 8px', fontSize: 'calc(13px * var(--fs))' }}
-                              value={editingProjectName}
-                              onChange={(e) => setEditingProjectName(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') submitRenameProject(p.id);
-                                if (e.key === 'Escape') setEditingProjectId(null);
-                              }}
-                              aria-label="项目名称"
-                              autoFocus
-                            />
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                              {PROJECT_COLOR_PALETTE.map((c) => {
-                                const active = editingProjectColor === c.key;
-                                return (
-                                  <button
-                                    key={c.key}
-                                    type="button"
-                                    title={c.labelZh}
-                                    aria-label={c.labelZh}
-                                    aria-pressed={active}
-                                    onClick={() => setEditingProjectColor(c.key)}
-                                    style={{
-                                      width: 26,
-                                      height: 26,
-                                      borderRadius: '50%',
-                                      border: 0,
-                                      background: c.dot,
-                                      display: 'grid',
-                                      placeItems: 'center',
-                                      outline: active ? '2px solid var(--text-1)' : 'none',
-                                      outlineOffset: 2,
-                                      cursor: 'pointer',
-                                    }}
-                                  >
-                                    {active && <Check size={13} strokeWidth={3} color="#fff" />}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                              <button
-                                type="button"
-                                className="ap-btn"
-                                onClick={() => setEditingProjectId(null)}
-                              >
-                                取消
-                              </button>
-                              <button
-                                type="button"
-                                className="ap-btn ap-btn-primary"
-                                onClick={() => submitRenameProject(p.id)}
-                              >
-                                保存
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          <div style={{ padding: '12px 12px 10px', display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <span
-                              style={{
-                                width: 8,
-                                height: 8,
-                                borderRadius: 2,
-                                background: m.dot,
-                                flexShrink: 0,
-                              }}
-                            />
-                            <span
-                              style={{
-                                fontSize: 'calc(14px * var(--fs))',
-                                fontWeight: 600,
-                                flex: 1,
-                                minWidth: 0,
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                whiteSpace: 'nowrap',
-                                color: 'var(--text-1)',
-                              }}
-                            >
-                              {p.name}
-                            </span>
-                            <span
-                              className="ap-din"
-                              style={{
-                                fontSize: 'calc(12px * var(--fs))',
-                                fontWeight: 700,
-                                color: 'var(--text-2)',
-                                flexShrink: 0,
-                              }}
-                            >
-                              {done}/{pt.length}
-                            </span>
-                            <button
-                              type="button"
-                              className="ap-tap"
-                              onClick={() => {
-                                setEditingProjectId(p.id);
-                                setEditingProjectName(p.name);
-                                setEditingProjectColor(getProjectColorMeta(p).key);
-                              }}
-                              aria-label={`编辑项目 ${p.name}`}
-                              style={{
-                                padding: 4,
-                                borderRadius: 7,
-                                background: 'var(--bg-subtle)',
-                                color: 'var(--text-2)',
-                                display: 'grid',
-                                placeItems: 'center',
-                                flexShrink: 0,
-                              }}
-                            >
-                              <Pencil size={13} strokeWidth={2} />
-                            </button>
-                            <button
-                              type="button"
-                              className="ap-tap"
-                              onClick={() => {
-                                softDeleteProject(p.id, 'keep');
-                                showToast('项目已删除（任务已解绑保留）');
-                              }}
-                              aria-label={`删除项目 ${p.name}`}
-                              style={{
-                                padding: 4,
-                                borderRadius: 7,
-                                background: 'var(--status-red-soft)',
-                                color: 'var(--status-red)',
-                                display: 'grid',
-                                placeItems: 'center',
-                                flexShrink: 0,
-                              }}
-                            >
-                              <Trash2 size={13} strokeWidth={2} />
-                            </button>
-                          </div>
-                        )}
-
-                        {!editing && (
-                          <>
-                            {/* 水位进度条（对齐 PC 项目看板） */}
-                            <div style={{ padding: '0 12px 10px' }}>
-                              <div
-                                style={{
-                                  height: 3,
-                                  borderRadius: 999,
-                                  overflow: 'hidden',
-                                  background: 'var(--line)',
-                                }}
-                              >
-                                <div
-                                  style={{
-                                    height: '100%',
-                                    width: `${pct}%`,
-                                    borderRadius: 999,
-                                    background: pct === 100 && pt.length > 0 ? 'var(--status-green)' : m.dot,
-                                    transition: 'width 300ms var(--ease)',
-                                  }}
-                                />
-                              </div>
-                            </div>
-
-                            {/* 列内任务列表 */}
-                            <div style={{ padding: '0 10px 8px', display: 'flex', flexDirection: 'column', gap: 6 }}>
-                              {sorted.length === 0 ? (
-                                <div
-                                  style={{
-                                    padding: '18px 8px',
-                                    borderRadius: 10,
-                                    background: 'var(--bg-subtle)',
-                                    textAlign: 'center',
-                                    fontSize: 'calc(12px * var(--fs))',
-                                    color: 'var(--text-3)',
-                                  }}
-                                >
-                                  暂无关联待办，点下方「新建待办」添加
-                                </div>
-                              ) : (
-                                sorted.map((t) => {
-                                  const doneFlag = isTaskDone(t);
-                                  const st = (t.status || (doneFlag ? 'done' : 'todo')) as TaskStatus;
-                                  return (
-                                    <div
-                                      key={t.id}
-                                      onClick={() => onEditTask(t)}
-                                      style={{
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        gap: 8,
-                                        padding: '7px 8px',
-                                        borderRadius: 9,
-                                        background: 'var(--bg-subtle)',
-                                        cursor: 'pointer',
-                                      }}
-                                    >
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          handleToggleDone(t);
-                                        }}
-                                        aria-label={doneFlag ? '恢复为待办' : '标记完成'}
-                                        style={{
-                                          width: 30,
-                                          height: 30,
-                                          marginLeft: -4,
-                                          border: 0,
-                                          background: 'transparent',
-                                          display: 'grid',
-                                          placeItems: 'center',
-                                          flexShrink: 0,
-                                          cursor: 'pointer',
-                                        }}
-                                      >
-                                        <span
-                                          style={{
-                                            width: 16,
-                                            height: 16,
-                                            borderRadius: '50%',
-                                            display: 'grid',
-                                            placeItems: 'center',
-                                            background: doneFlag ? m.dot : 'transparent',
-                                            border: `1.5px solid ${m.dot}`,
-                                            color: '#fff',
-                                          }}
-                                        >
-                                          {doneFlag && <Check size={10} strokeWidth={3} />}
-                                        </span>
-                                      </button>
-                                      <span
-                                        style={{
-                                          fontSize: 'calc(13px * var(--fs))',
-                                          flex: 1,
-                                          minWidth: 0,
-                                          overflow: 'hidden',
-                                          textOverflow: 'ellipsis',
-                                          whiteSpace: 'nowrap',
-                                          lineHeight: 1.35,
-                                          color: 'var(--text-1)',
-                                          textDecoration: doneFlag ? 'line-through' : undefined,
-                                          opacity: doneFlag ? 0.55 : 1,
-                                        }}
-                                      >
-                                        {getTaskDisplayTitle(t, 'zh')}
-                                      </span>
-                                      {!doneFlag && st !== 'todo' && (
-                                        <span
-                                          style={{
-                                            flexShrink: 0,
-                                            padding: '1px 6px',
-                                            borderRadius: 6,
-                                            fontSize: 'calc(10.5px * var(--fs))',
-                                            fontWeight: 600,
-                                            background: 'var(--accent-soft)',
-                                            color: 'var(--accent)',
-                                          }}
-                                        >
-                                          {STATUS_LABEL[st]}
-                                        </span>
-                                      )}
-                                    </div>
-                                  );
-                                })
-                              )}
-                            </div>
-
-                            {/* 列底：在该项目下新建待办（闭环） */}
-                            <button
-                              type="button"
-                              className="ap-ease"
-                              onClick={() => onNewTask({ projectId: p.id })}
-                              aria-label={`在 ${p.name} 下新建待办`}
-                              style={{
-                                width: '100%',
-                                padding: '9px 10px',
-                                border: 0,
-                                borderTop: '0.5px solid var(--hairline-soft)',
-                                background: 'transparent',
-                                color: m.dot,
-                                fontSize: 'calc(12.5px * var(--fs))',
-                                fontWeight: 600,
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                gap: 4,
-                                cursor: 'pointer',
-                                flexShrink: 0,
-                              }}
-                            >
-                              <Plus size={14} strokeWidth={2.2} />
-                              新建待办
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
+            )}
+          </div>
         </div>
-      </div>
+      )}
+
+      {/* 状态看板：4 个状态各占一页，整屏横向滑动切换（BoardPager）+ 风琴效果 + 底部页码圆点 */}
+      {subView === 'board' && (
+        <BoardPager
+          count={TASK_STATUS_ORDER.length}
+          index={boardIndex}
+          onIndexChange={handleBoardIndexChange}
+          pageLabels={statusPageLabels}
+          renderPage={(i) => renderStatusColumn(TASK_STATUS_ORDER[i] || 'todo')}
+        />
+      )}
+
+      {/* 项目看板：每个项目一页（末尾附「未分组」页），整屏横向滑动切换 */}
+      {subView === 'projects' && (
+        projects.length === 0 ? (
+          <div className="m-scroll" style={{ flex: 1, overflowY: 'auto' }}>
+            <div style={{ padding: '0 16px 112px' }}>
+              <div
+                style={{
+                  padding: projectComposerOpen ? '24px 16px 48px' : '48px 16px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: 10,
+                  textAlign: 'center',
+                }}
+              >
+                <span style={{ fontSize: 'calc(13.5px * var(--fs))', color: 'var(--text-3)' }}>
+                  暂无项目看板，先建一个项目来归置待办
+                </span>
+                <button
+                  type="button"
+                  className="ap-btn ap-btn-primary"
+                  onClick={() => {
+                    setProjectName('');
+                    setProjectColor('blue');
+                    setProjectComposerOpen(true);
+                  }}
+                >
+                  <Plus size={14} strokeWidth={2.4} />
+                  新建项目
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <BoardPager
+            count={projectPageCount}
+            index={projectBoardIndex}
+            onIndexChange={handleProjectBoardIndexChange}
+            pageLabels={projectPageLabels}
+            renderPage={(i) => {
+              const p = projects[i];
+              return p ? renderProjectColumn(p) : renderUngroupedColumn();
+            }}
+          />
+        )
+      )}
 
       {/* FAB：PC 样式固定右下 */}
       {subView !== 'projects' && (
@@ -1519,10 +2051,10 @@ export function TasksTab(props: {
           className="m-fab-bottom ap-ease"
           style={{
             position: 'absolute',
-            right: 20,
-            width: 52,
-            height: 52,
-            borderRadius: '50%',
+            right: 18,
+            width: 44,
+            height: 44,
+            borderRadius: 999,
             border: 0,
             background: 'var(--accent)',
             color: 'var(--accent-ink)',
@@ -1533,7 +2065,7 @@ export function TasksTab(props: {
             cursor: 'pointer',
           }}
         >
-          <Plus size={24} strokeWidth={2.2} />
+          <Plus size={21} strokeWidth={2.2} />
         </button>
       )}
 

@@ -69,7 +69,7 @@ function formatItemTime(ts: number | null | undefined, singleDay: boolean): stri
   return `${pad(d.getMonth() + 1)}/${pad(d.getDate())}`;
 }
 
-/** 热力格：日期 + 当日完成数 + 水深等级 0..4 */
+/** 热力格：日期 + 当日完成数 + 热力等级 0..3（对齐原型 `.heat` 的 4 档） */
 interface HeatCell {
   ymd: string;
   count: number;
@@ -78,10 +78,10 @@ interface HeatCell {
 
 /**
  * 生成热力日历区间：
- * - 日 / 短周期（跨度 < 14 天）→ 截止日往前补足 28 天；
+ * - 日 / 短周期（跨度 < 14 天）→ 截止日往前补足 28 天（4 周）；
  * - 长周期（> 42 天）→ 取截止日往前 35 天；
  * - 其余按真实周期起止；
- * - 最长 42 格，避免月/年视图格子过密。
+ * - 最长 42 格（6 行 × 14 列），默认折叠只显示最近 14 天（1 行）。
  */
 function buildHeatmapRange(period: ReviewPeriod): { start: string; end: string } {
   const span = period.daySpan;
@@ -94,12 +94,14 @@ function buildHeatmapRange(period: ReviewPeriod): { start: string; end: string }
   return { start: period.startDate, end: period.endDate };
 }
 
-/** 按完成热力等级映射底色（与原型 5 级水深一致） */
+/**
+ * 按完成热力等级映射底色（对齐原型 `.heat` 4 档）：
+ * 0 无完成 → bg-subtle；1 浅 → accent-soft（另加 accent-line 描边）；2 中 → accent 42%；3 满 → accent。
+ */
 function heatFill(level: number): string {
   if (level <= 0) return 'var(--bg-subtle)';
-  if (level === 1) return 'color-mix(in srgb, var(--accent) 22%, transparent)';
-  if (level === 2) return 'color-mix(in srgb, var(--accent) 44%, transparent)';
-  if (level === 3) return 'color-mix(in srgb, var(--accent) 70%, transparent)';
+  if (level === 1) return 'var(--accent-soft)';
+  if (level === 2) return 'color-mix(in srgb, var(--accent) 42%, transparent)';
   return 'var(--accent)';
 }
 
@@ -178,7 +180,7 @@ export function ReviewTab() {
   const [showAllDone, setShowAllDone] = useState(false);
   const [showAllCreated, setShowAllCreated] = useState(false);
   const [showAllDocs, setShowAllDocs] = useState(false);
-  /** 热力日历是否展开全部日期：默认只显示当前日所在的一周（7 天），展开后才显示完整周期 */
+  /** 热力日历是否展开全部日期：默认折叠只显示最近 14 天（一行 14 格），展开后才显示完整区间（上限 42 天） */
   const [heatExpanded, setHeatExpanded] = useState(false);
   /** 归档执行中标记（避免重复点击） */
   const [archiving, setArchiving] = useState(false);
@@ -240,10 +242,11 @@ export function ReviewTab() {
       cur = shiftDate(cur, 1);
     }
     return raw.map((it) => {
+      // 4 档热力：0 无完成；其余按当日完成数 / 区间单日最大值的比例分 1 / 2 / 3 档（0.33、0.66 为分界）
       let level = 0;
       if (it.count > 0 && max > 0) {
         const ratio = it.count / max;
-        level = ratio >= 0.75 ? 4 : ratio >= 0.5 ? 3 : ratio >= 0.25 ? 2 : 1;
+        level = ratio >= 0.66 ? 3 : ratio >= 0.33 ? 2 : 1;
       }
       return { ...it, level };
     });
@@ -323,27 +326,21 @@ export function ReviewTab() {
     setHeatExpanded(false);
   }, [granularity, offset, customStart, customEnd]);
 
-  // 热力日历 SVG 布局：固定 7 列设计尺寸，渲染时按容器宽度 100% 横向撑满
-  const COLS = 7;
-  const SIZE = 26;
-  const GAP = 4;
-  /**
-   * 默认只显示「包含今天的那一行（7 天）」：
-   * - 今天在热力区间内 → 取 today 所在的整行（行号 = floor(index / 7)）；
-   * - 今天不在区间内（回看历史周期）→ 取最后一行（含周期截止日）。
-   * 这样无论周/月/年都能一眼看到最近一周的完成情况，卡片高度恒定，不被多行热力格占满一屏。
-   */
-  const todayRowStart = useMemo(() => {
-    const idx = heatCells.findIndex((c) => c.ymd === today);
-    if (idx >= 0) return Math.floor(idx / COLS) * COLS;
-    return Math.max(0, heatCells.length - COLS);
-  }, [heatCells, today]);
-  const visibleHeatCells = heatExpanded ? heatCells : heatCells.slice(todayRowStart, todayRowStart + COLS);
-  const rowCount = Math.max(1, Math.ceil(visibleHeatCells.length / COLS));
-  const svgW = COLS * SIZE + (COLS - 1) * GAP;
-  const svgH = rowCount * SIZE + (rowCount - 1) * GAP;
+  // 热力日历布局（对齐原型 `.heat`）：14 列等宽网格、gap 4px、格子 1:1 正方，横向撑满卡片
+  const HEAT_COLS = 14;
+  const HEAT_GAP = 4;
+  /** 折叠态只显示最近 14 天（一行 14 格，含周期截止日）；展开后显示完整区间（上限 42 格 = 3 行） */
+  const HEAT_COLLAPSED_DAYS = HEAT_COLS;
+  const visibleHeatCells = heatExpanded ? heatCells : heatCells.slice(-HEAT_COLLAPSED_DAYS);
   /** 折叠态还有更多日期未展示时才显示「展开」按钮 */
-  const heatCanExpand = heatCells.length > COLS;
+  const heatCanExpand = heatCells.length > HEAT_COLLAPSED_DAYS;
+  /** 热力区间标题（对齐原型「最近 4 周」）：默认 28 天显示「最近 4 周」，其他跨度按实际格数显示，避免标题与格数不符 */
+  const heatRangeLabel =
+    heatCells.length === 28
+      ? '最近 4 周'
+      : heatCells.length % 7 === 0
+        ? `最近 ${heatCells.length / 7} 周`
+        : `近 ${heatCells.length} 天`;
 
   const visibleDoneTasks = showAllDone
     ? review.personal.doneTasks
@@ -671,16 +668,24 @@ export function ReviewTab() {
           </div>
         </div>
 
-        {/* 完成热力日历（7 列自适应撑满横向） */}
+        {/* 热力图（对齐原型 `.heat`：14 列网格、圆角 4px、4 档填充、无日期数字，格子悬停/长按提示日期与完成数） */}
         <div
           className="ap-card"
           style={{ flexShrink: 0, padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <span style={{ fontSize: 'calc(13px * var(--fs))', fontWeight: 600, color: 'var(--text-1)' }}>完成热力日历</span>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 'calc(10.5px * var(--fs))', color: 'var(--text-3)' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'baseline', gap: 6, minWidth: 0 }}>
+              <span style={{ fontSize: 'calc(13px * var(--fs))', fontWeight: 600, color: 'var(--text-1)' }}>
+                {heatRangeLabel}
+              </span>
+              <span style={{ fontSize: 'calc(10.5px * var(--fs))', color: 'var(--text-3)' }}>完成热力</span>
+            </span>
+            <span
+              aria-hidden="true"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 'calc(10.5px * var(--fs))', color: 'var(--text-3)', flexShrink: 0 }}
+            >
               <span>少</span>
-              {[0, 1, 2, 3, 4].map((lv) => (
+              {[0, 1, 2, 3].map((lv) => (
                 <span
                   key={lv}
                   style={{
@@ -688,60 +693,58 @@ export function ReviewTab() {
                     height: 9,
                     borderRadius: 2.5,
                     background: heatFill(lv),
-                    border: lv === 0 ? '0.5px solid var(--hairline)' : 'none',
+                    border: lv === 1 ? '1px solid var(--accent-line)' : lv === 0 ? '0.5px solid var(--hairline)' : 'none',
+                    boxSizing: 'border-box',
                   }}
                 />
               ))}
               <span>多</span>
             </span>
           </div>
-          <svg
-            viewBox={`0 0 ${svgW} ${svgH}`}
-            style={{
-              width: '100%',
-              height: 'auto',
-              display: 'block',
-            }}
+          <div
             role="img"
-            aria-label="周期完成热力日历"
+            aria-label={`${heatRangeLabel}完成热力，共 ${visibleHeatCells.length} 天`}
+            style={{
+              display: 'grid',
+              gridTemplateColumns: `repeat(${HEAT_COLS}, minmax(0, 1fr))`,
+              gap: HEAT_GAP,
+              width: '100%',
+            }}
           >
-            {visibleHeatCells.map((c, idx) => {
-              const x = (idx % COLS) * (SIZE + GAP);
-              const y = Math.floor(idx / COLS) * (SIZE + GAP);
+            {visibleHeatCells.map((c) => {
               const isToday = c.ymd === today;
               return (
-                <g key={c.ymd}>
-                  <title>{`${c.ymd}：完成 ${c.count} 项`}</title>
-                  <rect
-                    x={x}
-                    y={y}
-                    width={SIZE}
-                    height={SIZE}
-                    rx={6}
-                    fill={heatFill(c.level)}
-                    stroke={isToday ? 'var(--accent)' : 'var(--hairline)'}
-                    strokeWidth={isToday ? 1.6 : 0.5}
-                  />
-                  <text
-                    x={x + SIZE / 2}
-                    y={y + SIZE / 2 + 3.4}
-                    textAnchor="middle"
-                    className="ap-din"
-                    fontSize={10.5}
-                    fontWeight={c.count > 0 ? 700 : 500}
-                    fill={c.level >= 3 ? 'var(--accent-ink)' : 'var(--text-2)'}
-                  >
-                    {c.ymd.slice(8)}
-                  </text>
-                </g>
+                <span
+                  // 补位空单元格：末尾不足 14 天时保持网格左对齐，不拉伸最后一格
+                  key={c.ymd}
+                  title={`${c.ymd}：完成 ${c.count} 项`}
+                  aria-label={`${c.ymd}：完成 ${c.count} 项`}
+                  style={{
+                    display: 'block',
+                    width: '100%',
+                    aspectRatio: '1 / 1',
+                    borderRadius: 4,
+                    background: heatFill(c.level),
+                    // 1 档按原型加 accent-line 细描边；无完成格用极淡 hairline 勾出占位；今天额外用 accent 描边区分
+                    border: isToday
+                      ? '1.5px solid var(--accent)'
+                      : c.level === 1
+                        ? '1px solid var(--accent-line)'
+                        : c.level === 0
+                          ? '0.5px solid var(--hairline-soft)'
+                          : 'none',
+                    boxSizing: 'border-box',
+                  }}
+                />
               );
             })}
-          </svg>
-          {/* 默认只显示包含今天的一行（7 天），可展开查看完整周期；无更多日期时不显示 */}
+          </div>
+          {/* 默认折叠显示最近 14 天（一行 14 格），展开后显示完整区间（上限 42 天）；无更多日期时不显示 */}
           {heatCanExpand && (
             <button
               type="button"
               onClick={() => setHeatExpanded((v) => !v)}
+              aria-expanded={heatExpanded}
               className="ap-ease"
               style={{
                 width: '100%',
@@ -1267,10 +1270,10 @@ export function ReviewTab() {
         className="m-fab-bottom ap-ease"
         style={{
           position: 'absolute',
-          right: 20,
-          width: 52,
-          height: 52,
-          borderRadius: '50%',
+          right: 18,
+          width: 44,
+          height: 44,
+          borderRadius: 999,
           border: 0,
           background: 'var(--accent)',
           color: 'var(--accent-ink)',
@@ -1281,7 +1284,7 @@ export function ReviewTab() {
           cursor: 'pointer',
         }}
       >
-        <Copy size={22} strokeWidth={2.1} />
+        <Copy size={20} strokeWidth={2.1} />
       </button>
 
       {/* 归档到知识库：目标文档已存在时的覆盖确认（不静默覆盖已有内容） */}

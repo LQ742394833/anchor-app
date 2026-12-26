@@ -617,7 +617,7 @@ html[data-skin="pure-print"] .ap-lg.ap-lg-thick {
   box-shadow: none;
 }
 
-/* 浮动 FAB：加重投影 */
+/* 浮动 FAB：加重投影 + 按压回弹（四个页签统一 44px 正圆规格） */
 .m-fab-bottom {
   box-shadow: 0 6px 14px rgba(0, 0, 0, 0.34), 0 14px 28px -8px rgba(0, 0, 0, 0.42),
     inset 0 1px 0 rgba(255, 255, 255, 0.25) !important;
@@ -625,6 +625,43 @@ html[data-skin="pure-print"] .ap-lg.ap-lg-thick {
 :root[data-theme="light"] .m-fab-bottom {
   box-shadow: 0 6px 14px rgba(154, 115, 48, 0.24), 0 14px 28px -8px rgba(154, 115, 48, 0.32),
     inset 0 1px 0 rgba(255, 255, 255, 0.45) !important;
+}
+.m-fab-bottom:active {
+  transform: scale(0.9);
+}
+
+/* 更新卡下载进度条：不确定进度（调起系统下载中），用流动光带表示进行中 */
+@keyframes mUpdateSlide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(320%);
+  }
+}
+.m-update-bar {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.m-update-bar > i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 32%;
+  border-radius: 999px;
+  background: var(--accent);
+  animation: mUpdateSlide 1.15s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .m-update-bar > i {
+    animation: none;
+    width: 100%;
+    opacity: 0.6;
+  }
 }
 
 /* ==========================================================================
