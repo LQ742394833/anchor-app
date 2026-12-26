@@ -81,7 +81,7 @@ interface HeatCell {
  * - 日 / 短周期（跨度 < 14 天）→ 截止日往前补足 28 天（4 周）；
  * - 长周期（> 42 天）→ 取截止日往前 35 天；
  * - 其余按真实周期起止；
- * - 最长 42 格（6 行 × 14 列），默认折叠只显示最近 14 天（1 行）。
+ * - 最长 42 格（6 行 × 7 列），默认折叠只显示最近 7 天（1 行）。
  */
 function buildHeatmapRange(period: ReviewPeriod): { start: string; end: string } {
   const span = period.daySpan;
@@ -180,7 +180,7 @@ export function ReviewTab() {
   const [showAllDone, setShowAllDone] = useState(false);
   const [showAllCreated, setShowAllCreated] = useState(false);
   const [showAllDocs, setShowAllDocs] = useState(false);
-  /** 热力日历是否展开全部日期：默认折叠只显示最近 14 天（一行 14 格），展开后才显示完整区间（上限 42 天） */
+  /** 热力日历是否展开全部日期：默认折叠只显示最近 7 天（一行 7 格），展开后才显示完整区间（上限 42 天） */
   const [heatExpanded, setHeatExpanded] = useState(false);
   /** 归档执行中标记（避免重复点击） */
   const [archiving, setArchiving] = useState(false);
@@ -326,21 +326,23 @@ export function ReviewTab() {
     setHeatExpanded(false);
   }, [granularity, offset, customStart, customEnd]);
 
-  // 热力日历布局（对齐原型 `.heat`）：14 列等宽网格、gap 4px、格子 1:1 正方，横向撑满卡片
-  const HEAT_COLS = 14;
+  // 热力日历布局：一行 7 天（一周），gap 4px、格子 1:1 正方，横向撑满卡片
+  const HEAT_COLS = 7;
   const HEAT_GAP = 4;
-  /** 折叠态只显示最近 14 天（一行 14 格，含周期截止日）；展开后显示完整区间（上限 42 格 = 3 行） */
+  /** 折叠态只显示最近 7 天（一行 7 格 = 一周，含周期截止日）；展开后显示完整区间（上限 42 格 = 6 行） */
   const HEAT_COLLAPSED_DAYS = HEAT_COLS;
   const visibleHeatCells = heatExpanded ? heatCells : heatCells.slice(-HEAT_COLLAPSED_DAYS);
   /** 折叠态还有更多日期未展示时才显示「展开」按钮 */
   const heatCanExpand = heatCells.length > HEAT_COLLAPSED_DAYS;
-  /** 热力区间标题（对齐原型「最近 4 周」）：默认 28 天显示「最近 4 周」，其他跨度按实际格数显示，避免标题与格数不符 */
+  /** 热力区间标题：跟随当前展示的格数（折叠 7 天 → 「最近 7 天」，展开 28 天 → 「最近 4 周」），避免标题与格数不符 */
   const heatRangeLabel =
-    heatCells.length === 28
-      ? '最近 4 周'
-      : heatCells.length % 7 === 0
-        ? `最近 ${heatCells.length / 7} 周`
-        : `近 ${heatCells.length} 天`;
+    visibleHeatCells.length === 7
+      ? '最近 7 天'
+      : visibleHeatCells.length === 28
+        ? '最近 4 周'
+        : visibleHeatCells.length % 7 === 0
+          ? `最近 ${visibleHeatCells.length / 7} 周`
+          : `近 ${visibleHeatCells.length} 天`;
 
   const visibleDoneTasks = showAllDone
     ? review.personal.doneTasks
@@ -668,7 +670,7 @@ export function ReviewTab() {
           </div>
         </div>
 
-        {/* 热力图（对齐原型 `.heat`：14 列网格、圆角 4px、4 档填充、无日期数字，格子悬停/长按提示日期与完成数） */}
+        {/* 热力图：一行 7 天（一周）网格、圆角 4px、4 档填充、无日期数字，格子悬停/长按提示日期与完成数 */}
         <div
           className="ap-card"
           style={{ flexShrink: 0, padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}
@@ -715,7 +717,7 @@ export function ReviewTab() {
               const isToday = c.ymd === today;
               return (
                 <span
-                  // 补位空单元格：末尾不足 14 天时保持网格左对齐，不拉伸最后一格
+                  // 补位空单元格：末尾不足 7 天时保持网格左对齐，不拉伸最后一格
                   key={c.ymd}
                   title={`${c.ymd}：完成 ${c.count} 项`}
                   aria-label={`${c.ymd}：完成 ${c.count} 项`}
@@ -739,7 +741,7 @@ export function ReviewTab() {
               );
             })}
           </div>
-          {/* 默认折叠显示最近 14 天（一行 14 格），展开后显示完整区间（上限 42 天）；无更多日期时不显示 */}
+          {/* 默认折叠显示最近 7 天（一行 7 格），展开后显示完整区间（上限 42 天）；无更多日期时不显示 */}
           {heatCanExpand && (
             <button
               type="button"

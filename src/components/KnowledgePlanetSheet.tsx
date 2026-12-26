@@ -6,12 +6,9 @@ import {
   Compass,
   EyeOff,
   Loader2,
-  Maximize2,
   Minus,
   Plus,
   Radar,
-  RotateCcw,
-  RotateCw,
   Search,
   Sparkles,
   X,
@@ -42,6 +39,50 @@ import {
   type PlanetLabelBox,
   type PlanetLayoutNode,
 } from '@/domain/knowledgeGraph';
+
+/** 知识星球「横竖屏切换」图标：左侧实线竖屏矩形 + 右侧虚线横屏矩形（参考设计图） */
+export function RotateDeviceIcon({ size = 15 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {/* 竖屏手机：实线矩形 + 底部按键点 */}
+      <rect x="3" y="3" width="8.5" height="18" rx="2" />
+      <path d="M6.4 17.6h1.7" />
+      {/* 横屏手机：右侧虚线矩形 */}
+      <rect x="13.2" y="7.5" width="8" height="10.5" rx="1.8" strokeDasharray="2.4 2.2" />
+    </svg>
+  );
+}
+
+/** 知识星球「回到中心（聚焦）」图标：圆环 + 四个向内刻度线（准星） */
+export function FocusCenterIcon({ size = 15 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="7" />
+      {/* 四向内刻度：上下左右各一条短线 */}
+      <path d="M12 2.8v3.4M12 17.8v3.4M2.8 12h3.4M17.8 12h3.4" />
+    </svg>
+  );
+}
 
 /** 知识星球行内轨道图标（供顶栏与知识库入口复用） */
 export function PlanetOrbitIcon({ size = 16 }: { size?: number }) {
@@ -781,6 +822,8 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
   /** 是否施加 CSS 90° 旋转：请求了横屏且视口仍是竖向时才需要 */
   const cssRotate = landscapeRequested && viewportPortrait;
   cssRotateRef.current = cssRotate;
+  /** 当前是否处于横屏模式（请求横屏或视口本身已横向）：横屏隐藏返回按钮 */
+  const isLandscapeMode = landscapeRequested || !viewportPortrait;
 
   /** 逻辑视口宽高：CSS 旋转后包围盒宽高与画布局部尺寸互换，统一在这里换算 */
   const logicalSize = useCallback((el: HTMLElement): { width: number; height: number } => {
@@ -862,6 +905,16 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
   const lastFrameRef = useRef(0);
   const rafIdRef = useRef(0);
   const hasFittedInitialRef = useRef(false);
+
+  /** 聚焦/全图时的可见区域遮挡：底部缩放条（约 48）常驻，选中星球时另有信息卡（约 130） */
+  const fitInsetsFor = useCallback(() => {
+    return {
+      top: 12,
+      bottom: selectedNodeRef.current ? 140 : 56,
+      left: 12,
+      right: 12,
+    };
+  }, []);
 
   const bodySpriteCacheRef = useRef<{ paletteKey: string; map: Map<string, PlanetBodySprite> }>({
     paletteKey: '',
@@ -1499,12 +1552,13 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
         visibleNodesRef.current.length > 0 ? visibleNodesRef.current : nodesRef.current,
         size.width,
         size.height,
+        fitInsetsFor(),
       );
       cameraTargetRef.current = target;
       scheduleFrame();
     }, 220);
     return () => window.clearTimeout(id);
-  }, [cssRotate, logicalSize, open, scheduleFrame]);
+  }, [cssRotate, fitInsetsFor, logicalSize, open, scheduleFrame]);
 
 
   // 增量同步最新图谱快照与预热布局
@@ -1550,6 +1604,7 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
         visibleNodesRef.current.length > 0 ? visibleNodesRef.current : nodes,
         size.width || 390,
         size.height || 560,
+        fitInsetsFor(),
       );
       cameraRef.current = fitted;
       syncZoomReadout(fitted.scale);
@@ -1567,6 +1622,7 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
   }, [
     galaxyAnchorMap,
     galaxyAnchors,
+    fitInsetsFor,
     graph,
     isNodeVisible,
     logicalSize,
@@ -1807,7 +1863,7 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
     [hitTestNode, scheduleFrame],
   );
 
-  /** 平滑飞回全图 */
+  /** 平滑飞回全图（相机对齐扣除顶栏/底部控件后的可见区域中心） */
   const handleFitAll = useCallback(() => {
     const stage = stageRef.current;
     if (!stage) return;
@@ -1816,9 +1872,10 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
       visibleNodesRef.current,
       size.width,
       size.height,
+      fitInsetsFor(),
     );
     scheduleFrame();
-  }, [logicalSize, scheduleFrame]);
+  }, [fitInsetsFor, logicalSize, scheduleFrame]);
 
   /** 缩放步进或复位至 100% */
   const handleZoomStep = useCallback(
@@ -1995,18 +2052,21 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
           zIndex: 4,
         }}
       >
-        {/* Row 1：返回按钮 + 标题区（标题与「N 星球 · M 航线」副标题完整可读，不被功能按钮挤压）+ 关闭 */}
+        {/* Row 1：返回按钮 + 标题区（标题与「N 星球 · M 航线」副标题完整可读，不被功能按钮挤压）+ 关闭
+            横屏模式下隐藏返回按钮，竖屏才显示（横屏顶栏空间留给定标题与工具按钮） */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="返回知识库"
-            title="返回"
-            className="m-iconbtn"
-            style={{ width: 34, height: 34 }}
-          >
-            <ChevronLeft size={18} strokeWidth={2.2} />
-          </button>
+          {!isLandscapeMode && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="返回知识库"
+              title="返回"
+              className="m-iconbtn"
+              style={{ width: 34, height: 34 }}
+            >
+              <ChevronLeft size={18} strokeWidth={2.2} />
+            </button>
+          )}
           <span
             style={{
               width: 30,
@@ -2205,7 +2265,7 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
             )}
           </div>
 
-          {/* 功能按钮组：紧凑图标按钮横向排布，不与标题区抢行宽 */}
+          {/* 功能按钮组：同一行横向排布并保留 6px 间隙，不与标题区抢行宽 */}
           <button
             type="button"
             onClick={() => setLandscapeRequested((v) => !v)}
@@ -2216,15 +2276,11 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
             style={{
               width: 32,
               height: 32,
+              flexShrink: 0,
               ...(landscapeRequested ? { background: 'var(--accent-soft)', color: 'var(--accent)' } : null),
             }}
           >
-            {/* 竖屏显示「进入横屏」顺时针图标；横屏显示「恢复竖屏」逆时针图标 */}
-            {landscapeRequested ? (
-              <RotateCcw size={15} strokeWidth={2.1} />
-            ) : (
-              <RotateCw size={15} strokeWidth={2.1} />
-            )}
+            <RotateDeviceIcon size={16} />
           </button>
 
           <button
@@ -2237,6 +2293,7 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
             style={{
               width: 32,
               height: 32,
+              flexShrink: 0,
               ...(ambientMotion ? { background: 'var(--accent-soft)', color: 'var(--accent)' } : null),
             }}
           >
@@ -2253,6 +2310,7 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
             style={{
               width: 32,
               height: 32,
+              flexShrink: 0,
               ...(hideOrphans ? { background: 'var(--accent-soft)', color: 'var(--accent)' } : null),
             }}
           >
@@ -2262,12 +2320,12 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
           <button
             type="button"
             onClick={handleFitAll}
-            aria-label="全图复位"
-            title="全图"
+            aria-label="回到中心"
+            title="回到中心"
             className="m-iconbtn"
-            style={{ width: 32, height: 32 }}
+            style={{ width: 32, height: 32, flexShrink: 0 }}
           >
-            <Maximize2 size={15} strokeWidth={2.1} />
+            <FocusCenterIcon size={16} />
           </button>
 
           <button
@@ -2279,6 +2337,7 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
             style={{
               width: 32,
               height: 32,
+              flexShrink: 0,
               ...(scanning ? { background: 'var(--accent-soft)', color: 'var(--accent)' } : null),
             }}
           >

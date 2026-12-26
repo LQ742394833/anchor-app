@@ -41,6 +41,19 @@ export const CHANGELOG_TYPE_LABEL: Record<ChangelogItem['type'], string> = {
  */
 export const CHANGELOG: ReadonlyArray<ChangelogEntry> = [
   {
+    version: '1.9.3',
+    date: '2026-12-26',
+    title: '设置页图标对齐 + 知识星球工具图标与回到中心 + 热力图默认一行 7 天',
+    items: [
+      { type: 'fix', text: '修复设置页按钮行图标贴卡片左边缘、与开关行图标错位的问题，所有设置行图标统一内缩对齐' },
+      { type: 'feat', text: '知识星球横竖屏切换按钮换成「竖屏实线手机 + 右侧虚线横屏手机」图标；进入横屏后隐藏返回按钮，回到竖屏恢复显示' },
+      { type: 'feat', text: '知识星球「回到中心」按钮换成圆环 + 四向内刻度的准星图标，点击后图谱按顶栏与底部缩放条/信息卡遮挡后的可见区域真正居中' },
+      { type: 'opt', text: '知识星球顶栏功能按钮同一行排布并保留间隙，不再紧贴' },
+      { type: 'opt', text: '复盘热力图默认只显示一行 7 天（一周），标题跟随显示「最近 7 天」，展开后按 7 列换行显示完整区间' },
+      { type: 'opt', text: '与 Flutter 原生端版本号统一为 1.9.3' },
+    ],
+  },
+  {
     version: '1.9.2',
     date: '2026-12-26',
     title: '关于页折叠历史 + 启动自动升级 + 日程更紧凑 + 知识星球顶栏 + 圆形悬浮按钮 + 热力图对齐原型',

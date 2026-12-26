@@ -790,15 +790,29 @@ export function stepPlanetLayout(params: {
   return maxSpeed;
 }
 
-/** 计算包容全部可见星球的适配全图相机视角 */
+/** 相机适配时四周被界面遮挡的屏幕内边距（px）：用于把可见区域中心而非整个画布中心作为对齐基准 */
+export interface PlanetFitInsets {
+  top?: number;
+  bottom?: number;
+  left?: number;
+  right?: number;
+}
+
+/** 计算包容全部可见星球的适配全图相机视角
+ *  @param insets 被顶栏 / 缩放条 / 信息卡遮挡的内边距，包围盒中心会映射到扣除遮挡后的可见区域中心 */
 export function computeFitAllCamera(
   nodes: PlanetLayoutNode[],
   viewportWidth: number,
   viewportHeight: number,
+  insets?: PlanetFitInsets,
 ): PlanetCameraState {
   if (nodes.length === 0 || viewportWidth <= 0 || viewportHeight <= 0) {
     return { x: 0, y: 0, scale: 0.92 };
   }
+  const insetTop = Math.max(0, insets?.top ?? 0);
+  const insetBottom = Math.max(0, insets?.bottom ?? 0);
+  const insetLeft = Math.max(0, insets?.left ?? 0);
+  const insetRight = Math.max(0, insets?.right ?? 0);
   let minX = Infinity;
   let maxX = -Infinity;
   let minY = Infinity;
@@ -812,13 +826,16 @@ export function computeFitAllCamera(
   }
   const worldW = Math.max(240, maxX - minX + 160);
   const worldH = Math.max(200, maxY - minY + 160);
-  const usableW = Math.max(180, viewportWidth - 48);
-  const usableH = Math.max(160, viewportHeight - 100);
+  const usableW = Math.max(160, viewportWidth - insetLeft - insetRight - 40);
+  const usableH = Math.max(140, viewportHeight - insetTop - insetBottom - 40);
   const rawScale = Math.min(usableW / worldW, usableH / worldH);
   const scale = Math.max(MIN_PLANET_ZOOM, Math.min(1.25, rawScale));
+  // 可见区域中心（扣除顶栏 / 底部控件遮挡）；相机把包围盒中心落到这里，避免聚焦后整体偏上
+  const centerX = insetLeft + (viewportWidth - insetLeft - insetRight) / 2;
+  const centerY = insetTop + (viewportHeight - insetTop - insetBottom) / 2;
   return {
-    x: (minX + maxX) / 2,
-    y: (minY + maxY) / 2,
+    x: (minX + maxX) / 2 + (viewportWidth / 2 - centerX) / scale,
+    y: (minY + maxY) / 2 + (viewportHeight / 2 - centerY) / scale,
     scale,
   };
 }

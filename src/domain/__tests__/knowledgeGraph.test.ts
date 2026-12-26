@@ -213,6 +213,33 @@ describe('布局、相机与几何辅助函数', () => {
     expect(cam.scale).toBeGreaterThanOrEqual(MIN_PLANET_ZOOM);
     expect(cam.scale).toBeLessThanOrEqual(MAX_PLANET_ZOOM);
 
+    // 传入可见区域内边距（顶栏/底部缩放条遮挡）时：包围盒中心应落在可见区域中心而非画布中心
+    // 与 computeFitAllCamera 同口径取带 radius + 环/外包留白的包围盒
+    let minBX = Infinity;
+    let maxBX = -Infinity;
+    let minBY = Infinity;
+    let maxBY = -Infinity;
+    for (const n of nodes) {
+      const pad = n.radius + (n.hasRing ? 28 : 16);
+      minBX = Math.min(minBX, n.baseX - pad);
+      maxBX = Math.max(maxBX, n.baseX + pad);
+      minBY = Math.min(minBY, n.baseY - pad);
+      maxBY = Math.max(maxBY, n.baseY + pad);
+    }
+    const bboxCenterX = (minBX + maxBX) / 2;
+    const bboxCenterY = (minBY + maxBY) / 2;
+    const insetCam = computeFitAllCamera(nodes, 390, 640, { top: 120, bottom: 80 });
+    expect(insetCam.scale).toBeGreaterThanOrEqual(MIN_PLANET_ZOOM);
+    expect(insetCam.scale).toBeLessThanOrEqual(MAX_PLANET_ZOOM);
+    // 可见区域纵向范围 [120, 560]，中心 = 340（比画布中心 320 下移 20px）
+    const insetScreen = worldToScreen(bboxCenterX, bboxCenterY, 390, 640, insetCam);
+    expect(insetScreen.x).toBeCloseTo(195, 5);
+    expect(insetScreen.y).toBeCloseTo(340, 5);
+    // 无遮挡时包围盒中心严格映射到画布中心
+    const plainScreen = worldToScreen(bboxCenterX, bboxCenterY, 390, 640, cam);
+    expect(plainScreen.x).toBeCloseTo(195, 5);
+    expect(plainScreen.y).toBeCloseTo(320, 5);
+
     const world = screenToWorld(180, 260, 390, 640, cam);
     const back = worldToScreen(world.x, world.y, 390, 640, cam);
     expect(back.x).toBeCloseTo(180, 5);

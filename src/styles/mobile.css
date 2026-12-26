@@ -702,6 +702,11 @@ html[data-skin="pure-print"] .ap-lg.ap-lg-thick {
   transition: background 150ms ease;
   font-size: calc(14px * var(--fs));
 }
+/* 按钮行（NavRow 用 <button class="m-irow ap-tap">）：.ap-tap 的 padding:0 特异性相同但加载更晚，
+   会覆盖 .m-irow 的左右内边距导致图标贴边、与 div.m-irow（SwitchRow）错位；这里用更高特异性恢复 */
+.m-irow.ap-tap {
+  padding: 0 14px;
+}
 .m-irow:active {
   background: var(--hover);
 }
