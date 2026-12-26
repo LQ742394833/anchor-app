@@ -26,7 +26,6 @@ import { SyncSheet } from '@/components/SyncSheet';
 import { SearchSheet } from '@/components/SearchSheet';
 import { SettingsSheet } from '@/components/SettingsSheet';
 import { Toast } from '@/components/Toast';
-import { UpdateBanner } from '@/components/UpdateBanner';
 import { DailyDigestSheet } from '@/components/DailyDigestSheet';
 import { buildDailyDigest } from '@/domain/digest';
 import {
@@ -34,7 +33,6 @@ import {
   isNativeShell,
   readIgnoredUpdateVersion,
   shouldShowUpdatePrompt,
-  writeIgnoredUpdateVersion,
   type UpdateCheckResult,
 } from '@/services/updater';
 
@@ -134,16 +132,11 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   /** 全局搜索选中的知识库文档：切到知识库页后由 KnowledgeTab 打开并自增 seq 复用 */
   const [docOpenRequest, setDocOpenRequest] = useState<{ relPath: string; seq: number } | null>(null);
-  /** Android 原生壳的新版本检查结果（仅 available 时有值） */
-  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
-  /** 设置面板打开时的落点与自动更新入参：启动自动更新命中新版本时直达「关于锚点」并自动开始下载 */
+  /** 设置面板打开时的落点与预置更新结果：启动检测命中新版本时直达「关于锚点」页（不自动下载，由用户选择是否更新） */
   const [settingsLaunch, setSettingsLaunch] = useState<{
     mode: 'main' | 'about';
-    autoUpdate: boolean;
     info: UpdateCheckResult | null;
-  }>({ mode: 'main', autoUpdate: false, info: null });
-  /** 启动自动更新是否已触发过（保证只自动跳转 / 自动下载一次） */
-  const autoUpdateRef = useRef(false);
+  }>({ mode: 'main', info: null });
   /** 今日摘要浮层：每天首次打开且有待办时弹出一次 */
   const [digestOpen, setDigestOpen] = useState(false);
 
@@ -292,11 +285,10 @@ export function App() {
           // 被忽略过的版本 / 已是最新：不打扰（不自动跳转、不弹横幅）
           return;
         }
-        setUpdateInfo(res);
-        // 命中未忽略的新版本：自动打开设置并直达「关于锚点」，自动开始下载安装（只触发一次）
-        if (!autoUpdateRef.current) {
-          autoUpdateRef.current = true;
-          setSettingsLaunch({ mode: 'about', autoUpdate: true, info: res });
+        // 命中未忽略的新版本：跳转到设置「关于锚点」页并点亮「检测新版本」红点，
+        // 不自动下载，由用户自行选择「下载并安装」或「暂不更新」（v1.9.4）
+        if (!cancelled) {
+          setSettingsLaunch({ mode: 'about', info: res });
           setSettingsOpen(true);
         }
       })
@@ -545,10 +537,8 @@ export function App() {
           <HeaderIconButton
             label="设置"
             onClick={() => {
-              // 手动打开设置：回到默认主列表，不触发自动更新（除非启动自动更新已预置且尚未消费）
-              setSettingsLaunch((prev) =>
-                prev.autoUpdate ? prev : { mode: 'main', autoUpdate: false, info: null },
-              );
+              // 手动打开设置：回到默认主列表
+              setSettingsLaunch({ mode: 'main', info: null });
               setSettingsOpen(true);
             }}
           >
@@ -700,16 +690,15 @@ export function App() {
         open={settingsOpen}
         onClose={() => {
           setSettingsOpen(false);
-          // 关闭设置后消费掉「启动自动更新」入参：下次手动打开回到普通主列表
-          setSettingsLaunch({ mode: 'main', autoUpdate: false, info: null });
+          // 关闭设置后消费掉启动预置入参：下次手动打开回到普通主列表
+          setSettingsLaunch({ mode: 'main', info: null });
         }}
         polarity={polarity}
         initialMode={settingsLaunch.mode}
-        autoStartUpdate={settingsLaunch.autoUpdate}
         initialUpdate={settingsLaunch.info}
         onOpenSync={() => {
           setSettingsOpen(false);
-          setSettingsLaunch({ mode: 'main', autoUpdate: false, info: null });
+          setSettingsLaunch({ mode: 'main', info: null });
           setSyncOpen(true);
         }}
       />
@@ -755,18 +744,6 @@ export function App() {
           setTab('tasks');
         }}
       />
-
-      {/* Android 新版本提示条 */}
-      {updateInfo && (
-        <UpdateBanner
-          info={updateInfo}
-          onDismiss={() => setUpdateInfo(null)}
-          onSkip={(version) => {
-            writeIgnoredUpdateVersion(version);
-            setUpdateInfo(null);
-          }}
-        />
-      )}
 
       {/* Toast */}
       <Toast />

@@ -2,10 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Bell,
   Check,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ChevronUp,
   Cloud,
   Database,
   Download,
@@ -28,10 +26,10 @@ import type { AccentColor, PoeticSkinId, ThemeMode } from '@/domain/types';
 import type { FontScale } from '@/app-types';
 import { FONT_SCALE_LABEL, SYNC_PROVIDER_LABEL } from '@/app-types';
 import { POETIC_THEMES, getPoeticThemePreset } from '@/domain/poeticThemes';
-import { CHANGELOG, CHANGELOG_TYPE_LABEL, getCurrentChangelog } from '@/domain/changelog';
+import { CHANGELOG_TYPE_LABEL, getCurrentChangelog } from '@/domain/changelog';
 import { useWorkbench } from '@/store/workbench';
 import { createPortal } from 'react-dom';
-import { SheetHeader } from '@/components/sheet';
+import { BottomSheet, SheetHeader } from '@/components/sheet';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { TrashSheet } from '@/components/TrashSheet';
 import {
@@ -81,6 +79,12 @@ const THEME_MODE_LABEL: Record<ThemeMode, string> = {
   dark: '深色',
   system: '自动',
 };
+
+/** 界面语言可选项：点击「语言」行弹出选择弹层后从这里选 */
+const LANG_OPTIONS: ReadonlyArray<{ key: 'zh' | 'en'; label: string; hint: string }> = [
+  { key: 'zh', label: '简体中文', hint: '默认语言' },
+  { key: 'en', label: 'English', hint: 'English interface' },
+];
 
 /** 5 档强调色（与 PC SettingsView 一致） */
 const ACCENTS: ReadonlyArray<{ key: AccentColor; label: string; swatch: string }> = [
@@ -387,11 +391,9 @@ export function SettingsSheet(props: {
   polarity: 'light' | 'dark';
   /** 打开远程同步设置抽屉 */
   onOpenSync: () => void;
-  /** 打开时落到的子页：'main' 为分组主列表（默认），'about' 直达「关于锚点」（启动自动更新用） */
+  /** 打开时落到的子页：'main' 为分组主列表（默认），'about' 直达「关于锚点」（启动检测到新版本时用） */
   initialMode?: 'main' | 'about';
-  /** 打开后是否自动开始下载安装（仅原生壳且 initialUpdate 命中新版本时生效，同一次打开只触发一次） */
-  autoStartUpdate?: boolean;
-  /** 调用方已检查过的新版本结果：传入时不再重复请求，直接展示更新卡并供自动更新使用 */
+  /** 调用方已检查过的新版本结果：传入时不再重复请求，直接点亮红点并展示更新卡 */
   initialUpdate?: UpdateCheckResult | null;
 }) {
   const {
@@ -400,7 +402,6 @@ export function SettingsSheet(props: {
     polarity,
     onOpenSync,
     initialMode = 'main',
-    autoStartUpdate = false,
     initialUpdate = null,
   } = props;
   const prefs = useWorkbench((s) => s.prefs);
@@ -435,23 +436,24 @@ export function SettingsSheet(props: {
   const [trashOpen, setTrashOpen] = useState(false);
   /** 启动期检查到的新版本（仅原生壳且未被忽略时有值，用于「关于锚点」红点与版本与更新卡） */
   const [availableVersion, setAvailableVersion] = useState<UpdateCheckResult | null>(null);
-  /** 历史版本列表中展开的版本号（null 表示全部折叠） */
-  const [expandedVersion, setExpandedVersion] = useState<string | null>(null);
-  /** 「关于锚点」页底部「更多 · 历史版本」折叠入口是否展开（默认折叠，只突出当前版本 / 更新卡） */
-  const [historyExpanded, setHistoryExpanded] = useState(false);
   /** 更新包下载调起状态：idle 空闲 / opening 正在调起系统下载 / opened 已调起（等待用户在通知栏安装） */
   const [updatePhase, setUpdatePhase] = useState<'idle' | 'opening' | 'opened'>('idle');
-  /** 自动更新单次触发标记（同一次打开只自动下载一次，避免重复调起） */
-  const autoStartGuardRef = useRef(false);
+  /** 界面语言选择弹层开关（点击「语言」行先弹出选择，不再直接切换） */
+  const [langOpen, setLangOpen] = useState(false);
+  /** 是否已手动检查过更新（用于「检测新版本」行的右侧状态文案） */
+  const [checkedOnce, setCheckedOnce] = useState(false);
+  /** 更新卡是否展开：默认展开；点「暂不更新」折叠（不写忽略版本，下次仍提示） */
+  const [updateCardExpanded, setUpdateCardExpanded] = useState(true);
 
   // 每次打开：按调用方指定落点进入子页（默认主列表；启动自动更新直达「关于锚点」），并复位临时状态
   useEffect(() => {
     if (!open) return;
     setPage(initialMode === 'about' ? 'about' : null);
     setRestoreCandidate(null);
-    setHistoryExpanded(false);
+    setLangOpen(false);
+    setCheckedOnce(false);
+    setUpdateCardExpanded(true);
     setUpdatePhase('idle');
-    autoStartGuardRef.current = false;
     if (initialUpdate) setAvailableVersion(initialUpdate);
     // 仅在开合切换时执行：落点 / 预置结果取打开那一刻的入参，后续手动切页不受影响
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -549,33 +551,24 @@ export function SettingsSheet(props: {
     }
   };
 
-  // 启动自动更新：打开时已直达「关于锚点」且预置了新版本，则自动开始下载安装（每次打开只触发一次）
-  useEffect(() => {
-    if (!open || !autoStartUpdate || !native) return;
-    if (autoStartGuardRef.current) return;
-    const info = availableVersion ?? initialUpdate;
-    if (!info || !info.available || !(info.downloadUrl || info.htmlUrl)) return;
-    autoStartGuardRef.current = true;
-    void startUpdateDownload(info);
-    // 仅在「打开且预置结果就绪」时触发一次；后续手动点「下载并安装」走按钮回调
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, autoStartUpdate, native, availableVersion, initialUpdate]);
-
-  /** 手动检查更新：有新版直接跳转下载，无新版给出提示 */
+  /**
+   * 手动检查更新：只检测并点亮红点 / 展开更新卡，**不自动下载**；
+   * 是否下载由用户在更新卡里自行选择（「下载并安装」/「暂不更新」）。
+   */
   const handleCheckUpdate = async () => {
     if (checking) return;
     setChecking(true);
     try {
       const res = await checkForAppUpdate();
-      // 手动检查：不套用「忽略此版本」，只要高于当前版本就展示更新卡并引导下载
+      setCheckedOnce(true);
+      // 手动检查：不套用「忽略此版本」，只要高于当前版本就展示更新卡并点亮红点
       if (!res.available) {
         showToast('当前已是最新版本');
         return;
       }
-      // 检查到新版本同步到状态：更新卡立即展示「发现新版本」与下载进度区
       setAvailableVersion(res);
-      setHistoryExpanded(false);
-      await startUpdateDownload(res);
+      setUpdateCardExpanded(true);
+      showToast(`发现新版本 v${res.version}`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : '检查更新失败', 'err');
     } finally {
@@ -788,62 +781,59 @@ export function SettingsSheet(props: {
                     tint="#57C08A"
                     title="语言"
                     value={prefs.lang === 'en' ? 'English' : '简体中文'}
-                    onClick={() => {
-                      void updatePrefs({ lang: prefs.lang === 'en' ? 'zh' : 'en' });
-                      showToast(prefs.lang === 'en' ? '已切换为简体中文' : 'Switched to English');
-                    }}
+                    onClick={() => setLangOpen(true)}
                   />
                 </GroupCard>
               </div>
 
-              {/* 系统 */}
+              {/* 系统：本地待办提醒 / 触感反馈为原生壳独占能力，PWA 网页端隐藏这两行 */}
               <div>
                 <SectionLabel>系统</SectionLabel>
                 <GroupCard>
-                  {/* 本地待办提醒：仅原生壳支持系统本地通知，PWA 环境直接给出说明 */}
-                  <SwitchRow
-                    icon={<Bell size={17} strokeWidth={1.9} />}
-                    tint="#E0AE60"
-                    title="本地待办提醒"
-                    checked={!!prefs.remindersEnabled}
-                    onChange={(next) => {
-                      if (next && !native) {
-                        showToast('网页端不支持系统本地通知，请使用 Android 原生端', 'err');
-                        return;
-                      }
-                      void (async () => {
-                        // 开启时先申请系统通知权限：未授权直接不落库，避免开关显示开而实际无提醒
-                        if (next) {
-                          const m = await import('@/services/reminders');
-                          const perm = await m.requestReminderPermission();
-                          if (perm !== 'granted') {
-                            showToast('未授予通知权限，无法开启本地待办提醒', 'err');
-                            return;
-                          }
-                        }
-                        await updatePrefs({ remindersEnabled: next });
-                        // 开关落库后立即全量重排：开启写入最新计划，关闭由重排内部清空队列
-                        const m = await import('@/services/reminders');
-                        await m.rescheduleReminders(
-                          useWorkbench.getState().workspace.tasks,
-                          useWorkbench.getState().prefs.lang,
-                        );
-                        tapHaptic();
-                        showToast(next ? '已开启本地待办提醒' : '已关闭本地待办提醒');
-                      })();
-                    }}
-                  />
-                  <SwitchRow
-                    icon={<Vibrate size={17} strokeWidth={1.9} />}
-                    tint="#A98BD6"
-                    title="触感反馈"
-                    checked={prefs.hapticsEnabled !== false}
-                    onChange={(next) => {
-                      // 切换本身按目标值给一次触感：开启时能立刻感知，关闭时不震
-                      tapHaptic(8, next);
-                      void updatePrefs({ hapticsEnabled: next });
-                    }}
-                  />
+                  {native && (
+                    <>
+                      {/* 本地待办提醒：仅原生壳支持系统本地通知 */}
+                      <SwitchRow
+                        icon={<Bell size={17} strokeWidth={1.9} />}
+                        tint="#E0AE60"
+                        title="本地待办提醒"
+                        checked={!!prefs.remindersEnabled}
+                        onChange={(next) => {
+                          void (async () => {
+                            // 开启时先申请系统通知权限：未授权直接不落库，避免开关显示开而实际无提醒
+                            if (next) {
+                              const m = await import('@/services/reminders');
+                              const perm = await m.requestReminderPermission();
+                              if (perm !== 'granted') {
+                                showToast('未授予通知权限，无法开启本地待办提醒', 'err');
+                                return;
+                              }
+                            }
+                            await updatePrefs({ remindersEnabled: next });
+                            // 开关落库后立即全量重排：开启写入最新计划，关闭由重排内部清空队列
+                            const m = await import('@/services/reminders');
+                            await m.rescheduleReminders(
+                              useWorkbench.getState().workspace.tasks,
+                              useWorkbench.getState().prefs.lang,
+                            );
+                            tapHaptic();
+                            showToast(next ? '已开启本地待办提醒' : '已关闭本地待办提醒');
+                          })();
+                        }}
+                      />
+                      <SwitchRow
+                        icon={<Vibrate size={17} strokeWidth={1.9} />}
+                        tint="#A98BD6"
+                        title="触感反馈"
+                        checked={prefs.hapticsEnabled !== false}
+                        onChange={(next) => {
+                          // 切换本身按目标值给一次触感：开启时能立刻感知，关闭时不震
+                          tapHaptic(8, next);
+                          void updatePrefs({ hapticsEnabled: next });
+                        }}
+                      />
+                    </>
+                  )}
                   <NavRow
                     icon={<Cloud size={17} strokeWidth={1.9} />}
                     tint="#6FA8DC"
@@ -1235,339 +1225,223 @@ export function SettingsSheet(props: {
                 </span>
               </div>
 
+              {/* 检测新版本：点击即检测，有新版本时右侧点亮红点（PWA 由 Service Worker 自动更新，不手动下载） */}
               <div>
                 <SectionLabel>版本与更新</SectionLabel>
-                {availableVersion ? (
-                  <>
-                    <div
-                      style={{
-                        marginTop: 2,
-                        background: 'var(--accent-soft)',
-                        border: '1px solid var(--accent)',
-                        borderRadius: 14,
-                        padding: '13px 14px',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span
-                          style={{
-                            width: 8,
-                            height: 8,
-                            borderRadius: '50%',
-                            background: 'var(--accent)',
-                            flexShrink: 0,
-                          }}
-                        />
-                        <b style={{ fontSize: 'calc(13.5px * var(--fs))', fontWeight: 700, color: 'var(--text-1)' }}>
-                          发现新版本 v{availableVersion.version}
-                        </b>
-                        <span
-                          style={{
-                            marginLeft: 'auto',
-                            fontSize: 'calc(10.5px * var(--fs))',
-                            fontWeight: 600,
-                            color: 'var(--accent)',
-                            border: '1px solid var(--accent)',
-                            borderRadius: 7,
-                            padding: '1px 7px',
-                          }}
-                        >
-                          建议更新
-                        </span>
-                      </div>
-                      {!!availableVersion.body && (
-                        <div
-                          style={{
-                            fontSize: 'calc(12px * var(--fs))',
-                            color: 'var(--text-2)',
-                            lineHeight: 1.6,
-                            marginTop: 6,
-                            whiteSpace: 'pre-wrap',
-                          }}
-                        >
-                          {availableVersion.body.slice(0, 400)}
-                        </div>
-                      )}
-                      {/* 下载进度区：自动更新 / 点击下载后展示流动进度条与状态说明 */}
-                      {updatePhase !== 'idle' && (
-                        <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                          <div
-                            className="m-update-bar"
-                            role="progressbar"
-                            aria-label="正在下载新版本安装包"
-                            aria-valuetext={updatePhase === 'opening' ? '正在调起下载' : '已开始下载'}
-                          >
-                            <i />
-                          </div>
-                          <span style={{ fontSize: 'calc(11.5px * var(--fs))', color: 'var(--text-2)', lineHeight: 1.5 }}>
-                            {updatePhase === 'opening'
-                              ? '正在打开下载通道…'
-                              : '已开始下载，完成后在通知栏点击安装即可覆盖升级，本机数据不会丢失'}
-                          </span>
-                        </div>
-                      )}
-                      <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
-                        <button
-                          type="button"
-                          className="ap-tap"
-                          onClick={() => void handleCheckUpdate()}
-                          disabled={checking || updatePhase === 'opening'}
-                          style={{
-                            flex: 1,
-                            padding: '9px 12px',
-                            borderRadius: 11,
-                            border: '0.5px solid var(--line)',
-                            background: 'var(--surface)',
-                            color: 'var(--text-1)',
-                            fontSize: 'calc(12.5px * var(--fs))',
-                            fontWeight: 600,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: 5,
-                            cursor: checking ? 'default' : 'pointer',
-                            opacity: checking || updatePhase === 'opening' ? 0.6 : 1,
-                          }}
-                        >
-                          <RefreshCw size={13} strokeWidth={2} className={checking ? 'ap-spin' : undefined} />
-                          {checking ? '检查中' : '检查更新'}
-                        </button>
-                        <button
-                          type="button"
-                          className="ap-tap"
-                          onClick={() => void startUpdateDownload(availableVersion)}
-                          disabled={updatePhase === 'opening'}
-                          style={{
-                            flex: 1,
-                            padding: '9px 12px',
-                            borderRadius: 11,
-                            border: 0,
-                            background: 'var(--accent)',
-                            color: 'var(--accent-ink)',
-                            fontSize: 'calc(12.5px * var(--fs))',
-                            fontWeight: 700,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: 5,
-                            cursor: updatePhase === 'opening' ? 'default' : 'pointer',
-                            opacity: updatePhase === 'opening' ? 0.72 : 1,
-                          }}
-                        >
-                          {updatePhase === 'opening' ? (
-                            <Loader2 size={13} strokeWidth={2.2} className="ap-spin" />
-                          ) : (
-                            <Download size={13} strokeWidth={2.2} />
-                          )}
-                          {updatePhase === 'opening' ? '下载中…' : updatePhase === 'opened' ? '重新打开下载' : '下载并安装'}
-                        </button>
-                      </div>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <GroupCard>
-                      {/* 当前版本：只展示版本号与当前版本标题，不铺开说明文案 */}
-                      <SettingRow divider={false} title="当前版本" desc={currentChangelog ? currentChangelog.title : '与 PC 端数据互通'}>
-                        <span
-                          className="ap-din"
-                          style={{ fontSize: 'calc(13px * var(--fs))', fontWeight: 700, color: 'var(--text-1)' }}
-                        >
-                          {formatCurrentVersion()}
-                        </span>
-                      </SettingRow>
-                      {/* 最新版本：原生端可立即检查并下载，PWA 由 Service Worker 自动更新 */}
-                      <SettingRow
-                        title="最新版本"
-                        desc={native ? '从 GitHub Releases 检查并下载安装包覆盖安装' : 'PWA 自动更新，重开或下拉刷新即可'}
-                      >
-                        {native ? (
-                          <button
-                            type="button"
-                            onClick={() => void handleCheckUpdate()}
-                            disabled={checking}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 5,
-                              border: '0.5px solid var(--line)',
-                              background: 'var(--bg-subtle)',
-                              borderRadius: 999,
-                              padding: '7px 12px',
-                              fontSize: 'calc(12px * var(--fs))',
-                              fontWeight: 600,
-                              color: 'var(--text-1)',
-                              cursor: checking ? 'default' : 'pointer',
-                              opacity: checking ? 0.6 : 1,
-                            }}
-                          >
-                            <RefreshCw size={12} strokeWidth={2} className={checking ? 'ap-spin' : undefined} />
-                            {checking ? '检查中' : '检查更新'}
-                          </button>
-                        ) : (
-                          <span style={{ fontSize: 'calc(12px * var(--fs))', color: 'var(--text-3)' }}>自动</span>
-                        )}
-                      </SettingRow>
-                    </GroupCard>
-                  </>
-                )}
+                <GroupCard>
+                  <NavRow
+                    icon={<RefreshCw size={17} strokeWidth={1.9} />}
+                    tint="#D2AA6B"
+                    title="检测新版本"
+                    value={
+                      checking
+                        ? '检测中…'
+                        : availableVersion
+                          ? `发现 v${availableVersion.version}`
+                          : checkedOnce
+                            ? '已是最新'
+                            : native
+                              ? '点击检测'
+                              : '自动更新'
+                    }
+                    dot={!!availableVersion}
+                    onClick={() => void handleCheckUpdate()}
+                    ariaLabel="检测新版本"
+                  />
+                </GroupCard>
               </div>
 
-              {/* 历史版本入口：默认折叠为一行不显眼的小字按钮，展开后才渲染版本列表（当前版本带圆点、可逐条展开） */}
-              <div
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: 10,
-                }}
-              >
-                <button
-                  type="button"
-                  className="ap-tap"
-                  onClick={() => {
-                    setHistoryExpanded((v) => !v);
-                    // 收起时同步清掉单条展开态，下次展开保持「当前版本默认折叠」的初始观感
-                    if (historyExpanded) setExpandedVersion(null);
-                  }}
-                  aria-expanded={historyExpanded}
+              {/* 更新卡：检测到新版本后展示（展开态）；点「暂不更新」只折叠，不写忽略版本，下次仍会提示 */}
+              {availableVersion && updateCardExpanded && (
+                <div
                   style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 3,
-                    padding: '6px 10px',
-                    borderRadius: 10,
-                    fontSize: 'calc(11.5px * var(--fs))',
-                    fontWeight: 500,
-                    color: 'var(--text-4)',
-                    cursor: 'pointer',
+                    background: 'var(--accent-soft)',
+                    border: '1px solid var(--accent)',
+                    borderRadius: 14,
+                    padding: '13px 14px',
                   }}
                 >
-                  {historyExpanded ? '收起 · 历史版本' : '更多 · 历史版本'}
-                  {historyExpanded ? <ChevronUp size={13} strokeWidth={2} /> : <ChevronDown size={13} strokeWidth={2} />}
-                </button>
-                {historyExpanded && (
-                  <div style={{ width: '100%' }}>
-                    <SectionLabel>历史版本</SectionLabel>
-                    {CHANGELOG.map((entry) => {
-                  const isCurrent = entry.version === versionNumber;
-                  const open = expandedVersion === entry.version;
-                  return (
-                    <div key={entry.version} style={{ marginBottom: 10 }}>
-                      <button
-                        type="button"
-                        className="m-igroup ap-tap"
-                        onClick={() => setExpandedVersion((prev) => (prev === entry.version ? null : entry.version))}
-                        aria-expanded={open}
-                        style={{
-                          width: '100%',
-                          padding: '12px 13px',
-                          textAlign: 'left',
-                          cursor: 'pointer',
-                          border: 0,
-                          background: 'var(--card-grad)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 8,
-                        }}
-                      >
-                        {isCurrent && (
-                          <i
-                            style={{
-                              width: 7,
-                              height: 7,
-                              borderRadius: '50%',
-                              background: 'var(--accent)',
-                              display: 'inline-block',
-                              flexShrink: 0,
-                            }}
-                          />
-                        )}
-                        <b
-                          className="ap-din"
-                          style={{ fontSize: 'calc(13px * var(--fs))', fontWeight: 700, color: 'var(--text-1)' }}
-                        >
-                          {entry.version}
-                        </b>
-                        <span style={{ fontSize: 'calc(11.5px * var(--fs))', color: 'var(--text-3)' }}>
-                          {isCurrent ? `当前版本 · ${entry.date}` : entry.date}
-                        </span>
-                        <ChevronRight
-                          size={14}
-                          strokeWidth={2}
-                          style={{
-                            marginLeft: 'auto',
-                            color: 'var(--text-4)',
-                            transform: open ? 'rotate(90deg)' : 'none',
-                            transition: 'transform 160ms ease',
-                          }}
-                        />
-                      </button>
-                      {open && (
-                        <div
-                          style={{
-                            padding: '12px 13px 4px',
-                            border: '1px solid var(--hairline-soft)',
-                            borderTop: 0,
-                            borderRadius: '0 0 14px 14px',
-                            background: 'var(--card-grad)',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 8,
-                          }}
-                        >
-                          <span
-                            style={{
-                              fontSize: 'calc(13px * var(--fs))',
-                              fontWeight: 600,
-                              color: 'var(--text-1)',
-                            }}
-                          >
-                            {entry.title}
-                          </span>
-                          {entry.items.map((item, i) => {
-                            const tone =
-                              item.type === 'feat'
-                                ? { bg: 'var(--accent-soft)', fg: 'var(--accent)' }
-                                : item.type === 'fix'
-                                  ? { bg: 'var(--status-red-soft)', fg: 'var(--status-red)' }
-                                  : { bg: 'var(--bg-subtle)', fg: 'var(--text-2)' };
-                            return (
-                              <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-                                <span
-                                  style={{
-                                    flexShrink: 0,
-                                    marginTop: 1,
-                                    padding: '1px 6px',
-                                    borderRadius: 6,
-                                    background: tone.bg,
-                                    color: tone.fg,
-                                    fontSize: 'calc(10.5px * var(--fs))',
-                                    fontWeight: 600,
-                                  }}
-                                >
-                                  {CHANGELOG_TYPE_LABEL[item.type]}
-                                </span>
-                                <span
-                                  style={{
-                                    fontSize: 'calc(12px * var(--fs))',
-                                    lineHeight: 1.6,
-                                    color: 'var(--text-2)',
-                                  }}
-                                >
-                                  {item.text}
-                                </span>
-                              </div>
-                            );
-                          })}
-                          <div style={{ height: 8 }} />
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span
+                      style={{
+                        width: 8,
+                        height: 8,
+                        borderRadius: '50%',
+                        background: 'var(--accent)',
+                        flexShrink: 0,
+                      }}
+                    />
+                    <b style={{ fontSize: 'calc(13.5px * var(--fs))', fontWeight: 700, color: 'var(--text-1)' }}>
+                      发现新版本 v{availableVersion.version}
+                    </b>
+                    <span
+                      style={{
+                        marginLeft: 'auto',
+                        fontSize: 'calc(10.5px * var(--fs))',
+                        fontWeight: 600,
+                        color: 'var(--accent)',
+                        border: '1px solid var(--accent)',
+                        borderRadius: 7,
+                        padding: '1px 7px',
+                      }}
+                    >
+                      建议更新
+                    </span>
                   </div>
-                )}
+                  {!!availableVersion.body && (
+                    <div
+                      style={{
+                        fontSize: 'calc(12px * var(--fs))',
+                        color: 'var(--text-2)',
+                        lineHeight: 1.6,
+                        marginTop: 6,
+                        whiteSpace: 'pre-wrap',
+                      }}
+                    >
+                      {availableVersion.body.slice(0, 400)}
+                    </div>
+                  )}
+                  {/* 下载进度区：点击下载后展示流动进度条与状态说明 */}
+                  {updatePhase !== 'idle' && (
+                    <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <div
+                        className="m-update-bar"
+                        role="progressbar"
+                        aria-label="正在下载新版本安装包"
+                        aria-valuetext={updatePhase === 'opening' ? '正在调起下载' : '已开始下载'}
+                      >
+                        <i />
+                      </div>
+                      <span style={{ fontSize: 'calc(11.5px * var(--fs))', color: 'var(--text-2)', lineHeight: 1.5 }}>
+                        {updatePhase === 'opening'
+                          ? '正在打开下载通道…'
+                          : '已开始下载，完成后在通知栏点击安装即可覆盖升级，本机数据不会丢失'}
+                      </span>
+                    </div>
+                  )}
+                  <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
+                    <button
+                      type="button"
+                      className="ap-tap"
+                      onClick={() => setUpdateCardExpanded(false)}
+                      disabled={updatePhase === 'opening'}
+                      style={{
+                        flex: 1,
+                        padding: '9px 12px',
+                        borderRadius: 11,
+                        border: '0.5px solid var(--line)',
+                        background: 'var(--surface)',
+                        color: 'var(--text-1)',
+                        fontSize: 'calc(12.5px * var(--fs))',
+                        fontWeight: 600,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 5,
+                        cursor: updatePhase === 'opening' ? 'default' : 'pointer',
+                        opacity: updatePhase === 'opening' ? 0.6 : 1,
+                      }}
+                    >
+                      暂不更新
+                    </button>
+                    <button
+                      type="button"
+                      className="ap-tap"
+                      onClick={() => void startUpdateDownload(availableVersion)}
+                      disabled={updatePhase === 'opening'}
+                      style={{
+                        flex: 1,
+                        padding: '9px 12px',
+                        borderRadius: 11,
+                        border: 0,
+                        background: 'var(--accent)',
+                        color: 'var(--accent-ink)',
+                        fontSize: 'calc(12.5px * var(--fs))',
+                        fontWeight: 700,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 5,
+                        cursor: updatePhase === 'opening' ? 'default' : 'pointer',
+                        opacity: updatePhase === 'opening' ? 0.72 : 1,
+                      }}
+                    >
+                      {updatePhase === 'opening' ? (
+                        <Loader2 size={13} strokeWidth={2.2} className="ap-spin" />
+                      ) : (
+                        <Download size={13} strokeWidth={2.2} />
+                      )}
+                      {updatePhase === 'opening' ? '下载中…' : updatePhase === 'opened' ? '重新打开下载' : '下载并安装'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* 当前版本：版本号 + 本版本介绍（标题 + 逐条变更），不展示历史版本 */}
+              <div>
+                <SectionLabel>当前版本</SectionLabel>
+                <GroupCard>
+                  <div style={{ padding: '12px 14px', display: 'flex', alignItems: 'baseline', gap: 8 }}>
+                    <b
+                      className="ap-din"
+                      style={{ fontSize: 'calc(15px * var(--fs))', fontWeight: 700, color: 'var(--text-1)' }}
+                    >
+                      v{versionNumber}
+                    </b>
+                    <span style={{ fontSize: 'calc(12px * var(--fs))', color: 'var(--text-3)' }}>
+                      {currentChangelog ? currentChangelog.date : ''}
+                    </span>
+                  </div>
+                  {currentChangelog ? (
+                    <div
+                      style={{
+                        padding: '0 14px 13px',
+                        borderTop: '0.5px solid var(--hairline-soft)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 8,
+                        paddingTop: 12,
+                      }}
+                    >
+                      <span style={{ fontSize: 'calc(13px * var(--fs))', fontWeight: 600, color: 'var(--text-1)' }}>
+                        {currentChangelog.title}
+                      </span>
+                      {currentChangelog.items.map((item, i) => {
+                        const tone =
+                          item.type === 'feat'
+                            ? { bg: 'var(--accent-soft)', fg: 'var(--accent)' }
+                            : item.type === 'fix'
+                              ? { bg: 'var(--status-red-soft)', fg: 'var(--status-red)' }
+                              : { bg: 'var(--bg-subtle)', fg: 'var(--text-2)' };
+                        return (
+                          <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                            <span
+                              style={{
+                                flexShrink: 0,
+                                marginTop: 1,
+                                padding: '1px 6px',
+                                borderRadius: 6,
+                                background: tone.bg,
+                                color: tone.fg,
+                                fontSize: 'calc(10.5px * var(--fs))',
+                                fontWeight: 600,
+                              }}
+                            >
+                              {CHANGELOG_TYPE_LABEL[item.type]}
+                            </span>
+                            <span style={{ fontSize: 'calc(12px * var(--fs))', lineHeight: 1.6, color: 'var(--text-2)' }}>
+                              {item.text}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div style={{ padding: '0 14px 13px', fontSize: 'calc(12px * var(--fs))', color: 'var(--text-3)' }}>
+                      与 PC 端数据互通
+                    </div>
+                  )}
+                </GroupCard>
               </div>
 
               <div
@@ -1582,6 +1456,7 @@ export function SettingsSheet(props: {
               </div>
             </>
           )}
+
 
         </div>
 
@@ -1620,6 +1495,46 @@ export function SettingsSheet(props: {
           </div>,
           document.body,
         )}
+
+      {/* 界面语言选择弹层：点击「语言」行弹出选择，不再直接切换 */}
+      <BottomSheet
+        open={langOpen}
+        onClose={() => setLangOpen(false)}
+        compact
+        autoHeight
+        maxHeight="60%"
+        label="界面语言"
+      >
+        <SheetHeader title="界面语言" onCancel={() => setLangOpen(false)} cancelText="取消" />
+        <div style={{ padding: '8px 12px 12px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+          {LANG_OPTIONS.map((opt) => {
+            const active = prefs.lang === opt.key;
+            return (
+              <button
+                key={opt.key}
+                type="button"
+                className="m-irow ap-tap"
+                aria-pressed={active}
+                onClick={() => {
+                  setLangOpen(false);
+                  if (active) return;
+                  void updatePrefs({ lang: opt.key });
+                  showToast(opt.key === 'en' ? 'Switched to English' : '已切换为简体中文');
+                }}
+                style={{
+                  borderRadius: 12,
+                  border: active ? '1px solid var(--accent)' : '1px solid var(--hairline-soft)',
+                  background: active ? 'var(--accent-soft)' : 'var(--bg-subtle)',
+                }}
+              >
+                <b style={{ color: active ? 'var(--accent)' : 'var(--text-1)' }}>{opt.label}</b>
+                <em style={{ color: 'var(--text-3)' }}>{opt.hint}</em>
+                {active && <Check size={16} strokeWidth={2.4} style={{ color: 'var(--accent)', marginLeft: 'auto', flexShrink: 0 }} />}
+              </button>
+            );
+          })}
+        </div>
+      </BottomSheet>
 
       {/* 回收站抽屉：打开期间保留设置页；关闭后回到设置主列表 */}
       <TrashSheet open={trashOpen} onClose={() => setTrashOpen(false)} />

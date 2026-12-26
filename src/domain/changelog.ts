@@ -41,6 +41,19 @@ export const CHANGELOG_TYPE_LABEL: Record<ChangelogItem['type'], string> = {
  */
 export const CHANGELOG: ReadonlyArray<ChangelogEntry> = [
   {
+    version: '1.9.4',
+    date: '2026-12-26',
+    title: '关于页改版 + 语言选择 + 日程 FAB + 隐藏不支持开关 + 存储空间对齐',
+    items: [
+      { type: 'feat', text: '关于锚点页改版：「检测新版本」行（有新版本时点亮红点）+ 当前版本卡（版本号 + 本版本逐条变更），不再展示历史版本；新增「暂不更新」不写忽略版本' },
+      { type: 'feat', text: '启动检测到新版本时跳转到「关于锚点」页并点亮红点，不自动下载，由用户自行选择是否更新' },
+      { type: 'feat', text: '界面语言改为点击后弹出选择面板，选中确认后才切换，不再点一下直接来回切换' },
+      { type: 'opt', text: '日程页移除「排入新任务」按钮，改为与其他页面一致的右下角 + 号悬浮按钮' },
+      { type: 'opt', text: 'PWA 网页端隐藏「本地待办提醒」「触感反馈」两个不支持的开关（仅 Android 原生壳保留）' },
+      { type: 'opt', text: '与 Flutter 原生端版本号统一为 1.9.4' },
+    ],
+  },
+  {
     version: '1.9.3',
     date: '2026-12-26',
     title: '设置页图标对齐 + 知识星球工具图标与回到中心 + 热力图默认一行 7 天',

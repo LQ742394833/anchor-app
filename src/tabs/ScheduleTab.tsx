@@ -29,7 +29,7 @@ const WEEKDAYS_ZH = ['日', '一', '二', '三', '四', '五', '六'];
  * 日程页（Phase 2）：
  * - 月 / 周切换（周日为一周起点）、农历短标、任务圆点（按当前可见网格求交集，支持跨天长任务）；
  * - 选中日任务列表：时间范围 / 全天 / 跨天区间 / 项目色条 / 完成勾选；
- * - 未排期任务折叠池：可「排入此日」；右上「+ 排入新任务」带入选中日期新建。
+ * - 未排期任务折叠池：可「排入此日」；右下角 + 号 FAB 带入选中日期新建。
  */
 export function ScheduleTab(props: {
   onEditTask: (task: Task) => void;
@@ -189,7 +189,7 @@ export function ScheduleTab(props: {
   const monthTitle = `${viewYear}年${viewMonth + 1}月`;
 
   return (
-    <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+    <div style={{ position: 'relative', height: '100%', display: 'flex', flexDirection: 'column' }}>
       {/* 日历头部：更紧凑的格高与行距，周视图下方至少能露出 2 条任务 */}
       <div
         className="m-glass-bar"
@@ -409,24 +409,6 @@ export function ScheduleTab(props: {
               </div>
             )}
           </div>
-          <button
-            type="button"
-            onClick={() => onNewTaskOnDate(selectedYmd)}
-            className="ap-btn-primary ap-tap"
-            style={{
-              padding: '6px 12px',
-              borderRadius: 10,
-              fontSize: 'calc(12.5px * var(--fs))',
-              fontWeight: 600,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 4,
-              cursor: 'pointer',
-            }}
-          >
-            <Plus size={14} strokeWidth={2.2} />
-            排入新任务
-          </button>
         </div>
 
         {dayTasks.length === 0 ? (
@@ -686,6 +668,31 @@ export function ScheduleTab(props: {
           </div>
         )}
       </div>
+
+      {/* 右下角 + 号 FAB：与其他页位置、尺寸、样式一致，带入当前选中日期新建任务 */}
+      <button
+        type="button"
+        onClick={() => onNewTaskOnDate(selectedYmd)}
+        aria-label="排入新任务"
+        className="m-fab-bottom ap-ease"
+        style={{
+          position: 'absolute',
+          right: 18,
+          width: 44,
+          height: 44,
+          borderRadius: 999,
+          border: 0,
+          background: 'var(--accent)',
+          color: 'var(--accent-ink)',
+          display: 'grid',
+          placeItems: 'center',
+          boxShadow: 'var(--shadow-md)',
+          zIndex: 30,
+          cursor: 'pointer',
+        }}
+      >
+        <Plus size={21} strokeWidth={2.2} />
+      </button>
     </div>
   );
 }
