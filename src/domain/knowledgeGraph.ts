@@ -664,6 +664,15 @@ export function stepPlanetLayout(params: {
   const useGrid = nodes.length > 80;
   const cellSize = 360;
 
+  /**
+   * 单对斥力上限与单步速度上限（防爆炸护栏）：
+   * 两星初始可能极近（distSq 接近 1），1/distSq 会放大成数百倍斥力把节点弹飞到数万像素外，
+   * 导致全图包围盒失真、fit-all 相机被钳到最小缩放后整片星图缩成不可见小点。
+   * 这里对斥力与节点速度各设上限，只限制异常峰值，不改变正常距离下的收敛形态。
+   */
+  const MAX_PAIR_FORCE = 8;
+  const MAX_NODE_SPEED = 48;
+
   const applyPairRepulsion = (a: PlanetLayoutNode, b: PlanetLayoutNode) => {
     let dx = b.baseX - a.baseX;
     let dy = b.baseY - a.baseY;
@@ -685,6 +694,7 @@ export function stepPlanetLayout(params: {
     if (dist < minGap) {
       force += (minGap - dist) * 0.24 * alpha;
     }
+    if (force > MAX_PAIR_FORCE) force = MAX_PAIR_FORCE;
     const fx = (dx / dist) * force;
     const fy = (dy / dist) * force;
     if (a.path !== draggedPath) {
@@ -782,6 +792,13 @@ export function stepPlanetLayout(params: {
     }
     node.vx *= 0.78;
     node.vy *= 0.78;
+    // 速度硬上限：即使多颗星同时叠加斥力，也绝不允许单步位移失控弹飞
+    const speed = Math.hypot(node.vx, node.vy);
+    if (speed > MAX_NODE_SPEED) {
+      const k = MAX_NODE_SPEED / speed;
+      node.vx *= k;
+      node.vy *= k;
+    }
     node.baseX += node.vx;
     node.baseY += node.vy;
     const spd = Math.abs(node.vx) + Math.abs(node.vy);

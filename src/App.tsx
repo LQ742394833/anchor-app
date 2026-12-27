@@ -139,6 +139,11 @@ export function App() {
   }>({ mode: 'main', info: null });
   /** 今日摘要浮层：每天首次打开且有待办时弹出一次 */
   const [digestOpen, setDigestOpen] = useState(false);
+  /**
+   * 远程同步设置抽屉是否由「设置页」打开：是则在关闭同步抽屉后重新打开设置页，
+   * 而不是退回原来的页签（用户预期：设置 → 同步设置 → 关闭，应回到设置页）
+   */
+  const syncFromSettingsRef = useRef(false);
 
   /* ---------- 首屏加载 ---------- */
   const bootedRef = useRef(false);
@@ -697,6 +702,8 @@ export function App() {
         initialMode={settingsLaunch.mode}
         initialUpdate={settingsLaunch.info}
         onOpenSync={() => {
+          // 记录来源：同步抽屉关闭后要回到设置页，而不是停留在原页签
+          syncFromSettingsRef.current = true;
           setSettingsOpen(false);
           setSettingsLaunch({ mode: 'main', info: null });
           setSyncOpen(true);
@@ -711,8 +718,18 @@ export function App() {
       <NoteEditorDrawer open={noteEditor.open} note={noteEditor.note} onClose={closeNoteEditor} />
       <SyncSheet
         open={syncOpen}
-        onClose={() => setSyncOpen(false)}
+        onClose={() => {
+          setSyncOpen(false);
+          // 来自设置页的同步设置：关闭后回到设置页（重开设置主列表）
+          if (syncFromSettingsRef.current) {
+            syncFromSettingsRef.current = false;
+            setSettingsLaunch({ mode: 'main', info: null });
+            setSettingsOpen(true);
+          }
+        }}
         onWiped={() => {
+          // 清空本地数据属于破坏性重置，不回到设置页，避免误以为设置仍可用
+          syncFromSettingsRef.current = false;
           setTab('knowledge');
           setTaskSubView('list');
           setListFilter('today');

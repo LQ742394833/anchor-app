@@ -41,6 +41,16 @@ export const CHANGELOG_TYPE_LABEL: Record<ChangelogItem['type'], string> = {
  */
 export const CHANGELOG: ReadonlyArray<ChangelogEntry> = [
   {
+    version: '1.9.5',
+    date: '2026-12-27',
+    title: '知识星图不可见 + 横屏遮挡 + 同步设置关闭返回修复',
+    items: [
+      { type: 'fix', text: '修复知识星图在部分图谱下变成空白、只剩一个小点的问题（星球布局斥力在极近星球之间失控，节点被弹飞到画布外，缩放被限制在最小值）' },
+      { type: 'fix', text: '修复知识星球横屏时顶部按钮、功能按钮、缩放条被系统状态栏与手势条遮挡的问题（按实际可见区域定位并避让安全区）' },
+      { type: 'fix', text: '修复从「设置 → 远程同步设置」点「关闭」后没有回到设置页、直接退回原页签的问题' },
+    ],
+  },
+  {
     version: '1.9.4',
     date: '2026-12-26',
     title: '关于页改版 + 语言选择 + 日程 FAB + 隐藏不支持开关 + 存储空间对齐',

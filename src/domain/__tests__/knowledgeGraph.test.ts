@@ -201,6 +201,74 @@ describe('布局、相机与几何辅助函数', () => {
     expect(second.nodeMap.get('b.md')!.baseX).toBe(first.nodeMap.get('b.md')!.baseX);
   });
 
+  it('大规模图谱（327 星球 / 178 航线）预热与收敛后节点不会爆炸式弹飞，fit-all 仍能覆盖绝大多数星球', () => {
+    // 回归：随机近邻两星在 1/distSq 斥力下会被瞬间弹到数万像素外，
+    // 导致全图包围盒失真、fit-all 相机被钳到最小缩放、星球缩成 1px 小点（star map 空屏）
+    const N = 327;
+    const docsTree: DocEntry[] = [];
+    for (let i = 0; i < N; i += 1) {
+      docsTree.push(makeFile(`folder-${i % 7}/doc-${i}.md`));
+    }
+    let seed = 22 * 7919;
+    const rnd = () => {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      return seed / 0x7fffffff;
+    };
+    const cachedDocs: Record<string, string> = {};
+    let edgeCount = 0;
+    while (edgeCount < 178) {
+      const a = Math.floor(rnd() * N);
+      const b = Math.floor(rnd() * N);
+      if (a === b) continue;
+      const srcPath = `folder-${a % 7}/doc-${a}.md`;
+      const target = `../folder-${b % 7}/doc-${b}.md`;
+      if (cachedDocs[srcPath]?.includes(`(${target})`)) continue;
+      cachedDocs[srcPath] = `${cachedDocs[srcPath] ?? ''} [x](${target})`;
+      edgeCount += 1;
+    }
+    const payload = buildKnowledgeGraphFromLocal({
+      docsTree,
+      cachedDocs,
+      workspaceName: '知识库星系',
+    });
+    expect(payload.nodes).toHaveLength(N);
+    expect(payload.edges).toHaveLength(178);
+
+    const anchors = computeGalaxyAnchors(payload.galaxies);
+    const anchorMap = new Map(anchors.map((a) => [a.id, a]));
+    const { nodes, nodeMap } = buildPlanetLayoutNodes(payload, anchors);
+
+    // 与组件一致：45 步预热 + sim 0.2 继续收敛
+    let alpha = 1;
+    for (let i = 0; i < 45; i += 1) {
+      stepPlanetLayout({ nodes, edges: payload.edges, nodeMap, anchorMap, alpha, draggedPath: null });
+      alpha *= 0.935;
+    }
+    let sim = 0.2;
+    for (let f = 0; f < 400 && sim > 0.0025; f += 1) {
+      stepPlanetLayout({ nodes, edges: payload.edges, nodeMap, anchorMap, alpha: sim, draggedPath: null });
+      sim *= 0.94;
+    }
+
+    let maxAbs = 0;
+    for (const n of nodes) {
+      expect(Number.isFinite(n.baseX)).toBe(true);
+      expect(Number.isFinite(n.baseY)).toBe(true);
+      maxAbs = Math.max(maxAbs, Math.abs(n.baseX), Math.abs(n.baseY));
+    }
+    // 修复前该种子会弹到 1.7 万像素外；有护栏后应全部收拢在常规星图半径内
+    expect(maxAbs).toBeLessThan(4000);
+
+    // fit-all 视角下绝大部分星球必须落在可视视口内（覆盖不足即视为空屏）
+    const cam = computeFitAllCamera(nodes, 390, 748, { top: 12, bottom: 56, left: 12, right: 12 });
+    let inView = 0;
+    for (const n of nodes) {
+      const p = worldToScreen(n.baseX, n.baseY, 390, 748, cam);
+      if (p.x >= 0 && p.x <= 390 && p.y >= 0 && p.y <= 748) inView += 1;
+    }
+    expect(inView / nodes.length).toBeGreaterThan(0.85);
+  });
+
   it('computeFitAllCamera、坐标互转、贝塞尔曲线与标题碰撞检测口径正确', () => {
     const payload = buildKnowledgeGraphFromLocal({
       docsTree: [makeFile('a.md'), makeFile('b.md')],

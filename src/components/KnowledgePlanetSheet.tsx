@@ -812,6 +812,20 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
   const [viewportPortrait, setViewportPortrait] = useState(
     () => typeof window === 'undefined' || window.innerHeight >= window.innerWidth,
   );
+  /**
+   * 当前真实可视视口（px，含相对布局视口的偏移）：CSS 旋转兜底时用它而不是 100vh/100vw。
+   * 移动浏览器里 100vh 取的是「大视口」（含隐藏的地址栏 / 状态栏），比实际可见区域大，
+   * 旋转后容器底部与右侧被顶出屏幕，导致关闭按钮、第二行功能按钮与缩放条被裁切遮挡；
+   * 用 visualViewport 的实测尺寸与偏移精确贴合可见区域（退回窗口 inner 尺寸）。
+   */
+  const [viewportBox, setViewportBox] = useState(() => {
+    if (typeof window === 'undefined') return { left: 0, top: 0, width: 390, height: 844 };
+    const vv = window.visualViewport;
+    if (vv && vv.width > 0 && vv.height > 0) {
+      return { left: vv.offsetLeft, top: vv.offsetTop, width: vv.width, height: vv.height };
+    }
+    return { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+  });
   /** CSS 旋转状态（镜像到 ref 供渲染/指针换算读取，避免闭包拿到旧值） */
   const cssRotateRef = useRef(false);
 
@@ -842,17 +856,28 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
     return { x: clientX - rect.left, y: clientY - rect.top };
   }, []);
 
-  // 监听视口尺寸变化：横屏请求期间一旦浏览器真转屏，就撤掉 CSS 旋转
+  // 监听视口尺寸变化：横屏请求期间一旦浏览器真转屏，就撤掉 CSS 旋转；同时同步真实可视视口
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onResize = () => {
       setViewportPortrait(window.innerHeight >= window.innerWidth);
+      const vv = window.visualViewport;
+      if (vv && vv.width > 0 && vv.height > 0) {
+        setViewportBox({ left: vv.offsetLeft, top: vv.offsetTop, width: vv.width, height: vv.height });
+      } else {
+        setViewportBox({ left: 0, top: 0, width: window.innerWidth, height: window.innerHeight });
+      }
     };
     window.addEventListener('resize', onResize);
     window.addEventListener('orientationchange', onResize);
+    window.visualViewport?.addEventListener('resize', onResize);
+    // visualViewport 的 scroll 会改变 offsetLeft/offsetTop（地址栏收起/键盘弹出），需同步容器定位
+    window.visualViewport?.addEventListener('scroll', onResize);
     return () => {
       window.removeEventListener('resize', onResize);
       window.removeEventListener('orientationchange', onResize);
+      window.visualViewport?.removeEventListener('resize', onResize);
+      window.visualViewport?.removeEventListener('scroll', onResize);
     };
   }, []);
 
@@ -2010,12 +2035,14 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
         cssRotate
           ? {
               // CSS 旋转兜底（screen.orientation.lock 不可用时）：以中心为轴顺时针 90°，
-              // 宽高取视口反向尺寸并居中定位，使整页在竖屏视口内呈横屏排布
+              // 宽高取真实可视视口（visualViewport）的反向尺寸并居中定位，使整页在竖屏视口内呈横屏排布；
+              // 不能用 100vh/100vw：移动浏览器 100vh 为大视口高度（含隐藏的地址栏 / 状态栏），
+              // 旋转后容器超出可见区域，右侧关闭按钮 / 功能按钮 / 缩放条会被裁切遮挡
               position: 'fixed',
-              top: '50%',
-              left: '50%',
-              width: '100vh',
-              height: '100vw',
+              top: viewportBox.top + viewportBox.height / 2,
+              left: viewportBox.left + viewportBox.width / 2,
+              width: viewportBox.height,
+              height: viewportBox.width,
               transform: 'translate(-50%, -50%) rotate(90deg)',
               transformOrigin: 'center center',
               zIndex: 48,
@@ -2040,9 +2067,11 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
       <div
         className="ap-lg ap-lg-thick"
         style={{
-          paddingTop: 'max(10px, env(safe-area-inset-top))',
-          paddingLeft: 12,
-          paddingRight: 12,
+          // CSS 旋转兜底时：物理「顶部状态栏 / 刘海」映射到逻辑左侧、「底部手势条」映射到逻辑右侧，
+          // 所以把物理 safe-area 换到左右内边距，避免横屏顶栏被状态栏 / 手势条遮挡
+          paddingTop: cssRotate ? 'max(10px, env(safe-area-inset-right))' : 'max(10px, env(safe-area-inset-top))',
+          paddingLeft: cssRotate ? 'max(12px, env(safe-area-inset-top))' : 'max(12px, env(safe-area-inset-left))',
+          paddingRight: cssRotate ? 'max(12px, env(safe-area-inset-bottom))' : 'max(12px, env(safe-area-inset-right))',
           paddingBottom: 10,
           display: 'flex',
           flexDirection: 'column',
@@ -2404,8 +2433,15 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
             className="ap-lg ap-lg-thick"
             style={{
               position: 'absolute',
-              right: 12,
-              bottom: selectedNode ? 'calc(142px + env(safe-area-inset-bottom))' : 'max(16px, env(safe-area-inset-bottom))',
+              // CSS 旋转兜底时逻辑右侧对应物理底部（手势条），用 env(safe-area-inset-bottom) 让开
+              right: cssRotate ? 'max(12px, env(safe-area-inset-bottom))' : 'max(12px, env(safe-area-inset-right))',
+              bottom: cssRotate
+                ? selectedNode
+                  ? 'calc(142px + env(safe-area-inset-left))'
+                  : 'max(16px, env(safe-area-inset-left))'
+                : selectedNode
+                  ? 'calc(142px + env(safe-area-inset-bottom))'
+                  : 'max(16px, env(safe-area-inset-bottom))',
               display: 'inline-flex',
               alignItems: 'center',
               gap: 2,
@@ -2484,9 +2520,10 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
             className="ap-lg ap-lg-thick ap-sheet-in"
             style={{
               position: 'absolute',
-              left: 12,
-              right: 12,
-              bottom: 'max(12px, env(safe-area-inset-bottom))',
+              // CSS 旋转兜底时：逻辑左=物理顶（状态栏）、逻辑右=物理底（手势条）、逻辑底=物理左
+              left: cssRotate ? 'max(12px, env(safe-area-inset-top))' : 12,
+              right: cssRotate ? 'max(12px, env(safe-area-inset-bottom))' : 12,
+              bottom: cssRotate ? 'max(12px, env(safe-area-inset-left))' : 'max(12px, env(safe-area-inset-bottom))',
               borderRadius: 16,
               border: '0.5px solid var(--line)',
               boxShadow: 'var(--shadow-float)',
