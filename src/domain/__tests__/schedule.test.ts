@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildMonthGrid,
   buildWeekDates,
+  computeCalendarDayMarks,
   formatTimeRange,
   getTaskDateRange,
   layoutMonthWeekBars,
@@ -110,5 +111,39 @@ describe('schedule layout & date helpers', () => {
     expect(a.col).not.toBe(b.col);
     expect(c.totalCols).toBe(1);
     expect(c.col).toBe(0);
+  });
+});
+
+describe('computeCalendarDayMarks', () => {
+  it('marks dates by task completion: none / pending / done', () => {
+    const tasks = [
+      mkTask({ id: 'a', due: '2026-12-24' }),
+      mkTask({ id: 'b', due: '2026-12-24', done: true }),
+      mkTask({ id: 'c', due: '2026-12-25', status: 'done' }),
+      mkTask({ id: 'd', due: '2026-12-26', deletedAt: 123 }),
+    ];
+    const marks = computeCalendarDayMarks(tasks, [
+      '2026-12-23',
+      '2026-12-24',
+      '2026-12-25',
+      '2026-12-26',
+    ]);
+    expect(marks.get('2026-12-23')).toBe('none');
+    expect(marks.get('2026-12-24')).toBe('pending');
+    expect(marks.get('2026-12-25')).toBe('done');
+    expect(marks.get('2026-12-26')).toBe('none');
+  });
+
+  it('covers every day of a multi-day task and ignores unscheduled ones', () => {
+    const tasks = [
+      mkTask({ id: 'm', startDate: '2026-12-10', due: '2026-12-12', done: true }),
+      mkTask({ id: 'u', due: '' }),
+    ];
+    const marks = computeCalendarDayMarks(tasks, ['2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13']);
+    expect(marks.get('2026-12-09')).toBe('none');
+    expect(marks.get('2026-12-10')).toBe('done');
+    expect(marks.get('2026-12-11')).toBe('done');
+    expect(marks.get('2026-12-12')).toBe('done');
+    expect(marks.get('2026-12-13')).toBe('none');
   });
 });

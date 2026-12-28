@@ -212,7 +212,13 @@ export function FullScreenPage(props: {
   );
 }
 
-/** 页面头部：左侧返回/关闭，中间标题，右侧主要动作（与抽屉头部同一套布局口径） */
+/**
+ * 页面头部：左侧返回/关闭，中间标题，右侧主要动作。
+ *
+ * 标题居中口径（v1.9.7）：用三列网格 `minmax(max-content,1fr) minmax(0,max-content) minmax(max-content,1fr)`，
+ * 左右两列平分剩余空间，标题列严格居中且不被两侧按钮宽度差带偏；左右按钮组不参与压缩。
+ * 标题过长时中间列先收缩到两侧按钮之间并单行省略（不会压到按钮），与原生 NavigationToolbar 行为一致。
+ */
 export function SheetHeader(props: {
   title: string;
   onCancel?: () => void;
@@ -225,16 +231,15 @@ export function SheetHeader(props: {
     <div
       style={{
         padding: '12px 16px',
-        display: 'flex',
+        display: 'grid',
+        gridTemplateColumns: 'minmax(max-content, 1fr) minmax(0, max-content) minmax(max-content, 1fr)',
         alignItems: 'center',
-        justifyContent: 'space-between',
         gap: 8,
         flexShrink: 0,
         borderBottom: '1px solid var(--hairline-soft)',
       }}
     >
-      {/* 左右按钮组不参与压缩（flexShrink:0），标题过长时只压缩标题并单行省略，避免按钮被挤扁 */}
-      <div style={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', minWidth: 0 }}>
         {left ?? (
           <button type="button" onClick={onCancel} className="m-iconbtn" aria-label={cancelText} title={cancelText}>
             <X size={16} strokeWidth={2.2} />
@@ -244,7 +249,6 @@ export function SheetHeader(props: {
       <span
         title={title}
         style={{
-          flex: '1 1 auto',
           minWidth: 0,
           textAlign: 'center',
           fontSize: 'calc(15px * var(--fs))',
@@ -257,8 +261,8 @@ export function SheetHeader(props: {
       >
         {title}
       </span>
-      <div style={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
-        {right ?? <span style={{ minWidth: 44 }} />}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', minWidth: 0 }}>
+        {right ?? <span style={{ minWidth: 36 }} />}
       </div>
     </div>
   );

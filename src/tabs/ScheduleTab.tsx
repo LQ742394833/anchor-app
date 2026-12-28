@@ -13,6 +13,7 @@ import type { Task } from '@/domain/types';
 import {
   buildMonthGrid,
   buildWeekDates,
+  computeCalendarDayMarks,
   formatTimeRange,
   getTaskDateRange,
   parseTimeToMinutes,
@@ -85,26 +86,15 @@ export function ScheduleTab(props: {
   }, [viewYear, viewMonth]);
   const weekDates = useMemo(() => buildWeekDates(selectedYmd, 0), [selectedYmd]);
 
-  /** 当前可见网格内的任务圆点（按区间求交集，跨天长任务不会被截断） */
-  const dateTaskDots = useMemo(() => {
-    const map = new Map<string, number>();
-    const visibleDates = compactWeek ? weekDates : monthWeeks.flat();
-    if (visibleDates.length === 0) return map;
-    const gridStart = visibleDates[0];
-    const gridEnd = visibleDates[visibleDates.length - 1];
-    for (const t of tasks) {
-      if (isTaskDone(t)) continue;
-      const range = getTaskDateRange(t);
-      if (!range || range.end < gridStart || range.start > gridEnd) continue;
-      let cur = range.start > gridStart ? range.start : gridStart;
-      const limitEnd = range.end < gridEnd ? range.end : gridEnd;
-      while (cur <= limitEnd) {
-        map.set(cur, (map.get(cur) || 0) + 1);
-        cur = shiftDate(cur, 1);
-      }
-    }
-    return map;
-  }, [tasks, compactWeek, weekDates, monthWeeks]);
+  const visibleDates = useMemo(
+    () => (compactWeek ? weekDates : monthWeeks.flat()),
+    [compactWeek, weekDates, monthWeeks],
+  );
+  /**
+   * 日历格子状态点（v1.9.7）：有待办且全部完成 → 绿点；有未完成 → 红点；没有任务 → 不画点。
+   * 按区间与可见网格求交集，跨天长任务覆盖中间每一天；口径与 Flutter 端 computeDayMarks 一致。
+   */
+  const dayMarks = useMemo(() => computeCalendarDayMarks(tasks, visibleDates), [tasks, visibleDates]);
 
   const dayTasks = useMemo(
     () =>
@@ -308,19 +298,30 @@ export function ScheduleTab(props: {
                 const { ymd, dayNum, inMonth, lunarShort } = cell;
                 const isSelected = ymd === selectedYmd;
                 const isToday = ymd === today;
-                const count = dateTaskDots.get(ymd) || 0;
+                const mark = dayMarks.get(ymd) ?? 'none';
 
+                // 当天：日期数字用绿色圆底 + 反白字（取代原先的主题强调色）；选中态仍由格子淡底 + 描边表达
                 const cellBg = isSelected ? 'var(--sel)' : 'transparent';
-                const cellBorder = isSelected ? '1px solid var(--accent)' : '1px solid transparent';
-                const dayBadgeBg = isToday ? 'var(--accent)' : 'transparent';
+                const cellBorder = isSelected
+                  ? '1px solid var(--accent)'
+                  : isToday
+                    ? '1px solid var(--status-green)'
+                    : '1px solid transparent';
+                const dayBadgeBg = isToday ? 'var(--status-green)' : 'transparent';
                 const dayBadgeColor = isToday
-                  ? 'var(--accent-ink)'
+                  ? 'var(--status-green-ink)'
                   : isSelected
                     ? 'var(--accent)'
                     : inMonth
                       ? 'var(--text-1)'
                       : 'var(--text-4)';
-                const dotBg = count > 0 ? 'var(--accent)' : 'transparent';
+                // 任务状态点：完成全绿 / 有未完成红 / 无任务不显示（选中格内仍用红绿区分，不随主题强调色）
+                const dotBg =
+                  mark === 'done'
+                    ? 'var(--status-green)'
+                    : mark === 'pending'
+                      ? 'var(--status-red)'
+                      : 'transparent';
 
                 return (
                   <button

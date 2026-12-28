@@ -487,6 +487,7 @@ export function DocReaderDrawer(props: { relPath: string | null; onClose: () => 
             spellCheck={false}
             style={{
               width: '100%',
+              flexShrink: 0,
               minHeight: '55vh',
               fontSize: 'calc(14px * var(--fs))',
               lineHeight: 1.7,
@@ -511,6 +512,7 @@ export function DocReaderDrawer(props: { relPath: string | null; onClose: () => 
               style={{
                 width: '100%',
                 flex: 1,
+                flexShrink: 0,
                 minHeight: '58vh',
                 border: '1px solid var(--hairline-soft)',
                 borderRadius: 12,

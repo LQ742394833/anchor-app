@@ -256,6 +256,8 @@ export function TaskEditorDrawer(props: {
             aria-label="待办内容"
             style={{
               width: '100%',
+              // 纵向 flex 滚动容器内的显式 minHeight 会替代 min-height:auto 保护，必须禁止压缩
+              flexShrink: 0,
               minHeight: 190,
               fontSize: 'calc(15.5px * var(--fs))',
               lineHeight: 1.6,
@@ -689,6 +691,8 @@ function TaskPreview(props: { task: Task | null; projects: Project[] }) {
           borderRadius: 14,
           background: 'var(--bg-subtle)',
           border: '1px solid var(--hairline-soft)',
+          // flexShrink:0：否则正文超长时卡片被 flex 压到 minHeight，内容溢出遮挡下方附件区
+          flexShrink: 0,
           minHeight: 96,
         }}
       >

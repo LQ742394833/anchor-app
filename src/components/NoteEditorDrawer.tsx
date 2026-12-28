@@ -167,6 +167,8 @@ export function NoteEditorDrawer(props: {
             <div
               className="m-md-prose"
               style={{
+                // 纵向 flex 滚动容器内禁压缩，避免预览卡片被压短后正文溢出
+                flexShrink: 0,
                 minHeight: 140,
                 padding: '12px 14px',
                 borderRadius: 12,
@@ -337,6 +339,7 @@ function NotePreview(props: { note: Note | null }) {
           borderRadius: 14,
           background: 'var(--bg-subtle)',
           border: '1px solid var(--hairline-soft)',
+          flexShrink: 0,
           minHeight: 96,
         }}
       >

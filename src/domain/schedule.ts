@@ -275,3 +275,49 @@ export function isTimestampOnDate(ts: number | null | undefined, ymd: string): b
   if (!ts) return false;
   return formatDate(new Date(ts)) === ymd;
 }
+
+/** 某天在日历上的任务状态：none 无任务 / pending 有未完成任务 / done 全部已完成 */
+export type CalendarDayMark = 'none' | 'pending' | 'done';
+
+/**
+ * 计算日历格子上的任务状态标记。
+ *
+ * 口径：只统计未软删除（!deletedAt）的任务，按日期区间与每个格子求交集（跨天任务覆盖中间每一天）。
+ * 规则：当天没有任何任务 → none；有任务且全部完成 → done（绿点）；只要还有未完成 → pending（红点）。
+ * 已完成判定与 store 的 isTaskDone 一致（done || status === 'done'）。
+ */
+export function computeCalendarDayMarks(
+  tasks: ReadonlyArray<Pick<Task, 'deletedAt' | 'done' | 'status' | 'startDate' | 'due'>>,
+  dates: ReadonlyArray<string>,
+): Map<string, CalendarDayMark> {
+  const marks = new Map<string, CalendarDayMark>();
+  if (dates.length === 0) return marks;
+  let gridStart = dates[0];
+  let gridEnd = dates[0];
+  for (const d of dates) {
+    if (d < gridStart) gridStart = d;
+    if (d > gridEnd) gridEnd = d;
+  }
+  const counts = new Map<string, { total: number; done: number }>();
+  for (const t of tasks) {
+    if (t.deletedAt) continue;
+    const range = getTaskDateRange(t);
+    if (!range || range.end < gridStart || range.start > gridEnd) continue;
+    const done = !!(t.done || t.status === 'done');
+    let cur = range.start > gridStart ? range.start : gridStart;
+    const limitEnd = range.end < gridEnd ? range.end : gridEnd;
+    while (cur <= limitEnd) {
+      const c = counts.get(cur) ?? { total: 0, done: 0 };
+      c.total += 1;
+      if (done) c.done += 1;
+      counts.set(cur, c);
+      cur = shiftDate(cur, 1);
+    }
+  }
+  for (const d of dates) {
+    const c = counts.get(d);
+    if (!c || c.total === 0) marks.set(d, 'none');
+    else marks.set(d, c.done === c.total ? 'done' : 'pending');
+  }
+  return marks;
+}
