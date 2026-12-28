@@ -67,6 +67,21 @@ export function isManageableDocPath(relPath: string): boolean {
 export const DOC_DIR_PLACEHOLDER_NAME = '.keep';
 
 /**
+ * 空目录占位文件的远端内容。
+ * Gitee contents API 拒绝空 content（返回 400 `{"messages":["content is empty"]}`），
+ * 因此占位文件必须写入单个换行符，否则月/年复盘归档补建目录时必然失败。
+ */
+export const DOC_DIR_PLACEHOLDER_CONTENT = '\n';
+
+/**
+ * 计算推送到远端时应写入的文档正文。
+ * Gitee 等平台不接受空内容，正文为空时改写为单个换行，避免清空文档后同步直接 400。
+ */
+export function remoteDocContent(content: string): string {
+  return content === '' ? DOC_DIR_PLACEHOLDER_CONTENT : content;
+}
+
+/**
  * 构造文档内引用附件（`attachments/<file>`）的可移植相对路径。
  * 文档位于 `docs/<docRelPath>`，到工作区根的层级数是 docRelPath 的路径段数（至少 1 层）。
  */

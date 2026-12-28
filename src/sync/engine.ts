@@ -7,7 +7,7 @@ import {
 } from '@/app-types';
 import { normalizeDocRelPath, type DocEntry } from '@/domain/docs';
 import { extractRelativeMdLinkTargets } from '@/domain/docMove';
-import { buildConflictCopyRelPath, isManageableDocPath, isMarkdownDocPath } from '@/domain/docSync';
+import { buildConflictCopyRelPath, isManageableDocPath, isMarkdownDocPath, remoteDocContent } from '@/domain/docSync';
 import { createEmptyWorkspace, mergeWorkspaces } from '@/domain/merge';
 import { todayStr } from '@/domain/date';
 import type { Meta, Note, Project, Task, WorkspaceData } from '@/domain/types';
@@ -511,7 +511,7 @@ async function syncDirtyDocs(ctx: DocSyncContext): Promise<DocSyncResult> {
 
       if (!remoteSha) {
         // 远端不存在该文档：本地编辑成果用 POST 重新创建
-        const write = await client.putFile(remotePath, local.content, {
+        const write = await client.putFile(remotePath, remoteDocContent(local.content), {
           branch,
           message,
           sha: null,
@@ -531,7 +531,7 @@ async function syncDirtyDocs(ctx: DocSyncContext): Promise<DocSyncResult> {
       const remoteChanged = baseSha !== remoteSha;
       if (!remoteChanged) {
         // 远端未变：推送本地版本（带旧 sha 乐观锁）
-        const write = await client.putFile(remotePath, local.content, {
+        const write = await client.putFile(remotePath, remoteDocContent(local.content), {
           branch,
           message,
           sha: remoteSha,
@@ -553,7 +553,7 @@ async function syncDirtyDocs(ctx: DocSyncContext): Promise<DocSyncResult> {
       const conflictRelPath = buildConflictCopyRelPath(relPath, new Date(), existingRelPaths);
       existingRelPaths.push(conflictRelPath);
       const conflictRepoPath = `docs/${conflictRelPath}`;
-      const write = await client.putFile(conflictRepoPath, local.content, {
+      const write = await client.putFile(conflictRepoPath, remoteDocContent(local.content), {
         branch,
         message,
         sha: null,

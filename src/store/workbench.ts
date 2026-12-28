@@ -80,7 +80,13 @@ import { createTransport } from '@/sync/transport';
 import { createRemoteClient, type RemoteClient } from '@/sync/remote';
 import { normalizeRepoPath } from '@/sync/repoPath';
 import { runSync, testConnection } from '@/sync/engine';
-import { buildAttachmentFileName, DOC_DIR_PLACEHOLDER_NAME, isMarkdownDocPath } from '@/domain/docSync';
+import {
+  buildAttachmentFileName,
+  DOC_DIR_PLACEHOLDER_CONTENT,
+  DOC_DIR_PLACEHOLDER_NAME,
+  isMarkdownDocPath,
+  remoteDocContent,
+} from '@/domain/docSync';
 import { compressImageBeforeUpload, inferImageExt, inferImageMime } from '@/domain/imageCompress';
 import { copyTextToClipboard } from '@/lib/clipboard';
 import { buildBackupPayload, type BackupPayload } from '@/lib/backup';
@@ -1352,7 +1358,8 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
         // 3) 新路径写入：Markdown 用 putFile（内容可能被重写）；其它资源文件用 getBlobBytes + putBytes
         await mapWithConcurrency(files, 3, async (f) => {
           if (isMarkdownDocPath(f.newRelPath) && f.newContent !== undefined) {
-            const res = await client.putFile(f.newRepoPath, f.newContent, { branch, message, sha: null });
+            // 空正文改写为换行占位，避免 Gitee 拒绝空 content
+            const res = await client.putFile(f.newRepoPath, remoteDocContent(f.newContent), { branch, message, sha: null });
             f.writtenSha = res.sha ?? undefined;
           } else {
             const bytes = await client.getBlobBytes(f.oldSha);
@@ -1384,7 +1391,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
         let placeholderMoved = false;
         if (hasPlaceholder) {
           try {
-            await client.putFile(placeholderTargetRepoPath, '', { branch, message, sha: null });
+            await client.putFile(placeholderTargetRepoPath, DOC_DIR_PLACEHOLDER_CONTENT, { branch, message, sha: null });
             placeholderMoved = true;
           } catch (err) {
             if (!(err instanceof SyncError && err.code === 'not_found')) {
@@ -1927,8 +1934,10 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
       // 初始正文：显式传入（随手记转文档）则原样写入；否则写 `# 标题 + 空行` 的空白骨架
       const content =
         kind === 'doc'
-          ? (initialContent !== undefined ? initialContent : `# ${stripMdExtension(cleanName)}\n\n`)
-          : '';
+          ? remoteDocContent(
+              initialContent !== undefined ? initialContent : `# ${stripMdExtension(cleanName)}\n\n`,
+            )
+          : DOC_DIR_PLACEHOLDER_CONTENT;
       const message = `sync(anchor-mobile): create ${kind === 'doc' ? 'doc' : 'dir'} ${relPath}`;
 
       let writtenSha: string | undefined;
@@ -2052,7 +2061,7 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
       const now = Date.now();
       let writtenSha: string | undefined;
       try {
-        const res = await client.putFile(`docs/${newRelPath}`, content, {
+        const res = await client.putFile(`docs/${newRelPath}`, remoteDocContent(content), {
           branch,
           message: `sync(anchor-mobile): duplicate ${norm} → ${newRelPath}`,
           sha: null,

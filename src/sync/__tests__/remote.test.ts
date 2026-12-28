@@ -97,6 +97,13 @@ describe('错误映射 mapRemoteHttpError', () => {
     expect(mapRemoteHttpError('gitee', 400, { message: 'bad' }).code).toBe('unknown');
   });
 
+  it('Gitee 400 且 messages 为数组时提取首条原因（content is empty）', () => {
+    const e = mapRemoteHttpError('gitee', 400, { messages: ['content is empty'] });
+    expect(e.code).toBe('unknown');
+    expect(e.message).toContain('Gitee 请求失败');
+    expect(e.message).toContain('content is empty');
+  });
+
   it('错误文案带数据源名称', () => {
     expect(mapRemoteHttpError('github', 500, { message: 'x' }).message).toContain('GitHub');
     expect(mapRemoteHttpError('gitlab', 500, { message: 'x' }).message).toContain('GitLab');
@@ -109,6 +116,9 @@ describe('extractRemoteMessage', () => {
     expect(extractRemoteMessage({ message: { a: ['bad'] } })).toContain('bad');
     expect(extractRemoteMessage({ error: 'e1' })).toBe('e1');
     expect(extractRemoteMessage({ error_description: 'd1' })).toBe('d1');
+    // Gitee 校验类错误：messages 数组取首条非空项
+    expect(extractRemoteMessage({ messages: ['content is empty'] })).toBe('content is empty');
+    expect(extractRemoteMessage({ messages: ['', 'second'] })).toBe('second');
     expect(extractRemoteMessage({}, 'fallback')).toBe('fallback');
     expect(extractRemoteMessage(null, 'fallback')).toBe('fallback');
   });

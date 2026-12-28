@@ -711,7 +711,8 @@ describe('store/workbench 知识库新建 / 重命名 / 副本 / 收藏 / 引用
     const result = await useWorkbench.getState().createDocEntry('', '空目录', 'dir');
     expect(result).toMatchObject({ ok: true, relPath: '空目录' });
     expect(fakeGitee.files.has('docs/空目录/.keep')).toBe(true);
-    expect(fakeGitee.files.get('docs/空目录/.keep')?.text).toBe('');
+    // v1.9.8：Gitee 拒绝空 content，占位文件必须写换行
+    expect(fakeGitee.files.get('docs/空目录/.keep')?.text).toBe('\n');
 
     const state = useWorkbench.getState();
     const node = state.docsTree.find((e) => e.relPath === '空目录');

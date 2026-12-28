@@ -33,6 +33,11 @@ function toSyncError(status: number, data: unknown, fallback: string): SyncError
     const rec = data as Record<string, unknown>;
     if (typeof rec.message === 'string') detail = rec.message;
     else if (typeof rec.error === 'string') detail = rec.error;
+    // Gitee 校验类错误返回 `{"messages":["content is empty"]}`，取首条非空说明
+    if (!detail && Array.isArray(rec.messages)) {
+      const first = rec.messages.find((m) => typeof m === 'string' && m.trim());
+      if (typeof first === 'string') detail = first;
+    }
   }
   const msg = detail || fallback;
   if (status === 401 || status === 403) {

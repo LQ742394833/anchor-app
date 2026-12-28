@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DOC_DIR_PLACEHOLDER_CONTENT,
   DOC_DIR_PLACEHOLDER_NAME,
+  remoteDocContent,
   buildAttachmentFileName,
   buildAttachmentLinkFromDoc,
   buildAttachmentImageMarkdown,
@@ -108,5 +110,18 @@ describe('domain/docSync 受管文档判定与空目录占位', () => {
     expect(DOC_DIR_PLACEHOLDER_NAME).toBe('.keep');
     expect(DOC_DIR_PLACEHOLDER_NAME.startsWith('.')).toBe(true);
     expect(isMarkdownDocPath(DOC_DIR_PLACEHOLDER_NAME)).toBe(false);
+  });
+});
+
+describe('domain/docSync 空内容占位（v1.9.8）', () => {
+  it('空目录占位内容为单个换行，Gitee 不接受空 content', () => {
+    expect(DOC_DIR_PLACEHOLDER_NAME).toBe('.keep');
+    expect(DOC_DIR_PLACEHOLDER_CONTENT).toBe('\n');
+  });
+
+  it('remoteDocContent 仅改写空字符串，非空正文原样返回', () => {
+    expect(remoteDocContent('')).toBe('\n');
+    expect(remoteDocContent('   ')).toBe('   ');
+    expect(remoteDocContent('# 标题\n')).toBe('# 标题\n');
   });
 });

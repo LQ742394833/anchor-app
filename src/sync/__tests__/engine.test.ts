@@ -511,6 +511,31 @@ describe('sync/engine 双向同步', () => {
     expect(result.syncState.dirtyDocs).toEqual([]);
   });
 
+  it('知识库文档：清空正文后推送改写为换行占位，避免 Gitee 400 空 content（v1.9.8）', async () => {
+    const transport = new FakeGitee();
+    const remoteSha = transport.putRemote('docs/空文档.md', '# 旧内容\n');
+    const storage = new MemoryStorage();
+    storage.workspace = makeWorkspace();
+    storage.syncState = {
+      ...EMPTY_SYNC_STATE,
+      docsBaseShas: { '空文档.md': remoteSha },
+      dirtyDocs: ['空文档.md'],
+    };
+    storage.docs.set('空文档.md', {
+      relPath: '空文档.md',
+      content: '',
+      updatedAt: Date.now(),
+      baseSha: remoteSha,
+      dirty: true,
+    });
+
+    const result = await runSync(CONFIG, storage, transport);
+
+    expect(result.pushed).toContain('docs/空文档.md');
+    expect(transport.files.get('docs/空文档.md')?.text).toBe('\n');
+    expect(result.syncState.dirtyDocs).toEqual([]);
+  });
+
   it('知识库文档：两端同改时保留远端主文件并生成冲突副本', async () => {
     const transport = new FakeGitee();
     const baseSha = transport.putRemote('docs/readme.md', '# v1\n');

@@ -143,6 +143,11 @@ export function extractRemoteMessage(data: unknown, fallback = ''): string {
   if (typeof rec.error_description === 'string' && rec.error_description.trim()) {
     return rec.error_description;
   }
+  // Gitee 校验类错误返回 `{"messages":["content is empty"]}`，取首条非空说明
+  if (Array.isArray(rec.messages)) {
+    const first = rec.messages.find((m) => typeof m === 'string' && m.trim());
+    if (typeof first === 'string') return first;
+  }
   return fallback;
 }
 
