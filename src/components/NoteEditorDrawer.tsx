@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import { Pencil, Trash2 } from 'lucide-react';
 import type { Attachment, Note } from '@/domain/types';
 import { markdownToHtml } from '@/domain/markdown';
+import { resolveDrawerMode } from '@/domain/drawerMode';
 import { BottomSheet, SheetHeader } from '@/components/sheet';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { AttachmentPicker } from '@/components/AttachmentPicker';
+import { AttachmentGallery, AttachmentPicker } from '@/components/AttachmentPicker';
 import { parseTagsInput, useWorkbench } from '@/store/workbench';
 import type { NoteDraft } from '@/app-types';
 
@@ -15,7 +16,11 @@ import type { NoteDraft } from '@/app-types';
 const MAX_TAGS = 6;
 
 /**
- * 随手记编辑抽屉：正文 Markdown 输入 + 实时预览切换 + 标签输入 + 删除。
+ * 随手记抽屉（预览态 + 编辑态一体）：
+ * - 已存在随手记（`note != null`）默认进入**只读预览态**：正文直接 `markdownToHtml` 渲染，
+ *   标签以只读 chip 展示，图片附件只读缩略图，顶栏右上角提供「编辑」入口；
+ * - 新建随手记默认进入编辑态（正文 textarea + 实时预览切换）；
+ * - 编辑态保留原有「Markdown 预览 / 继续编辑」切换、标签输入与附件选择。
  */
 export function NoteEditorDrawer(props: {
   open: boolean;
@@ -29,6 +34,8 @@ export function NoteEditorDrawer(props: {
   const showToast = useWorkbench((s) => s.showToast);
 
   const [draft, setDraft] = useState<NoteDraft>({ text: '', tags: '', attachments: [] });
+  /** 是否处于编辑态：已有随手记默认只读预览，新建默认编辑 */
+  const [editing, setEditing] = useState(false);
   const [preview, setPreview] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -41,6 +48,7 @@ export function NoteEditorDrawer(props: {
     }
     setPreview(false);
     setConfirmDelete(false);
+    setEditing(resolveDrawerMode(note != null) === 'edit');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, note?.id]);
 
@@ -86,29 +94,65 @@ export function NoteEditorDrawer(props: {
 
   return (
     <>
-      <BottomSheet open={open} onClose={onClose} maxHeight="90%" label={note ? '编辑随手记' : '记一条灵感'}>
+      <BottomSheet
+        open={open}
+        onClose={onClose}
+        maxHeight="90%"
+        label={!note ? '记一条灵感' : editing ? '编辑随手记' : '随手记详情'}
+      >
         <SheetHeader
-          title={note ? '编辑灵感' : '记一条灵感'}
+          title={!note ? '记一条灵感' : editing ? '编辑灵感' : '随手记详情'}
           onCancel={onClose}
           right={
-            <button
-              type="button"
-              onClick={handleSave}
-              className="ap-btn-primary ap-ease"
-              style={{
-                border: 0,
-                padding: '6px 14px',
-                borderRadius: 10,
-                fontSize: 'calc(13.5px * var(--fs))',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              保存
-            </button>
+            !editing ? (
+              <button
+                type="button"
+                onClick={() => setEditing(true)}
+                aria-label="编辑随手记"
+                title="编辑随手记"
+                className="ap-ease"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 4,
+                  minHeight: 32,
+                  padding: '6px 12px',
+                  borderRadius: 10,
+                  border: '1px solid var(--hairline-soft)',
+                  background: 'var(--bg-subtle)',
+                  color: 'var(--text-1)',
+                  fontSize: 'calc(12.5px * var(--fs))',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                <Pencil size={14} strokeWidth={2.2} />
+                编辑
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleSave}
+                className="ap-btn-primary ap-ease"
+                style={{
+                  border: 0,
+                  padding: '6px 14px',
+                  borderRadius: 10,
+                  fontSize: 'calc(13.5px * var(--fs))',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                保存
+              </button>
+            )
           }
         />
 
+        {!editing ? (
+          <NotePreview note={note} />
+        ) : (
         <div
           className="m-scroll"
           style={{
@@ -245,6 +289,7 @@ export function NoteEditorDrawer(props: {
             </button>
           )}
         </div>
+        )}
       </BottomSheet>
 
       <ConfirmDialog
@@ -257,5 +302,82 @@ export function NoteEditorDrawer(props: {
         onCancel={() => setConfirmDelete(false)}
       />
     </>
+  );
+}
+
+/**
+ * 随手记只读预览态（默认视图）：
+ * - 正文用统一的 `markdownToHtml` 渲染成 `m-md-prose`（与知识库阅读一致）；
+ * - 标签只读 chip：`#标签`；
+ * - 图片附件只读缩略图（AttachmentGallery），不提供编辑动作；
+ * - 空正文时给出占位提示，不出现 textarea 与软键盘。
+ */
+function NotePreview(props: { note: Note | null }) {
+  const { note } = props;
+  if (!note) return null;
+  const text = (note.text || '').trim();
+  const tags = note.tags ?? [];
+  const attachmentCount = (note.attachments ?? []).length;
+
+  return (
+    <div
+      className="m-scroll"
+      style={{
+        flex: 1,
+        overflowY: 'auto',
+        padding: '16px 16px 28px',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 14,
+      }}
+    >
+      <div
+        className="m-md-prose"
+        style={{
+          padding: '14px 16px',
+          borderRadius: 14,
+          background: 'var(--bg-subtle)',
+          border: '1px solid var(--hairline-soft)',
+          minHeight: 96,
+        }}
+      >
+        {text ? (
+          <div dangerouslySetInnerHTML={{ __html: markdownToHtml(text, { lang: 'zh' }) }} />
+        ) : (
+          <span style={{ color: 'var(--text-3)', fontSize: 'calc(14px * var(--fs))' }}>
+            这条随手记还没有正文，点右上角「编辑」补充。
+          </span>
+        )}
+      </div>
+
+      {tags.length > 0 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          {tags.map((t) => (
+            <span
+              key={t}
+              style={{
+                padding: '2px 8px',
+                borderRadius: 6,
+                fontSize: 'calc(11.5px * var(--fs))',
+                fontWeight: 500,
+                background: 'var(--accent-soft)',
+                color: 'var(--accent)',
+              }}
+            >
+              #{t}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {attachmentCount > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <span style={{ fontSize: 'calc(12px * var(--fs))', fontWeight: 500, color: 'var(--text-3)' }}>
+            图片附件（{attachmentCount}）
+          </span>
+          <AttachmentGallery attachments={(note.attachments ?? []) as Attachment[]} />
+        </div>
+      )}
+    </div>
   );
 }

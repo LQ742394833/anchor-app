@@ -1,17 +1,19 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Calendar, Check, Plus, Trash2 } from 'lucide-react';
-import type { Attachment, Priority, ProjectColor, Task, TaskStatus } from '@/domain/types';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { Calendar, Check, Pencil, Plus, Trash2 } from 'lucide-react';
+import type { Attachment, Priority, Project, ProjectColor, Task, TaskStatus } from '@/domain/types';
 import {
   PROJECT_COLOR_PALETTE,
   getProjectColorMeta,
   pickNextProjectColor,
 } from '@/domain/projectColor';
 import { getTaskEditorContent } from '@/domain/taskContent';
+import { resolveDrawerMode } from '@/domain/drawerMode';
+import { markdownToHtml } from '@/domain/markdown';
 import { shiftDate, todayStr } from '@/domain/date';
-import { StatusRoute } from '@/components/StatusRoute';
+import { STATUS_LABEL, StatusRoute } from '@/components/StatusRoute';
 import { BottomSheet, SheetHeader } from '@/components/sheet';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { AttachmentPicker } from '@/components/AttachmentPicker';
+import { AttachmentGallery, AttachmentPicker } from '@/components/AttachmentPicker';
 import { useActiveProjects, useWorkbench } from '@/store/workbench';
 import type { TaskDraft } from '@/app-types';
 
@@ -31,8 +33,13 @@ export interface TaskEditorDefaults {
 }
 
 /**
- * 待办编辑抽屉：顶部取消 / 标题 / 保存，正文单框 Markdown（首行自动做摘要），
- * 航线状态条、优先级、所属项目、排期日期与时间、删除按钮。
+ * 待办抽屉（预览态 + 编辑态一体）：
+ * - 已存在待办（`task != null`）默认进入**只读预览态**：正文走 Markdown 渲染（`m-md-prose`），
+ *   元数据以只读 chip 展示（状态 / 优先级 / 所属项目 / 截止日期），图片附件只读缩略图，
+ *   顶栏右上角提供「编辑」入口；避免一点卡片就掉进源码 textarea 并弹键盘。
+ * - 新建待办始终直接进入编辑态（`handleSave` 无草稿时提示）。
+ * - 编辑态保持原有单框 Markdown 输入（首行自动做摘要）+ 状态航线 / 优先级 / 项目 / 排期 /
+ *   图片附件 / 软删除按钮。
  */
 export function TaskEditorDrawer(props: {
   open: boolean;
@@ -43,6 +50,8 @@ export function TaskEditorDrawer(props: {
 }) {
   const { open, task, defaults, onClose } = props;
   const projects = useActiveProjects();
+  /** 是否处于编辑态：已有待办默认只读预览，新建待办默认编辑 */
+  const [editing, setEditing] = useState(false);
   const createTask = useWorkbench((s) => s.createTask);
   const createProject = useWorkbench((s) => s.createProject);
   const updateTask = useWorkbench((s) => s.updateTask);
@@ -102,6 +111,8 @@ export function TaskEditorDrawer(props: {
     setCreatingProject(false);
     setNewProjectName('');
     setNewProjectColor(pickNextProjectColor(projects.length));
+    // 已有待办先看只读预览，新建才直接进入编辑（口径见 domain/drawerMode.ts）
+    setEditing(resolveDrawerMode(task != null) === 'edit');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, task?.id]);
 
@@ -167,29 +178,65 @@ export function TaskEditorDrawer(props: {
 
   return (
     <>
-      <BottomSheet open={open} onClose={onClose} maxHeight="92%" label={task ? '编辑待办' : '新建待办'}>
+      <BottomSheet
+        open={open}
+        onClose={onClose}
+        maxHeight="92%"
+        label={!task ? '新建待办' : editing ? '编辑待办' : '待办详情'}
+      >
         <SheetHeader
-          title={task ? '编辑待办' : '新建待办'}
+          title={!task ? '新建待办' : editing ? '编辑待办' : '待办详情'}
           onCancel={onClose}
           right={
-            <button
-              type="button"
-              onClick={handleSave}
-              className="ap-btn-primary ap-ease"
-              style={{
-                border: 0,
-                padding: '6px 14px',
-                borderRadius: 10,
-                fontSize: 'calc(13.5px * var(--fs))',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              保存
-            </button>
+            editing ? (
+              <button
+                type="button"
+                onClick={handleSave}
+                className="ap-btn-primary ap-ease"
+                style={{
+                  border: 0,
+                  padding: '6px 14px',
+                  borderRadius: 10,
+                  fontSize: 'calc(13.5px * var(--fs))',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                保存
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setEditing(true)}
+                aria-label="编辑待办"
+                title="编辑待办"
+                className="ap-ease"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 4,
+                  minHeight: 32,
+                  padding: '6px 12px',
+                  borderRadius: 10,
+                  border: '1px solid var(--hairline-soft)',
+                  background: 'var(--bg-subtle)',
+                  color: 'var(--text-1)',
+                  fontSize: 'calc(12.5px * var(--fs))',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                <Pencil size={14} strokeWidth={2.2} />
+                编辑
+              </button>
+            )
           }
         />
 
+        {!editing ? (
+          <TaskPreview task={task} projects={projects} />
+        ) : (
         <div
           className="m-scroll"
           style={{
@@ -538,6 +585,7 @@ export function TaskEditorDrawer(props: {
             </div>
           )}
         </div>
+        )}
       </BottomSheet>
 
       <ConfirmDialog
@@ -550,5 +598,119 @@ export function TaskEditorDrawer(props: {
         onCancel={() => setConfirmDelete(false)}
       />
     </>
+  );
+}
+
+/** 只读元数据 chip 的统一样式 */
+function metaChipStyle(background: string, color: string): CSSProperties {
+  return {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 5,
+    padding: '4px 10px',
+    borderRadius: 999,
+    fontSize: 'calc(11.5px * var(--fs))',
+    fontWeight: 600,
+    background,
+    color,
+    lineHeight: 1.4,
+  };
+}
+
+/**
+ * 待办只读预览态（默认视图）：
+ * - 正文用统一的 `markdownToHtml` 渲染成 `m-md-prose`（与知识库阅读一致），首行即摘要；
+ * - 元数据只读 chip：状态 / 优先级 / 所属项目 / 截止日期；
+ * - 图片附件只读缩略图（AttachmentGallery），不提供编辑动作；
+ * - 空正文时给出占位提示，不出现 textarea 与软键盘。
+ */
+function TaskPreview(props: { task: Task | null; projects: Project[] }) {
+  const { task, projects } = props;
+  if (!task) return null;
+
+  const content = getTaskEditorContent(task);
+  const html = markdownToHtml(content, { lang: 'zh' });
+  const status: TaskStatus = task.status || (task.done ? 'done' : 'todo');
+  const prioMeta = PRIO_OPTIONS.find((p) => p.value === task.prio) ?? PRIO_OPTIONS[1];
+  const project = projects.find((p) => p.id === task.projectId);
+  const projectMeta = project ? getProjectColorMeta(project) : null;
+  const dueText = task.due
+    ? task.startDate && task.startDate !== task.due
+      ? `${task.startDate} ~ ${task.due}`
+      : task.due
+    : '未排期';
+  const timeText = task.startTime || task.endTime ? `${task.startTime || '--:--'} - ${task.endTime || '--:--'}` : '';
+  const attachmentCount = (task.attachments ?? []).length;
+
+  return (
+    <div
+      className="m-scroll"
+      style={{
+        flex: 1,
+        overflowY: 'auto',
+        padding: '16px 16px 28px',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 14,
+      }}
+    >
+      {/* 元数据只读 chip 区 */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+        <span style={metaChipStyle('var(--accent-soft)', 'var(--accent)')}>{STATUS_LABEL[status]}</span>
+        <span style={metaChipStyle('var(--bg-subtle)', prioMeta.color)}>
+          <span
+            style={{ width: 7, height: 7, borderRadius: '50%', background: prioMeta.color, flexShrink: 0 }}
+          />
+          {prioMeta.label}
+        </span>
+        {projectMeta ? (
+          <span style={metaChipStyle(projectMeta.soft, projectMeta.dot)}>
+            <span
+              style={{ width: 7, height: 7, borderRadius: '50%', background: projectMeta.dot, flexShrink: 0 }}
+            />
+            {project?.name}
+          </span>
+        ) : (
+          <span style={metaChipStyle('var(--bg-subtle)', 'var(--text-3)')}>未分类</span>
+        )}
+        <span
+          style={metaChipStyle('var(--bg-subtle)', task.due ? 'var(--text-2)' : 'var(--text-3)')}
+        >
+          <Calendar size={12} strokeWidth={2} />
+          {dueText}
+          {timeText ? ` ${timeText}` : ''}
+        </span>
+      </div>
+
+      {/* 正文：Markdown 正式渲染，首行自动成为摘要标题 */}
+      <div
+        className="m-md-prose"
+        style={{
+          padding: '14px 16px',
+          borderRadius: 14,
+          background: 'var(--bg-subtle)',
+          border: '1px solid var(--hairline-soft)',
+          minHeight: 96,
+        }}
+      >
+        {content.trim() ? (
+          <div dangerouslySetInnerHTML={{ __html: html }} />
+        ) : (
+          <span style={{ color: 'var(--text-3)', fontSize: 'calc(14px * var(--fs))' }}>
+            这条待办还没有正文内容，点右上角「编辑」补充。
+          </span>
+        )}
+      </div>
+
+      {/* 图片附件只读缩略图 */}
+      {attachmentCount > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <span style={{ fontSize: 'calc(12px * var(--fs))', fontWeight: 500, color: 'var(--text-3)' }}>
+            图片附件（{attachmentCount}）
+          </span>
+          <AttachmentGallery attachments={(task.attachments ?? []) as Attachment[]} />
+        </div>
+      )}
+    </div>
   );
 }
