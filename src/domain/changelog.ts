@@ -41,6 +41,18 @@ export const CHANGELOG_TYPE_LABEL: Record<ChangelogItem['type'], string> = {
  */
 export const CHANGELOG: ReadonlyArray<ChangelogEntry> = [
   {
+    version: '1.9.7',
+    date: '2026-12-28',
+    title: '标题栏严格居中 + 长正文卡片完整展示 + 日历红绿状态点与当天绿底',
+    items: [
+      { type: 'fix', text: '修复全屏页面标题栏没有居中、左右按钮宽度不等时标题被带偏的问题：标题现在严格居中于屏幕中线，过长时单行省略且不遮挡两侧按钮' },
+      { type: 'fix', text: '修复待办、随手记、文档预览的长正文卡片被压缩、内容溢出遮挡下方「图片附件」等区块的问题：正文卡片按内容完整展示，不再盖住后面的内容' },
+      { type: 'feat', text: '日程日历状态点改为红绿双色：有待办未完成显示红点，全部完成显示绿点，当天没有任务则不显示圆点；跨天任务覆盖中间每一天' },
+      { type: 'feat', text: '日程日历中「今天」的日期数字改为绿色圆底 + 深色反白字，同时当天格子带一圈淡绿描边，一眼可辨' },
+      { type: 'opt', text: '与 Flutter 原生端版本号统一为 1.9.7' },
+    ],
+  },
+  {
     version: '1.9.6',
     date: '2026-12-28',
     title: '内容型弹层改全屏页 + 预览优先 + 语言入口「即将支持」',
