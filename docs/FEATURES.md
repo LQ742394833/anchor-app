@@ -15,10 +15,10 @@
 | 形态 | PWA（iOS / Android 浏览器）+ Android 原生壳（Capacitor 7，签名 APK 由 GitHub Actions 产出） |
 | 技术栈 | React 19 · TypeScript 5.9（strict）· Vite 6 · Tailwind v4 · Zustand 5 · `idb` 8 · `pdfjs-dist` 4.10 · `lucide-react` · `lowlight` · `vite-plugin-pwa` · Capacitor 7 |
 | 源码规模 | 73 个非测试 TS/TSX 文件、32,840 行（另有 33 个测试文件 6,162 行）；样式 4 个 CSS 共 3,156 行（`tokens.css` 1,545 行 / 1,164 条变量声明 / 148 个唯一变量名） |
-| 测试 | Vitest 33 个测试文件、298 个用例（覆盖 domain / sync / store / lib / storage；**无组件层测试**） |
-| 页面结构 | 5 个底部页签 + 顶栏 + 19 个浮层组件（抽屉 / 面板 / 弹窗） |
+| 测试 | Vitest 35 个测试文件、307 个用例（覆盖 domain / sync / store / lib / storage；**无组件层测试**） |
+| 页面结构 | 5 个底部页签 + 顶栏 + 全屏页面（`FullScreenPage` 页面栈）+ 轻量底部面板 + 确认框 / Toast（v1.9.6 起内容型抽屉全部改全屏页面） |
 | 数据后端 | 用户自己的 Git 私有仓库：Gitee / GitHub / GitLab 三选一（同一套文件契约，与 PC 端互通） |
-| 语言 | **仅简体中文**（`prefs.lang` 字段与部分 `lang` 分支已预留，界面切换尚未实现 —— 见 §10） |
+| 语言 | **仅简体中文**：入口保留为「即将支持」占位（不可点）；`prefs.lang` 与少量 `lang` 分支（日期 / 复盘 / 文档命名）仍预留 —— 见 §14.1 |
 
 ### 架构分层（与代码目录一一对应）
 
@@ -26,7 +26,7 @@
 flowchart TB
     subgraph UI["应用层 · src/App.tsx · tabs/ · components/"]
       T["5 页签：待办 · 日程 · 知识库 · 随手记 · 复盘"]
-      S["19 个浮层：编辑抽屉 / 阅读抽屉 / 设置 / 同步 / 搜索 / 回收站 / 摘要 / 确认框 / Toast …"]
+      S["全屏页面（待办/随手记/文档/同步/搜索/回收站/设置/星球/移动/输入）+ 轻量面板 + 确认框 / Toast"]
     end
     subgraph ST["状态层 · src/store/workbench.ts（Zustand，2,474 行）"]
       W["工作区 CRUD · 文档缓存 · 收藏置顶 · Toast · 同步编排 · useSyncIndicator"]
@@ -204,6 +204,8 @@ flowchart TB
 >
 > **v1.9.5**：知识星图布局加入斥力与单步位移上限（修复极近星球被弹飞到画布外导致星图空白只剩一个小点）；知识星球横屏按 `visualViewport` 实际可见区域定位并把安全区重映射到旋转后的逻辑四边（修复顶栏按钮/缩放条被状态栏与手势条遮挡）；「设置 → 远程同步设置」关闭后回到设置页主列表（其他入口关闭仍回原页签）。
 >
+> **v1.9.6**：内容型浮层全部由底部抽屉改为全屏页面（`FullScreenPage`：右滑入场 320ms + 底层页面视差 + 返回键逐层关闭 + 退场动画），仅保留轻量面板（今日摘要 / 快捷改期 / 新建与行操作菜单）与确认框 / Toast；Toast 与确认框改 Portal 挂 body（修复被全屏页面遮挡）；「语言」入口改为「即将支持」占位（不可点，见 §14.1）。待办/随手记进入只读预览态。
+>
 > **v1.9.4**：关于锚点页改「检测新版本」行（红点 + 展开更新卡 + 暂不更新）+ 当前版本卡（版本号 + 本版逐条变更），删除历史版本；启动检测新版本跳关于页并点亮红点，不自动下载；语言改底部弹层选择；日程移除「排入新任务」改右下角 FAB；PWA 隐藏不支持的「本地待办提醒」「触感反馈」开关（仅原生壳渲染）。
 >
 > **v1.9.2**：关于锚点页只保留当前版本 / 最新版本（更新卡），历史版本收进「更多 · 历史版本」折叠入口；Android 原生壳启动检查命中未忽略的新版本时自动打开设置直达关于页并调起下载（Web 端不跳转）；日程默认周视图、月历裁掉首尾空白周且日历更紧凑；知识星球顶栏两行化 + 横竖屏图标对调；四页 FAB 统一 44px 正圆（知识库补齐 `+`）；复盘热力图改 14 列 4 档无数字（`--accent-line` 令牌补齐）；待办切换条 320ms 滑块 + `tapHaptic`、状态/项目看板改整屏横向分页（邻页风琴 + 底部页码圆点）；知识库检索无结果直接提示「未找到匹配的文档」。
@@ -212,7 +214,7 @@ flowchart TB
 | --- | --- | --- | --- |
 | 外观 | 主题设置 | 浅 / 深 / 自动三态 + **11 套诗境皮肤** 2 列网格 + **5 档强调色**；CSS 变量双属性正交（`data-theme` + `data-skin`） | 已实现 |
 | 外观 | 字体设置 | 小 / 正常 / 大 / 超大 4 档（`data-font` + `--fs` 0.875/1/1.125/1.25）+ 预览 | 已实现 |
-| 外观 | 语言 | 点击弹出底部选择弹层（简体中文 / English），选中确认后才切换并落库 | 已实现（v1.9.4） |
+| 外观 | 语言 | **「即将支持」占位**（灰显不可点）：PWA 端暂无 i18n 层，原切换入口只改少量日期/复盘文案，已下架避免假开关 | 占位（v1.9.6） |
 | 系统 | 本地待办提醒 | 开关行；仅 Android 原生壳渲染并可开启（先申请通知权限，未授权不落库）；PWA 网页端隐藏 | 已实现（v1.9.0，v1.9.4 隐藏） |
 | 系统 | 触感反馈 | 开关行；`lib/haptics.ts` 的 `tapHaptic()` 受 `hapticsEnabled` 控制；仅 Android 原生壳渲染，PWA 网页端隐藏 | 已实现（v1.9.0，v1.9.4 隐藏） |
 | 系统 | 同步设置 | 打开 `SyncSheet`，标题随数据源显示 | 已实现 |
@@ -299,7 +301,7 @@ flowchart TB
 | 强调色 | 5 档：黄铜 `brass`（兜底色）/ 系统蓝 `blue` / 海图蓝 `chart` / 航标绿 `green`（用户默认）/ 石墨 `graphite`，全皮肤生效（移动端移除了固定诗境的主色覆写） |
 | 机制 | `poeticThemes.ts`（960 行）单一数据源：元数据（`nameZh/nameEn/taglineZh/taglineEn/poemZh/poemEn`）+ 导出色板；`applyPoeticAppearanceToRoot` 写根节点属性（`data-theme` + `data-skin` + `data-accent`，`applyPrefsToRoot` 补 `data-font`）；样式在 `tokens.css`（1,506 行 / 1,146 条变量声明 / 142 个唯一变量名；4 个 CSS 合计 144 个唯一变量名）与 `base-shared.css` / `mobile.css` / `app.css`，详见 [THEMING.md](./THEMING.md) |
 | 字体 | 正文系统栈 + DIN 数字栈（`--font-din`：DIN Alternate / Bahnschrift / D-DIN / Roboto Condensed 回退）；4 档字号经 `--fs` 缩放 |
-| 组件风格 | 液态玻璃（`BackdropFilter`）+ 分段控件 `ap-lg` + 底部抽屉 `sheet.tsx`（遮罩、安全区、圆角面板） |
+| 组件风格 | 液态玻璃（`BackdropFilter`）+ 分段控件 `ap-lg` + 全屏页面 `FullScreenPage`（`sheet.tsx`，320ms 滑入 + 底层视差 + 返回键逐层关闭）/ 轻量底部面板 `BottomSheet` |
 | 图标 | `lucide-react`，与 PC 端一致 |
 
 ---
@@ -330,7 +332,7 @@ flowchart TB
 
 ### 14.1 本期待办：多语言（简体中文 / English）
 
-**状态：待办（已评估，尚未动工）**
+**状态：待办（已评估，尚未动工）；v1.9.6 起 PWA 设置项「语言」改为「即将支持」占位，Flutter 端已全覆盖双语**
 
 | 项 | 结论 |
 | --- | --- |

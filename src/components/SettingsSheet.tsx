@@ -28,8 +28,7 @@ import { FONT_SCALE_LABEL, SYNC_PROVIDER_LABEL } from '@/app-types';
 import { POETIC_THEMES, getPoeticThemePreset } from '@/domain/poeticThemes';
 import { CHANGELOG_TYPE_LABEL, getCurrentChangelog } from '@/domain/changelog';
 import { useWorkbench } from '@/store/workbench';
-import { createPortal } from 'react-dom';
-import { BottomSheet, SheetHeader } from '@/components/sheet';
+import { FullScreenPage, SheetHeader } from '@/components/sheet';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { TrashSheet } from '@/components/TrashSheet';
 import {
@@ -79,12 +78,6 @@ const THEME_MODE_LABEL: Record<ThemeMode, string> = {
   dark: '深色',
   system: '自动',
 };
-
-/** 界面语言可选项：点击「语言」行弹出选择弹层后从这里选 */
-const LANG_OPTIONS: ReadonlyArray<{ key: 'zh' | 'en'; label: string; hint: string }> = [
-  { key: 'zh', label: '简体中文', hint: '默认语言' },
-  { key: 'en', label: 'English', hint: 'English interface' },
-];
 
 /** 5 档强调色（与 PC SettingsView 一致） */
 const ACCENTS: ReadonlyArray<{ key: AccentColor; label: string; swatch: string }> = [
@@ -438,8 +431,6 @@ export function SettingsSheet(props: {
   const [availableVersion, setAvailableVersion] = useState<UpdateCheckResult | null>(null);
   /** 更新包下载调起状态：idle 空闲 / opening 正在调起系统下载 / opened 已调起（等待用户在通知栏安装） */
   const [updatePhase, setUpdatePhase] = useState<'idle' | 'opening' | 'opened'>('idle');
-  /** 界面语言选择弹层开关（点击「语言」行先弹出选择，不再直接切换） */
-  const [langOpen, setLangOpen] = useState(false);
   /** 是否已手动检查过更新（用于「检测新版本」行的右侧状态文案） */
   const [checkedOnce, setCheckedOnce] = useState(false);
   /** 更新卡是否展开：默认展开；点「暂不更新」折叠（不写忽略版本，下次仍提示） */
@@ -450,7 +441,6 @@ export function SettingsSheet(props: {
     if (!open) return;
     setPage(initialMode === 'about' ? 'about' : null);
     setRestoreCandidate(null);
-    setLangOpen(false);
     setCheckedOnce(false);
     setUpdateCardExpanded(true);
     setUpdatePhase('idle');
@@ -704,23 +694,23 @@ export function SettingsSheet(props: {
 
   return (
     <>
-      {/* 设置全屏页：portal 挂到 body，固定在视口最上层（盖住底部悬浮栏）；顶部带安全区，
-          内容区 .m-scroll 独立滚动并隐藏滚动条，避免底部抽屉圆角裁切标题行。 */}
-      {open &&
-        createPortal(
+      {/* 设置全屏页（v1.9.6 接入统一页面栈）：滑入 + 退场动画由 FullScreenPage 负责；
+          顶部带安全区，内容区 .m-scroll 独立滚动并隐藏滚动条。 */}
+      <FullScreenPage
+        open={open}
+        onClose={() => {
+          // 二级子页（主题/字体/存储/关于）时，返回键先回设置主列表；主列表才关闭整页
+          if (page !== null) setPage(null);
+          else onClose();
+        }}
+        label="设置"
+      >
           <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="设置"
-            className="ap-fade-in"
             style={{
-              position: 'fixed',
-              inset: 0,
-              zIndex: 50,
+              flex: 1,
+              minHeight: 0,
               display: 'flex',
               flexDirection: 'column',
-              background: 'var(--canvas)',
-              color: 'var(--text-1)',
               paddingTop: 'env(safe-area-inset-top, 0px)',
             }}
           >
@@ -776,13 +766,33 @@ export function SettingsSheet(props: {
                     value={FONT_SCALE_LABEL[prefs.fontScale]}
                     onClick={() => setPage('font')}
                   />
-                  <NavRow
-                    icon={<Languages size={17} strokeWidth={1.9} />}
-                    tint="#57C08A"
-                    title="语言"
-                    value={prefs.lang === 'en' ? 'English' : '简体中文'}
-                    onClick={() => setLangOpen(true)}
-                  />
+                  {/* 语言：PWA 端界面文案尚未接 i18n，入口改为「即将支持」占位，
+                      不再展示能切换却毫无效果的假开关（切了只改日期/复盘等少量文案） */}
+                  <div
+                    className="m-irow"
+                    aria-disabled="true"
+                    aria-label="语言（即将支持）"
+                    style={{ opacity: 0.55, cursor: 'not-allowed' }}
+                  >
+                    <span className="m-irow-ic" style={{ ['--ic' as string]: '#57C08A' } as React.CSSProperties}>
+                      <Languages size={17} strokeWidth={1.9} />
+                    </span>
+                    <b>语言</b>
+                    <span
+                      style={{
+                        marginLeft: 'auto',
+                        fontSize: 'calc(11px * var(--fs))',
+                        fontWeight: 600,
+                        padding: '2px 8px',
+                        borderRadius: 999,
+                        background: 'var(--accent-soft)',
+                        color: 'var(--accent)',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      即将支持
+                    </span>
+                  </div>
                 </GroupCard>
               </div>
 
@@ -1460,7 +1470,7 @@ export function SettingsSheet(props: {
 
         </div>
 
-            {/* 确认弹窗放在全屏页容器内，绝对定位（inset:0）正好覆盖整页 */}
+            {/* 确认弹窗已改为 Portal 挂到 body（fixed + z-index 80），稳定盖在全屏页之上 */}
             <ConfirmDialog
               open={confirmAll}
               title="清除全部本地缓存？"
@@ -1492,51 +1502,10 @@ export function SettingsSheet(props: {
                 setRestoreCandidate(null);
               }}
             />
-          </div>,
-          document.body,
-        )}
+          </div>
+      </FullScreenPage>
 
-      {/* 界面语言选择弹层：点击「语言」行弹出选择，不再直接切换 */}
-      <BottomSheet
-        open={langOpen}
-        onClose={() => setLangOpen(false)}
-        compact
-        autoHeight
-        maxHeight="60%"
-        label="界面语言"
-      >
-        <SheetHeader title="界面语言" onCancel={() => setLangOpen(false)} cancelText="取消" />
-        <div style={{ padding: '8px 12px 12px', display: 'flex', flexDirection: 'column', gap: 6 }}>
-          {LANG_OPTIONS.map((opt) => {
-            const active = prefs.lang === opt.key;
-            return (
-              <button
-                key={opt.key}
-                type="button"
-                className="m-irow ap-tap"
-                aria-pressed={active}
-                onClick={() => {
-                  setLangOpen(false);
-                  if (active) return;
-                  void updatePrefs({ lang: opt.key });
-                  showToast(opt.key === 'en' ? 'Switched to English' : '已切换为简体中文');
-                }}
-                style={{
-                  borderRadius: 12,
-                  border: active ? '1px solid var(--accent)' : '1px solid var(--hairline-soft)',
-                  background: active ? 'var(--accent-soft)' : 'var(--bg-subtle)',
-                }}
-              >
-                <b style={{ color: active ? 'var(--accent)' : 'var(--text-1)' }}>{opt.label}</b>
-                <em style={{ color: 'var(--text-3)' }}>{opt.hint}</em>
-                {active && <Check size={16} strokeWidth={2.4} style={{ color: 'var(--accent)', marginLeft: 'auto', flexShrink: 0 }} />}
-              </button>
-            );
-          })}
-        </div>
-      </BottomSheet>
-
-      {/* 回收站抽屉：打开期间保留设置页；关闭后回到设置主列表 */}
+      {/* 回收站页面：打开期间保留设置页；关闭后回到设置主列表 */}
       <TrashSheet open={trashOpen} onClose={() => setTrashOpen(false)} />
     </>
   );

@@ -11,7 +11,7 @@ import { resolveDrawerMode } from '@/domain/drawerMode';
 import { markdownToHtml } from '@/domain/markdown';
 import { shiftDate, todayStr } from '@/domain/date';
 import { STATUS_LABEL, StatusRoute } from '@/components/StatusRoute';
-import { BottomSheet, SheetHeader } from '@/components/sheet';
+import { FullScreenPage, SheetHeader } from '@/components/sheet';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { AttachmentGallery, AttachmentPicker } from '@/components/AttachmentPicker';
 import { useActiveProjects, useWorkbench } from '@/store/workbench';
@@ -33,7 +33,7 @@ export interface TaskEditorDefaults {
 }
 
 /**
- * 待办抽屉（预览态 + 编辑态一体）：
+ * 待办详情全屏页（预览态 + 编辑态一体，v1.9.6 起由底部抽屉改为全屏页面）：
  * - 已存在待办（`task != null`）默认进入**只读预览态**：正文走 Markdown 渲染（`m-md-prose`），
  *   元数据以只读 chip 展示（状态 / 优先级 / 所属项目 / 截止日期），图片附件只读缩略图，
  *   顶栏右上角提供「编辑」入口；避免一点卡片就掉进源码 textarea 并弹键盘。
@@ -178,10 +178,9 @@ export function TaskEditorDrawer(props: {
 
   return (
     <>
-      <BottomSheet
+      <FullScreenPage
         open={open}
         onClose={onClose}
-        maxHeight="92%"
         label={!task ? '新建待办' : editing ? '编辑待办' : '待办详情'}
       >
         <SheetHeader
@@ -242,7 +241,7 @@ export function TaskEditorDrawer(props: {
           style={{
             flex: 1,
             overflowY: 'auto',
-            padding: '16px 16px 24px',
+            padding: '16px 16px calc(24px + env(safe-area-inset-bottom, 0px))',
             display: 'flex',
             flexDirection: 'column',
             gap: 16,
@@ -586,7 +585,7 @@ export function TaskEditorDrawer(props: {
           )}
         </div>
         )}
-      </BottomSheet>
+      </FullScreenPage>
 
       <ConfirmDialog
         open={confirmDelete}

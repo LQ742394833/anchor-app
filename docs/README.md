@@ -40,7 +40,7 @@
 | 文档 | 定位 |
 | --- | --- |
 | [PRD.md](./PRD.md) | **早期需求文档（v1.0，2026-12-23）**，只读留档。其中 Gitee-only、默认「海月潮生 + 黄铜」、Capacitor 6、里程碑排期等已被实现取代，以本 README、FEATURES 与源码为准 |
-| [FEATURES.md](./FEATURES.md) §14.1 | 多语言（简体中文 / English）评估结论：**待办，尚未动工** |
+| [FEATURES.md](./FEATURES.md) §14.1 | 多语言（简体中文 / English）评估结论：**待办，尚未动工**；PWA 语言入口已改为「即将支持」占位（v1.9.6） |
 
 ---
 

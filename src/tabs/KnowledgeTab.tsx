@@ -47,7 +47,7 @@ import { DocReaderDrawer } from '@/components/DocReaderDrawer';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { KnowledgePlanetSheet, PlanetOrbitIcon } from '@/components/KnowledgePlanetSheet';
 import { MoveToSheet } from '@/components/MoveToSheet';
-import { BottomSheet, SheetHeader } from '@/components/sheet';
+import { BottomSheet, FullScreenPage, SheetHeader } from '@/components/sheet';
 
 /** 长按进入拖拽的等待时长（触屏按住超过该时长才进入拖拽，避免与页面滚动冲突） */
 const LONG_PRESS_MS = 300;
@@ -1941,126 +1941,97 @@ export function KnowledgeTab(props: {
         }}
       />
 
-      {/* 新建 / 重命名输入弹窗（覆盖在页面之上，与 ConfirmDialog 同风格） */}
-      {prompt && (
-        <div
-          className="ap-fade-in"
-          onClick={() => {
-            if (!promptBusy) setPrompt(null);
-          }}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 76,
-            display: 'grid',
-            placeItems: 'center',
-            padding: '0 24px',
-            background: 'var(--backdrop-mask)',
-          }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="输入名称"
-            onClick={(e) => e.stopPropagation()}
-            className="ap-lg ap-lg-thick"
-            style={{
-              width: '100%',
-              maxWidth: 330,
-              borderRadius: 18,
-              padding: '18px 18px 14px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 10,
-            }}
-          >
-            <div style={{ fontSize: 'calc(15.5px * var(--fs))', fontWeight: 700, color: 'var(--text-1)' }}>
-              {prompt.kind === 'newDoc'
-                ? '新建文档'
-                : prompt.kind === 'newDir'
-                  ? '新建目录'
-                  : prompt.entry.isDir
-                    ? '重命名目录'
-                    : '重命名文档'}
-            </div>
-            <div style={{ fontSize: 'calc(12px * var(--fs))', color: 'var(--text-3)', lineHeight: 1.5 }}>
-              {prompt.kind === 'newDoc'
-                ? `位置：${prompt.parentDir || '根目录'} · 自动补 .md 后缀`
-                : prompt.kind === 'newDir'
-                  ? `位置：${prompt.parentDir || '根目录'}`
-                  : `位置：${getParentRelPath(prompt.entry.relPath) || '根目录'}${prompt.entry.isDir ? '' : ' · 保留原文件后缀'}`}
-            </div>
-            <input
-              className="ap-input"
-              autoFocus
-              value={promptValue}
-              onChange={(e) => setPromptValue(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  void submitPrompt();
-                } else if (e.key === 'Escape') {
-                  e.preventDefault();
-                  if (!promptBusy) setPrompt(null);
-                }
-              }}
-              placeholder={
+      {/* 新建 / 重命名输入页（v1.9.6：由居中弹窗改为全屏页面，统一滑入转场） */}
+      <FullScreenPage open={!!prompt} onClose={() => { if (!promptBusy) setPrompt(null); }} label="输入名称">
+        {prompt && (
+          <>
+            <SheetHeader
+              title={
                 prompt.kind === 'newDoc'
-                  ? '文档名称'
+                  ? '新建文档'
                   : prompt.kind === 'newDir'
-                    ? '目录名称'
+                    ? '新建目录'
                     : prompt.entry.isDir
-                      ? '新目录名称'
-                      : '新文档名称（无需后缀）'
+                      ? '重命名目录'
+                      : '重命名文档'
               }
-              style={{ padding: '10px 12px', fontSize: 'calc(14px * var(--fs))' }}
+              onCancel={() => {
+                if (!promptBusy) setPrompt(null);
+              }}
+              cancelText="取消"
+              right={
+                <button
+                  type="button"
+                  onClick={() => void submitPrompt()}
+                  disabled={promptBusy || !promptValue.trim()}
+                  className="ap-btn-primary"
+                  style={{
+                    border: 0,
+                    padding: '6px 14px',
+                    borderRadius: 10,
+                    fontSize: 'calc(13.5px * var(--fs))',
+                    fontWeight: 600,
+                    cursor: promptBusy || !promptValue.trim() ? 'default' : 'pointer',
+                    opacity: promptBusy || !promptValue.trim() ? 0.55 : 1,
+                  }}
+                >
+                  {promptBusy
+                    ? prompt.kind === 'rename'
+                      ? '重命名中…'
+                      : '创建中…'
+                    : prompt.kind === 'rename'
+                      ? '重命名'
+                      : '创建'}
+                </button>
+              }
             />
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 4 }}>
-              <button
-                type="button"
-                className="ap-btn"
-                disabled={promptBusy}
-                onClick={() => setPrompt(null)}
-                style={{
-                  border: 0,
-                  padding: '10px 0',
-                  borderRadius: 10,
-                  fontSize: 'calc(13.5px * var(--fs))',
-                  fontWeight: 600,
-                  background: 'var(--bg-subtle)',
-                  color: 'var(--text-1)',
-                  cursor: promptBusy ? 'default' : 'pointer',
+            <div
+              className="m-scroll"
+              style={{
+                flex: 1,
+                overflowY: 'auto',
+                padding: '16px 16px calc(24px + env(safe-area-inset-bottom, 0px))',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 12,
+              }}
+            >
+              <div style={{ fontSize: 'calc(12px * var(--fs))', color: 'var(--text-3)', lineHeight: 1.5 }}>
+                {prompt.kind === 'newDoc'
+                  ? `位置：${prompt.parentDir || '根目录'} · 自动补 .md 后缀`
+                  : prompt.kind === 'newDir'
+                    ? `位置：${prompt.parentDir || '根目录'}`
+                    : `位置：${getParentRelPath(prompt.entry.relPath) || '根目录'}${prompt.entry.isDir ? '' : ' · 保留原文件后缀'}`}
+              </div>
+              <input
+                className="ap-input"
+                autoFocus
+                value={promptValue}
+                onChange={(e) => setPromptValue(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void submitPrompt();
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    if (!promptBusy) setPrompt(null);
+                  }
                 }}
-              >
-                取消
-              </button>
-              <button
-                type="button"
-                onClick={() => void submitPrompt()}
-                disabled={promptBusy || !promptValue.trim()}
-                className="ap-btn-primary"
-                style={{
-                  border: 0,
-                  padding: '10px 0',
-                  borderRadius: 10,
-                  fontSize: 'calc(13.5px * var(--fs))',
-                  fontWeight: 600,
-                  cursor: promptBusy || !promptValue.trim() ? 'default' : 'pointer',
-                  opacity: promptBusy || !promptValue.trim() ? 0.55 : 1,
-                }}
-              >
-                {promptBusy
-                  ? prompt.kind === 'rename'
-                    ? '重命名中…'
-                    : '创建中…'
-                  : prompt.kind === 'rename'
-                    ? '重命名'
-                    : '创建'}
-              </button>
+                placeholder={
+                  prompt.kind === 'newDoc'
+                    ? '文档名称'
+                    : prompt.kind === 'newDir'
+                      ? '目录名称'
+                      : prompt.entry.isDir
+                        ? '新目录名称'
+                        : '新文档名称（无需后缀）'
+                }
+                style={{ padding: '12px 14px', fontSize: 'calc(15px * var(--fs))' }}
+              />
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </FullScreenPage>
 
       {/* 删除确认弹窗 */}
       <ConfirmDialog

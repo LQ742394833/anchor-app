@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { BookOpen, CheckCircle2, FolderKanban, Lightbulb, Search, X } from 'lucide-react';
 import { searchDocs, searchWorkspace, type DocSearchCandidate, type DocSearchHit } from '@/domain/search';
 import { getAllCachedDocs } from '@/storage/db';
-import { BottomSheet } from '@/components/sheet';
+import { FullScreenPage } from '@/components/sheet';
 import { useWorkbench } from '@/store/workbench';
 
 /** 本地实体命中（任务/项目/随手记） */
@@ -49,7 +49,7 @@ function saveRecentSearches(list: string[]): void {
 }
 
 /**
- * 全局搜索抽屉：
+ * 全局搜索全屏页（v1.9.6 起由抽屉改为全屏页面）：
  * - 复用 PC `domain/search.ts` 的 `searchWorkspace` 检索任务 / 项目 / 随手记（排除桌面便签）；
  * - 知识库文档：匹配文档名、路径与已缓存正文（离线可搜），点击切到知识库并打开阅读；
  * - 点击任务打开待办编辑抽屉，点击随手记打开随手记抽屉，点击项目切到待办页项目视图。
@@ -151,11 +151,12 @@ export function SearchSheet(props: {
   }
 
   return (
-    <BottomSheet open={open} onClose={onClose} compact label="全局搜索">
+    <FullScreenPage open={open} onClose={onClose} label="全局搜索">
       {/* 搜索输入行 */}
       <div
         style={{
-          padding: '12px 14px',
+          // 全屏页没有壳层顶栏，搜索行必须自己避让系统状态栏安全区
+          padding: 'calc(12px + env(safe-area-inset-top, 0px)) 14px 12px',
           display: 'flex',
           alignItems: 'center',
           gap: 8,
@@ -231,7 +232,7 @@ export function SearchSheet(props: {
         style={{
           flex: 1,
           overflowY: 'auto',
-          padding: '12px 14px 16px',
+          padding: '12px 14px calc(16px + env(safe-area-inset-bottom, 0px))',
           display: 'flex',
           flexDirection: 'column',
           gap: 8,
@@ -470,6 +471,6 @@ export function SearchSheet(props: {
           </>
         )}
       </div>
-    </BottomSheet>
+    </FullScreenPage>
   );
 }

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import {
   BookOpen,
   ChevronLeft,
@@ -13,6 +12,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { FullScreenPage } from '@/components/sheet';
 import { useWorkbench } from '@/store/workbench';
 import { getAllCachedDocs } from '@/storage/db';
 import { isMarkdownDocFile } from '@/domain/docs';
@@ -2023,14 +2023,13 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
     return graph.nodes.filter((n) => n.inDegree > 0 || n.outDegree > 0).length;
   }, [graph.nodes, hideOrphans]);
 
-  if (!open) return null;
-
-  return createPortal(
+  // 不再在关闭时直接 return null：退场动画与 history 回收由 FullScreenPage 负责，
+  // 提前卸载会让关闭过程瞬间消失。
+  return (
+    <FullScreenPage open={open} onClose={onClose} label="知识星球关系图谱">
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="知识星球关系图谱"
-      className="ap-fade-in"
+      // 横屏旋转态仍需要自持定位（旋转后以中心定位、宽高互换），
+      // 因此外层不套满屏 flex 容器，只把面板本体作为全屏页内容区。
       style={
         cssRotate
           ? {
@@ -2053,9 +2052,8 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
               overflow: 'hidden',
             }
           : {
-              position: 'fixed',
+              position: 'absolute',
               inset: 0,
-              zIndex: 48,
               display: 'flex',
               flexDirection: 'column',
               background: 'var(--canvas)',
@@ -2653,7 +2651,7 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
           </div>
         )}
       </div>
-    </div>,
-    document.body,
+    </div>
+    </FullScreenPage>
   );
 }

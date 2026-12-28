@@ -567,6 +567,8 @@ export function TasksTab(props: {
           display: 'flex',
           alignItems: 'flex-start',
           gap: 8,
+          // 看板列是纵向 flex 滚动容器：不锁住收缩，子项会被压扁而不是触发滚动（行内容被 overflow 裁掉）
+          flexShrink: 0,
           overflow: 'hidden',
           background: 'var(--surface)',
           border: '0.5px solid var(--line)',

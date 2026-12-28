@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Eye, List, Pencil, Save, X } from 'lucide-react';
-import { BottomSheet, SheetHeader } from '@/components/sheet';
+import { FullScreenPage, SheetHeader } from '@/components/sheet';
 import { DocPdfPreview } from '@/components/DocPdfPreview';
 import { useWorkbench } from '@/store/workbench';
 import { extractMarkdownImageTargets, markdownToHtml } from '@/domain/markdown';
@@ -21,7 +21,7 @@ import {
 } from '@/services/codeHighlight';
 
 /**
- * 知识库文档阅读 / 编辑抽屉（Phase 2 + Phase 3）：
+ * 知识库文档阅读 / 编辑全屏页（Phase 2 + Phase 3，v1.9.6 起由抽屉改为全屏页面）：
  * - Markdown：按需读取正文（缓存优先，缺失或基线过期时经 Gitee 拉取并写缓存）；阅读态 markdownToHtml 渲染，
  *   编辑态源码编辑并保存为本地脏文档，冲突由同步引擎生成副本；
  * - PDF：`DocPdfPreview` 按需读取二进制缓存并用 pdfjs-dist 渲染（只读预览，支持翻页 / 缩放 / 适宽 / 旋转）；
@@ -188,10 +188,11 @@ export function DocReaderDrawer(props: { relPath: string | null; onClose: () => 
     setShowToc(false);
   };
 
-  if (!relPath) return null;
-
+  // 注意：不能在这里 `if (!relPath) return null` 直接早退，否则 FullScreenPage 永远收不到
+  // open=false，退场动画与历史记录清理都会被跳过。改为始终挂载 FullScreenPage，内部按 relPath 渲染。
   return (
-    <BottomSheet open={!!relPath} onClose={handleClose} maxHeight="96%" label="知识库文档">
+    <FullScreenPage open={!!relPath} onClose={handleClose} label="知识库文档">
+      {relPath && (<>
       <SheetHeader
         title={stripDocExtension(getBaseName(relPath))}
         left={
@@ -410,7 +411,9 @@ export function DocReaderDrawer(props: { relPath: string | null; onClose: () => 
             flex: 1,
             minHeight: 0,
             overflowY: isPdf ? 'hidden' : 'auto',
-            padding: isPdf ? '10px 16px 12px' : '10px 16px 24px',
+            padding: isPdf
+              ? '10px 16px 12px'
+              : '10px 16px calc(24px + env(safe-area-inset-bottom, 0px))',
             display: 'flex',
             flexDirection: 'column',
             gap: 10,
@@ -562,6 +565,7 @@ export function DocReaderDrawer(props: { relPath: string | null; onClose: () => 
         )}
         </div>
       </div>
-    </BottomSheet>
+      </>)}
+    </FullScreenPage>
   );
 }

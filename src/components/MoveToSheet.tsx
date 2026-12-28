@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Folder, FolderInput } from 'lucide-react';
-import { BottomSheet, SheetHeader } from '@/components/sheet';
+import { FullScreenPage, SheetHeader } from '@/components/sheet';
 import {
   buildDocTree,
   getParentRelPath,
@@ -16,7 +16,7 @@ interface DirRow {
 }
 
 /**
- * 「移动到…」目标目录选择面板：
+ * 「移动到…」目标目录选择全屏页（v1.9.6 起由底部抽屉改为全屏页面）：
  * 扁平列出全部目录（含「根目录」），选中目标后一次确认即完成跨目录移动。
  * 不依赖拖拽与落点精度，是手机上最稳的跨目录移动入口。
  */
@@ -79,14 +79,11 @@ export function MoveToSheet(props: {
   }, [entries]);
 
   return (
-    <BottomSheet
+    <FullScreenPage
       open={open}
       onClose={() => {
         if (!busy) onClose();
       }}
-      compact
-      autoHeight
-      maxHeight="84%"
       label="移动到"
     >
       <SheetHeader
@@ -114,7 +111,6 @@ export function MoveToSheet(props: {
         style={{
           flex: '1 1 auto',
           minHeight: dirRows.length > 0 ? 120 : 0,
-          maxHeight: '50vh',
           overflowY: 'auto',
           padding: '6px 8px',
           display: 'flex',
@@ -209,7 +205,7 @@ export function MoveToSheet(props: {
           {busy ? '移动中…' : sameAsOrigin ? '当前已在原目录' : '移动到这里'}
         </button>
       </div>
-    </BottomSheet>
+    </FullScreenPage>
   );
 }
 

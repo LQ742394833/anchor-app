@@ -1,6 +1,12 @@
+import { createPortal } from 'react-dom';
+
 /**
  * 轻量二次确认弹窗：用于删除待办 / 删除随手记 / 清除本地数据等不可逆操作。
- * 以绝对定位覆盖在抽屉或页面之上，避免依赖浏览器原生 confirm（移动端体验差且被 PWA 限制）。
+ *
+ * v1.9.6：改为 Portal 挂到 `document.body` + `position: fixed`。
+ * 原因：App 根节点 `.ap-contour-bg` 带 `isolation: isolate`，其内部的 z-index 只在自身层叠上下文内生效；
+ * 全屏页面（body 下 z-index 48）与底部抽屉（z-index 50）会盖住留在根节点里的确认框，
+ * 导致「删除 / 清除缓存」弹确认时用户看不到确认框。挂到 body 后稳定位于页面之上、Toast（95）之下。
  */
 export function ConfirmDialog(props: {
   open: boolean;
@@ -24,14 +30,14 @@ export function ConfirmDialog(props: {
   } = props;
   if (!open) return null;
 
-  return (
+  return createPortal(
     <div
       className="ap-fade-in"
       onClick={onCancel}
       style={{
-        position: 'absolute',
+        position: 'fixed',
         inset: 0,
-        zIndex: 70,
+        zIndex: 80,
         display: 'grid',
         placeItems: 'center',
         padding: '0 28px',
@@ -92,6 +98,7 @@ export function ConfirmDialog(props: {
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

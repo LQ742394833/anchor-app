@@ -3,7 +3,7 @@ import { Pencil, Trash2 } from 'lucide-react';
 import type { Attachment, Note } from '@/domain/types';
 import { markdownToHtml } from '@/domain/markdown';
 import { resolveDrawerMode } from '@/domain/drawerMode';
-import { BottomSheet, SheetHeader } from '@/components/sheet';
+import { FullScreenPage, SheetHeader } from '@/components/sheet';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { AttachmentGallery, AttachmentPicker } from '@/components/AttachmentPicker';
 import { parseTagsInput, useWorkbench } from '@/store/workbench';
@@ -16,7 +16,7 @@ import type { NoteDraft } from '@/app-types';
 const MAX_TAGS = 6;
 
 /**
- * 随手记抽屉（预览态 + 编辑态一体）：
+ * 随手记详情全屏页（预览态 + 编辑态一体，v1.9.6 起由底部抽屉改为全屏页面）：
  * - 已存在随手记（`note != null`）默认进入**只读预览态**：正文直接 `markdownToHtml` 渲染，
  *   标签以只读 chip 展示，图片附件只读缩略图，顶栏右上角提供「编辑」入口；
  * - 新建随手记默认进入编辑态（正文 textarea + 实时预览切换）；
@@ -94,10 +94,9 @@ export function NoteEditorDrawer(props: {
 
   return (
     <>
-      <BottomSheet
+      <FullScreenPage
         open={open}
         onClose={onClose}
-        maxHeight="90%"
         label={!note ? '记一条灵感' : editing ? '编辑随手记' : '随手记详情'}
       >
         <SheetHeader
@@ -158,7 +157,7 @@ export function NoteEditorDrawer(props: {
           style={{
             flex: 1,
             overflowY: 'auto',
-            padding: 16,
+            padding: '16px 16px calc(24px + env(safe-area-inset-bottom, 0px))',
             display: 'flex',
             flexDirection: 'column',
             gap: 12,
@@ -290,7 +289,7 @@ export function NoteEditorDrawer(props: {
           )}
         </div>
         )}
-      </BottomSheet>
+      </FullScreenPage>
 
       <ConfirmDialog
         open={confirmDelete}

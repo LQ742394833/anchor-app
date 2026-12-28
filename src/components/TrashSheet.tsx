@@ -5,7 +5,7 @@ import { formatClock, todayStr } from '@/domain/date';
 import { getTaskDisplayTitle } from '@/domain/taskContent';
 import { markdownToPlainText } from '@/domain/markdown';
 import { useWorkbench } from '@/store/workbench';
-import { BottomSheet, SheetHeader } from '@/components/sheet';
+import { FullScreenPage, SheetHeader } from '@/components/sheet';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 
 /**
@@ -162,14 +162,14 @@ export function TrashSheet(props: { open: boolean; onClose: () => void }) {
 
   return (
     <>
-      <BottomSheet open={open} onClose={onClose} maxHeight="88%" label="回收站">
+      <FullScreenPage open={open} onClose={onClose} label="回收站">
         <SheetHeader title="回收站" onCancel={onClose} cancelText="关闭" />
         <div
           className="m-scroll"
           style={{
             flex: 1,
             overflowY: 'auto',
-            padding: '12px 16px 24px',
+            padding: '12px 16px calc(24px + env(safe-area-inset-bottom, 0px))',
             display: 'flex',
             flexDirection: 'column',
             gap: 14,
@@ -273,7 +273,7 @@ export function TrashSheet(props: { open: boolean; onClose: () => void }) {
             </>
           )}
         </div>
-      </BottomSheet>
+      </FullScreenPage>
 
       {/* 单条彻底删除二次确认 */}
       <ConfirmDialog

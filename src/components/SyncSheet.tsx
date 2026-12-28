@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Eye, EyeOff, Loader2, RefreshCw, XCircle } from 'lucide-react';
-import { BottomSheet, SheetHeader } from '@/components/sheet';
+import { FullScreenPage, SheetHeader } from '@/components/sheet';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { useWorkbench } from '@/store/workbench';
 import { formatClock, todayStr } from '@/domain/date';
@@ -196,7 +196,15 @@ export function SyncSheet(props: { open: boolean; onClose: () => void; onWiped: 
 
   return (
     <>
-      <BottomSheet open={open} onClose={onClose} maxHeight="88%" label="同步设置">
+      <FullScreenPage
+        open={open}
+        onClose={() => {
+          // 关闭前把当前表单落盘一次：此前仅在失焦时自动保存，直接点返回可能丢失刚输入的仓库/令牌
+          autoSave();
+          onClose();
+        }}
+        label="同步设置"
+      >
         <SheetHeader
           title={`${providerLabel} 远程同步设置`}
           onCancel={onClose}
@@ -208,7 +216,7 @@ export function SyncSheet(props: { open: boolean; onClose: () => void; onWiped: 
           style={{
             flex: 1,
             overflowY: 'auto',
-            padding: 16,
+            padding: '16px 16px calc(24px + env(safe-area-inset-bottom, 0px))',
             display: 'flex',
             flexDirection: 'column',
             gap: 12,
@@ -634,7 +642,7 @@ export function SyncSheet(props: { open: boolean; onClose: () => void; onWiped: 
             </button>
           </div>
         </div>
-      </BottomSheet>
+      </FullScreenPage>
 
       <ConfirmDialog
         open={confirmWipe}
