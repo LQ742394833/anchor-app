@@ -41,6 +41,18 @@ export const CHANGELOG_TYPE_LABEL: Record<ChangelogItem['type'], string> = {
  */
 export const CHANGELOG: ReadonlyArray<ChangelogEntry> = [
   {
+    version: '1.9.6',
+    date: '2026-12-28',
+    title: '内容型弹层改全屏页 + 预览优先 + 语言入口「即将支持」',
+    items: [
+      { type: 'feat', text: '待办与随手记详情改为全屏页面：右滑入场 320ms + 底层页面视差 + 返回键逐层关闭，不再从底部弹出' },
+      { type: 'feat', text: '待办与随手记点击后默认进入只读预览态：Markdown 正式渲染 + 只读信息条 + 图片附件缩略图，右上角「编辑」才进入编辑态，新建仍直接编辑' },
+      { type: 'feat', text: '同步设置、回收站、全局搜索、移动到、文档阅读、知识星球与设置各二级页统一改为全屏页面，页面切换带丝滑转场；确认框与 Toast 仍为浮层并修复被全屏页遮挡' },
+      { type: 'opt', text: '设置「语言」入口改为「即将支持」占位：PWA 端暂无 i18n 层，避免一键切换只改少量文案的假开关（Flutter 端已全量支持中英双语）' },
+      { type: 'opt', text: '与 Flutter 原生端版本号统一为 1.9.6' },
+    ],
+  },
+  {
     version: '1.9.5',
     date: '2026-12-27',
     title: '知识星图不可见 + 横屏遮挡 + 同步设置关闭返回修复',

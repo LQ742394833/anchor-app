@@ -1,6 +1,6 @@
 # Anchor Mobile 项目文档索引
 
-> 基线版本：**v1.9.0**（`package.json` `version` = `1.9.0`，`src/domain/changelog.ts` 首条 = `1.9.0`）
+> 基线版本：**v1.9.6**（`package.json` `version` = `1.9.6`，`src/domain/changelog.ts` 首条 = `1.9.6`）
 > 维护原则：**以 `master` 分支源码为准**；文档与代码不一致时，先改代码再改文档，或明确标注「历史/评估」。
 > 所有数值（行数、用例数、变量数）均按统一口径统计：行数 = `wc -l`（含末尾换行记为 1 行），文件数不含测试。
 
