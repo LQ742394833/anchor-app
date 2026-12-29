@@ -202,26 +202,27 @@ export function DocReaderDrawer(props: { relPath: string | null; onClose: () => 
         }
         right={
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {/* 目录切换：v1.9.8 起纯图标（36×36 立体方形，与关闭按钮同规格），展开态用强调色高亮 */}
             {toc.length > 0 && !editing && (
               <button
                 type="button"
                 aria-label="切换目录"
+                title={showToc ? '收起目录' : '展开目录'}
+                aria-pressed={showToc}
                 onClick={() => setShowToc((v) => !v)}
-                style={{
-                  padding: '5px 8px',
-                  borderRadius: 8,
-                  border: 0,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 4,
-                  fontSize: 'calc(12px * var(--fs))',
-                  background: showToc ? 'var(--accent-soft)' : 'var(--bg-subtle)',
-                  color: showToc ? 'var(--accent)' : 'var(--text-2)',
-                  cursor: 'pointer',
-                }}
+                className="m-iconbtn"
+                style={
+                  showToc
+                    ? {
+                        background: 'var(--accent-soft)',
+                        borderColor: 'transparent',
+                        boxShadow: 'none',
+                        color: 'var(--accent)',
+                      }
+                    : undefined
+                }
               >
-                <List size={14} strokeWidth={2} />
-                目录
+                <List size={16} strokeWidth={2} />
               </button>
             )}
             {editing ? (
@@ -271,27 +272,24 @@ export function DocReaderDrawer(props: { relPath: string | null; onClose: () => 
                 </button>
               </>
             ) : isMd ? (
+              /* 编辑入口：v1.9.8 起纯图标（36×36 立体方形，accent 强调色） */
               <button
                 type="button"
                 onClick={() => setEditing(true)}
                 disabled={loading || !!error}
+                aria-label="编辑文档"
+                title="编辑文档"
+                className="m-iconbtn"
                 style={{
-                  padding: '5px 10px',
-                  borderRadius: 8,
-                  border: 0,
-                  fontSize: 'calc(12.5px * var(--fs))',
-                  fontWeight: 600,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 4,
                   background: 'var(--accent-soft)',
+                  borderColor: 'transparent',
+                  boxShadow: 'none',
                   color: 'var(--accent)',
                   cursor: loading || error ? 'default' : 'pointer',
                   opacity: loading || error ? 0.55 : 1,
                 }}
               >
-                <Pencil size={14} strokeWidth={2} />
-                编辑
+                <Pencil size={16} strokeWidth={2} />
               </button>
             ) : (
               <span

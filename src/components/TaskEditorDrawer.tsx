@@ -204,30 +204,15 @@ export function TaskEditorDrawer(props: {
                 保存
               </button>
             ) : (
+              /* 编辑入口：v1.9.8 起纯图标（36×36 立体方形，与关闭按钮同规格） */
               <button
                 type="button"
                 onClick={() => setEditing(true)}
                 aria-label="编辑待办"
                 title="编辑待办"
-                className="ap-ease"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 4,
-                  minHeight: 32,
-                  padding: '6px 12px',
-                  borderRadius: 10,
-                  border: '1px solid var(--hairline-soft)',
-                  background: 'var(--bg-subtle)',
-                  color: 'var(--text-1)',
-                  fontSize: 'calc(12.5px * var(--fs))',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
+                className="m-iconbtn"
               >
-                <Pencil size={14} strokeWidth={2.2} />
-                编辑
+                <Pencil size={16} strokeWidth={2.2} />
               </button>
             )
           }
