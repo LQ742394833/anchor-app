@@ -11,7 +11,7 @@ import {
   Lightbulb,
   ListPlus,
 } from 'lucide-react';
-import type { TaskStatus } from '@/domain/types';
+import type { Task, TaskStatus } from '@/domain/types';
 import {
   computeReview,
   generateReviewMarkdown,
@@ -28,6 +28,7 @@ import { planReviewArchive } from '@/domain/reviewArchive';
 import { useActiveProjects, useActiveTasks, useWorkbench } from '@/store/workbench';
 import { STATUS_LABEL } from '@/components/StatusRoute';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { DocReaderDrawer } from '@/components/DocReaderDrawer';
 
 /** 颗粒度分段：日 / 周 / 月 / 年 / 自定义 */
 const GRANULARITIES: ReadonlyArray<{ key: ReviewGranularity; label: string }> = [
@@ -163,7 +164,8 @@ function ExpandToggle(props: { expanded: boolean; total: number; onToggle: () =>
  * 知识库文档记录 + 周期灵感 + 待确认与逾期红卡。
  * 统计逻辑完全复用 PC `domain/review.ts`。
  */
-export function ReviewTab() {
+export function ReviewTab(props: { onEditTask: (task: Task) => void }) {
+  const { onEditTask } = props;
   const workspace = useWorkbench((s) => s.workspace);
   const docsTree = useWorkbench((s) => s.docsTree);
   const prefs = useWorkbench((s) => s.prefs);
@@ -186,6 +188,8 @@ export function ReviewTab() {
   const [archiving, setArchiving] = useState(false);
   /** 目标文档已存在时的覆盖确认 */
   const [archiveOverwriteOpen, setArchiveOverwriteOpen] = useState(false);
+  /** 知识库文档记录明细里正在阅读/编辑的文档路径（null 关闭阅读页） */
+  const [readingRelPath, setReadingRelPath] = useState<string | null>(null);
 
   const period = useMemo(
     () =>
@@ -878,9 +882,24 @@ export function ReviewTab() {
                 const timeStr = formatItemTime(t.doneAt, isSingleDay);
                 const prioColor = PRIO_COLOR[t.prio] || 'var(--text-3)';
                 return (
-                  <div
+                  <button
                     key={t.id}
-                    style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}
+                    type="button"
+                    onClick={() => onEditTask(t)}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      width: '100%',
+                      border: 0,
+                      background: 'transparent',
+                      padding: '2px 0',
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                      font: 'inherit',
+                      color: 'inherit',
+                    }}
                   >
                     <div style={{ display: 'flex', alignItems: 'flex-start', gap: 7, minWidth: 0, flex: 1 }}>
                       <span
@@ -954,7 +973,7 @@ export function ReviewTab() {
                         {timeStr}
                       </span>
                     )}
-                  </div>
+                  </button>
                 );
               })}
               {review.personal.doneTasks.length > DONE_PREVIEW_LIMIT && (
@@ -1014,9 +1033,24 @@ export function ReviewTab() {
                 const pm = proj ? getProjectColorMeta(proj) : null;
                 const timeStr = formatItemTime(t.createdAt, isSingleDay);
                 return (
-                  <div
+                  <button
                     key={t.id}
-                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}
+                    type="button"
+                    onClick={() => onEditTask(t)}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      width: '100%',
+                      border: 0,
+                      background: 'transparent',
+                      padding: '2px 0',
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                      font: 'inherit',
+                      color: 'inherit',
+                    }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, flex: 1 }}>
                       <span
@@ -1068,7 +1102,7 @@ export function ReviewTab() {
                         {timeStr}
                       </span>
                     )}
-                  </div>
+                  </button>
                 );
               })}
               {review.personal.createdTasks.length > CREATED_PREVIEW_LIMIT && (
@@ -1082,7 +1116,7 @@ export function ReviewTab() {
           )}
         </div>
 
-        {/* 知识库文档记录（按目录索引展示，不打开正文） */}
+        {/* 知识库文档记录（按目录索引展示，点击行在复盘页上层打开阅读/编辑页） */}
         <div
           className="ap-card"
           style={{ flexShrink: 0, padding: 14, display: 'flex', flexDirection: 'column', gap: 8 }}
@@ -1128,9 +1162,24 @@ export function ReviewTab() {
                 const parentDir = getParentRelPath(d.relPath);
                 const timeStr = formatItemTime(d.updatedAt, isSingleDay);
                 return (
-                  <div
+                  <button
                     key={d.relPath}
-                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}
+                    type="button"
+                    onClick={() => setReadingRelPath(d.relPath)}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      width: '100%',
+                      border: 0,
+                      background: 'transparent',
+                      padding: '2px 0',
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                      font: 'inherit',
+                      color: 'inherit',
+                    }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flex: 1 }}>
                       <span style={{ color: 'var(--text-3)', display: 'flex', flexShrink: 0 }}>
@@ -1169,7 +1218,7 @@ export function ReviewTab() {
                         {timeStr}
                       </span>
                     )}
-                  </div>
+                  </button>
                 );
               })}
               {review.personal.docs.length > DOCS_PREVIEW_LIMIT && (
@@ -1305,6 +1354,9 @@ export function ReviewTab() {
           setArchiveOverwriteOpen(false);
         }}
       />
+
+      {/* 知识库文档阅读 / 编辑页（全屏），由「知识库文档记录」明细行点击打开 */}
+      <DocReaderDrawer relPath={readingRelPath} onClose={() => setReadingRelPath(null)} />
     </div>
   );
 }

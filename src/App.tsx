@@ -618,7 +618,7 @@ export function App() {
                 onNewNote={() => setNoteEditor({ open: true, note: null })}
               />
             )}
-            {tab === 'review' && <ReviewTab />}
+            {tab === 'review' && <ReviewTab onEditTask={openEditTask} />}
           </div>
         )}
       </main>

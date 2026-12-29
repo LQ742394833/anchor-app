@@ -408,7 +408,8 @@ export function DocReaderDrawer(props: { relPath: string | null; onClose: () => 
           style={{
             flex: 1,
             minHeight: 0,
-            overflowY: isPdf ? 'hidden' : 'auto',
+            // 编辑态不滚动外层容器，让 textarea 用 flex:1 撑满到面板底部（对齐 Flutter DocReaderPage）
+            overflowY: isPdf || editing ? 'hidden' : 'auto',
             padding: isPdf
               ? '10px 16px 12px'
               : '10px 16px calc(24px + env(safe-area-inset-bottom, 0px))',
@@ -485,13 +486,13 @@ export function DocReaderDrawer(props: { relPath: string | null; onClose: () => 
             spellCheck={false}
             style={{
               width: '100%',
-              flexShrink: 0,
-              minHeight: '55vh',
+              flex: 1,
+              minHeight: 0,
               fontSize: 'calc(14px * var(--fs))',
               lineHeight: 1.7,
               padding: '12px 14px',
               borderRadius: 12,
-              resize: 'vertical',
+              resize: 'none',
               background: 'var(--bg-subtle)',
               color: 'var(--text-1)',
               border: '1px solid var(--hairline-soft)',
