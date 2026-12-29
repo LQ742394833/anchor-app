@@ -41,6 +41,18 @@ export const CHANGELOG_TYPE_LABEL: Record<ChangelogItem['type'], string> = {
  */
 export const CHANGELOG: ReadonlyArray<ChangelogEntry> = [
   {
+    version: '1.9.8',
+    date: '2026-12-29',
+    title: '复盘归档修复 + 详情页纯图标按钮 + 空正文同步修复',
+    items: [
+      { type: 'fix', text: '修复月复盘、年复盘归档失败的问题：补建目录时写入的占位文件曾被 Gitee 以「内容为空」拒绝（400），现在改为写入换行内容' },
+      { type: 'fix', text: '修复清空文档后推送、复制或移动目录时因空正文导致同步报错的问题，空正文统一改写为单个换行再提交' },
+      { type: 'fix', text: '同步失败提示改为显示服务端返回的真实原因（如 content is empty），不再只提示笼统的失败信息' },
+      { type: 'opt', text: '知识库详情「目录」「编辑」、待办详情与随手记详情「编辑」去掉文字，统一为 36×36 方形圆角纯图标按钮；「保存」「取消」仍保留文字' },
+      { type: 'opt', text: '与 Flutter 原生端版本号统一为 1.9.8' },
+    ],
+  },
+  {
     version: '1.9.7',
     date: '2026-12-28',
     title: '标题栏严格居中 + 长正文卡片完整展示 + 日历红绿状态点与当天绿底',
