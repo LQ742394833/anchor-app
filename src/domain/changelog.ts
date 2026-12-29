@@ -41,6 +41,17 @@ export const CHANGELOG_TYPE_LABEL: Record<ChangelogItem['type'], string> = {
  */
 export const CHANGELOG: ReadonlyArray<ChangelogEntry> = [
   {
+    version: '1.9.9',
+    date: '2026-12-29',
+    title: '复盘三卡可点击跳转 + 知识库编辑页撑满 + 文档排序对齐 PC 端',
+    items: [
+      { type: 'feat', text: '复盘页「已完成待办明细」「新建待办明细」「知识库文档记录」三张卡片支持点击：待办直接打开对应详情编辑，文档直接打开阅读页' },
+      { type: 'fix', text: '知识库文档编辑页改为撑满屏幕并去掉正文高度上限，长文档编辑不再出现内部半屏滚动' },
+      { type: 'fix', text: '复盘页与知识库文档记录排序对齐 PC 端：同步时用提交历史还原每篇文档的最后变更时间，按更新时间降序展示，同时间按路径升序保证顺序稳定' },
+      { type: 'opt', text: '与 Flutter 原生端版本号统一为 1.9.9' },
+    ],
+  },
+  {
     version: '1.9.8',
     date: '2026-12-29',
     title: '复盘归档修复 + 详情页纯图标按钮 + 空正文同步修复',
