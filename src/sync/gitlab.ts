@@ -5,10 +5,14 @@ import {
   base64ToUtf8,
   bytesToBase64,
   mapRemoteHttpError,
+  parseCommitTimestamp,
+  selectCommitWindow,
+  MAX_COMMIT_DETAILS,
   type ContentWriteResult,
   type RemoteBranch,
   type RemoteClient,
   type RemoteClientOptions,
+  type RemoteCommitInfo,
   type RemoteTreeEntry,
   type RemoteWriteOptions,
 } from './remote';
@@ -296,5 +300,47 @@ export class GitLabClient implements RemoteClient {
         ...(meta.lastCommitId ? { last_commit_id: meta.lastCommitId } : {}),
       },
     );
+  }
+
+  /**
+   * 增量拉取提交及变更文件：列表接口不含 diffs，逐个提交查 /diff（分页）；
+   * 删除的文件取 old_path，其余取 new_path，结果按时间升序返回。
+   */
+  async getCommits(fromSha: string | null, toSha: string): Promise<RemoteCommitInfo[]> {
+    if (!toSha || fromSha === toSha) return [];
+    const list = await this.call<
+      Array<{ id?: string; created_at?: string; committed_at?: string }>
+    >('GET', `projects/${this.projectId}/repository/commits`, {
+      ref_name: toSha,
+      per_page: String(MAX_COMMIT_DETAILS),
+    });
+    const window = selectCommitWindow(
+      (Array.isArray(list) ? list : [])
+        .filter((c) => typeof c.id === 'string')
+        .map((c) => ({
+          sha: c.id as string,
+          timestamp: parseCommitTimestamp(c.created_at ?? c.committed_at),
+        })),
+      fromSha,
+    );
+    const out: RemoteCommitInfo[] = [];
+    for (const c of window) {
+      const files: string[] = [];
+      for (let page = 1; page <= 10; page += 1) {
+        const diffs = await this.call<Array<{ old_path?: string; new_path?: string }>>(
+          'GET',
+          `projects/${this.projectId}/repository/commits/${c.sha}/diff`,
+          { per_page: '100', page: String(page) },
+        );
+        const batch = Array.isArray(diffs) ? diffs : [];
+        for (const d of batch) {
+          const p = d.new_path ?? d.old_path;
+          if (typeof p === 'string' && p.length > 0) files.push(p);
+        }
+        if (batch.length < 100) break;
+      }
+      out.push({ sha: c.sha, timestamp: c.timestamp, files });
+    }
+    return out;
   }
 }

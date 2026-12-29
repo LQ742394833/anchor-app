@@ -128,6 +128,26 @@ function assertArray(file: string, value: unknown): unknown[] {
   return value;
 }
 
+/**
+ * 从 (fromSha, toSha] 的提交历史还原「仓库路径 → 最后修改时间（毫秒）」。
+ * PC 端用本地文件 mtime 统计复盘文档，移动端无法读 mtime，只能用每次变更的 commit 时间还原；
+ * 提交按时间升序返回，后提交的覆盖先提交的。
+ */
+async function loadCommitFileTimes(
+  client: RemoteClient,
+  fromSha: string | null,
+  toSha: string,
+): Promise<Map<string, number>> {
+  const times = new Map<string, number>();
+  if (!fromSha || fromSha === toSha) return times;
+  const commits = await client.getCommits(fromSha, toSha);
+  for (const c of commits) {
+    if (c.timestamp <= 0) continue;
+    for (const p of c.files) times.set(p, c.timestamp);
+  }
+  return times;
+}
+
 /** 读取分片对应的字段值 */
 function shardValue(workspace: WorkspaceData, shard: ShardKey): unknown {
   switch (shard) {
@@ -309,8 +329,9 @@ async function attemptSync(
   const docsIndex = buildDocsIndexFromTree(treeEntries);
   const docsBaseShas: Record<string, string> = {};
   const assetShas: Record<string, string> = {};
-  // 文档变更时间：Gitee 文件树不带 mtime，只能在同步时对比新旧 blob sha 记下「本次发现变化」的时间，
-  // 供复盘按周期统计知识库更新（PC 端用本地文件 mtime，两边口径一致：知识库更新 = 该周期改过的文档）
+  // 文档变更时间：优先用 Git 提交历史还原每篇文档的「最后真实修改时间」（对齐 PC 端本地文件 mtime，
+  // 让复盘「知识库文档记录」按真实修改时间倒序）；提交历史未覆盖到的文档退回统一 now
+  const commitFileTimes = await loadCommitFileTimes(client, prevState.lastHeadSha ?? null, branch.sha);
   const now = Date.now();
   const docUpdatedAt: Record<string, number> = {};
   const prevDocUpdatedAt = prevState.docUpdatedAt ?? {};
@@ -322,11 +343,15 @@ async function attemptSync(
       if (isManageableDocPath(relPath)) {
         docsBaseShas[relPath] = entry.sha;
         const prevSha = prevState.docsBaseShas?.[relPath];
-        if (prevSha && prevSha === entry.sha && prevDocUpdatedAt[relPath]) {
+        const commitTs = commitFileTimes.get(`docs/${relPath}`);
+        if (commitTs !== undefined) {
+          // 提交历史精确给出本轮增量内最后一次修改该文档的时间，权威于历史缓存与 now
+          docUpdatedAt[relPath] = commitTs;
+        } else if (prevSha && prevSha === entry.sha && prevDocUpdatedAt[relPath]) {
           // 内容未变：沿用历史记录的时间
           docUpdatedAt[relPath] = prevDocUpdatedAt[relPath];
         } else if (prevSha && prevSha !== entry.sha) {
-          // 已同步过且 sha 变化：记为本次发现变化的时间
+          // 已同步过且 sha 变化但提交历史未覆盖：记为本次发现变化的时间
           docUpdatedAt[relPath] = now;
         } else if (!prevSha && Object.keys(prevState.docsBaseShas ?? {}).length > 0) {
           // 已同步过基线但仓库新增了这篇文档

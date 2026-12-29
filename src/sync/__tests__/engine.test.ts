@@ -45,6 +45,17 @@ class FakeGitee implements HttpTransport {
   private failNextWriteStatus: number | null = null;
   /** 409 冲突时模拟「PC 端同时写入」的钩子，在返回冲突前调用 */
   onConflictHook: (() => void) | null = null;
+  /** 按时间升序的提交历史（用于验证 docUpdatedAt 还原） */
+  commits: Array<{ sha: string; date: string; files: string[] }> = [];
+  private commitSeq = 0;
+
+  /** 追加一条提交，返回其 sha */
+  addCommit(date: string, files: string[]): string {
+    this.commitSeq += 1;
+    const sha = `c${this.commitSeq}`;
+    this.commits.push({ sha, date, files });
+    return sha;
+  }
 
   /** 写入或覆盖一个远端文件，返回其 sha */
   putRemote(path: string, text: string): string {
@@ -73,7 +84,8 @@ class FakeGitee implements HttpTransport {
       if (name !== CONFIG.branch) {
         return { status: 404, ok: false, data: { message: 'branch not found' } };
       }
-      return this.ok({ name, commit: { sha: `head-${this.shaSeq}` } });
+      const head = this.commits.length > 0 ? this.commits[this.commits.length - 1].sha : `head-${this.shaSeq}`;
+      return this.ok({ name, commit: { sha: head } });
     }
 
     // 递归文件树
@@ -138,6 +150,24 @@ class FakeGitee implements HttpTransport {
       if (existing.sha !== sha) return { status: 422, ok: false, data: { message: 'sha mismatch' } };
       this.files.delete(filePath);
       return this.ok({ content: null }, 200);
+    }
+
+    // 提交列表（时间倒序）与单提交详情
+    const commitsListMatch = /^repos\/[^/]+\/[^/]+\/commits$/.exec(path);
+    if (commitsListMatch && req.method === 'GET') {
+      return this.ok(
+        [...this.commits].reverse().map((c) => ({ sha: c.sha, commit: { author: { date: c.date } } })),
+      );
+    }
+    const commitDetailMatch = /^repos\/[^/]+\/[^/]+\/commits\/([^/]+)$/.exec(path);
+    if (commitDetailMatch && req.method === 'GET') {
+      const sha = decodeURIComponent(commitDetailMatch[1]);
+      const found = this.commits.find((c) => c.sha === sha);
+      if (!found) return { status: 404, ok: false, data: { message: 'commit not found' } };
+      return this.ok({
+        commit: { author: { date: found.date } },
+        files: found.files.map((filename) => ({ filename })),
+      });
     }
 
     return { status: 404, ok: false, data: { message: `unhandled ${req.method} ${path}` } };
@@ -691,6 +721,35 @@ describe('sync/engine 双向同步', () => {
     const fourth = await runSync(CONFIG, storage, transport);
     expect(fourth.syncState.docUpdatedAt['c.md']).toBeGreaterThanOrEqual(beforeFourth);
     expect(fourth.syncState.docUpdatedAt['b.md']).toBe(kept);
+  });
+
+  it('docUpdatedAt：提交历史存在时还原每篇文档的真实修改时间（对齐 PC mtime）', async () => {
+    const transport = new FakeGitee();
+    transport.putRemote('docs/a.md', '# A\n');
+    transport.putRemote('docs/b.md', '# B\n');
+    const tsA = Date.parse('2026-12-29T10:00:00+08:00');
+    const tsB = Date.parse('2026-12-29T11:00:00+08:00');
+    const tsC = Date.parse('2026-12-29T11:30:00+08:00');
+    transport.addCommit('2026-12-29T10:00:00+08:00', ['docs/a.md']);
+    const storage = new MemoryStorage();
+    storage.workspace = makeWorkspace();
+
+    const first = await runSync(CONFIG, storage, transport);
+    // 首次同步无 lastHeadSha，不拉提交历史，也不把全库文档算作「更新」
+    expect(first.syncState.docUpdatedAt).toEqual({});
+
+    transport.putRemote('docs/b.md', '# B v2\n');
+    transport.addCommit('2026-12-29T11:00:00+08:00', ['docs/b.md']);
+    const second = await runSync(CONFIG, storage, transport);
+    expect(second.syncState.docUpdatedAt['a.md']).toBeUndefined();
+    expect(second.syncState.docUpdatedAt['b.md']).toBe(tsB);
+
+    transport.putRemote('docs/a.md', '# A v2\n');
+    transport.addCommit('2026-12-29T11:30:00+08:00', ['docs/a.md']);
+    const third = await runSync(CONFIG, storage, transport);
+    expect(third.syncState.docUpdatedAt['a.md']).toBe(tsC);
+    expect(third.syncState.docUpdatedAt['b.md']).toBe(tsB);
+    expect(tsA).toBeLessThan(tsB);
   });
 
   it('pendingDeletes：同步末尾自动删除远端遗留的旧路径', async () => {

@@ -259,4 +259,20 @@ describe('personal weekly review', () => {
       baseTitle: '2026-10-01_to_2026-11-25',
     });
   });
+
+  it('知识库文档记录按 updatedAt 降序，同时间戳按 relPath 升序', () => {
+    const ws = createEmptyWorkspace('2026-11-25');
+    const period = resolveReviewPeriod({ granularity: 'week', today: '2026-11-25', offset: 0, lang: 'zh' });
+    const t1 = new Date(2026, 10, 25, 10, 0).getTime();
+    const t2 = new Date(2026, 10, 25, 11, 0).getTime();
+    const entries = [
+      { relPath: '工作/a.md', name: 'a', isDir: false, size: 0, updatedAt: t1 },
+      { relPath: '工作/c.md', name: 'c', isDir: false, size: 0, updatedAt: t2 },
+      { relPath: '工作/b.md', name: 'b', isDir: false, size: 0, updatedAt: t1 },
+    ];
+
+    const rev = computeReview(ws, period, '2026-11-25', entries);
+
+    expect(rev.personal.docs.map((d) => d.relPath)).toEqual(['工作/c.md', '工作/a.md', '工作/b.md']);
+  });
 });

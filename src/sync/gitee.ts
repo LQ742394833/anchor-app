@@ -5,11 +5,15 @@ import {
   base64ToUtf8,
   bytesToBase64,
   encodeRepoFilePath,
+  parseCommitTimestamp,
+  selectCommitWindow,
   utf8ToBase64,
+  MAX_COMMIT_DETAILS,
   type ContentWriteResult,
   type RemoteBranch,
   type RemoteClient,
   type RemoteClientOptions,
+  type RemoteCommitInfo,
   type RemoteTreeEntry,
   type RemoteWriteOptions,
 } from './remote';
@@ -232,5 +236,47 @@ export class GiteeClient implements RemoteClient {
       `repos/${this.opts.owner}/${this.opts.repo}/contents/${encodedPath}`,
       { sha: opts.sha, message: opts.message, branch: opts.branch },
     );
+  }
+
+  /**
+   * 增量拉取提交及变更文件：Gitee 列表接口不含 files，需逐个提交查详情。
+   * 遇到 fromSha 即停，最多回溯 MAX_COMMIT_DETAILS 个提交，结果按时间升序排列。
+   */
+  async getCommits(fromSha: string | null, toSha: string): Promise<RemoteCommitInfo[]> {
+    if (!toSha || fromSha === toSha) return [];
+    const base = `repos/${this.opts.owner}/${this.opts.repo}`;
+    const list = await this.call<
+      Array<{
+        sha?: string;
+        commit?: { author?: { date?: string }; committer?: { date?: string } };
+      }>
+    >('GET', `${base}/commits`, { sha: toSha, per_page: String(MAX_COMMIT_DETAILS) });
+    const window = selectCommitWindow(
+      (Array.isArray(list) ? list : [])
+        .filter((c) => typeof c.sha === 'string')
+        .map((c) => ({
+          sha: c.sha as string,
+          timestamp: parseCommitTimestamp(c.commit?.author?.date ?? c.commit?.committer?.date),
+        })),
+      fromSha,
+    );
+    const out: RemoteCommitInfo[] = [];
+    for (const c of window) {
+      const detail = await this.call<{
+        commit?: { author?: { date?: string }; committer?: { date?: string } };
+        files?: Array<{ filename?: string }>;
+      }>('GET', `${base}/commits/${c.sha}`);
+      const ts =
+        parseCommitTimestamp(detail?.commit?.author?.date ?? detail?.commit?.committer?.date) ||
+        c.timestamp;
+      out.push({
+        sha: c.sha,
+        timestamp: ts,
+        files: (Array.isArray(detail?.files) ? detail.files : [])
+          .map((f) => f.filename)
+          .filter((p): p is string => typeof p === 'string' && p.length > 0),
+      });
+    }
+    return out;
   }
 }

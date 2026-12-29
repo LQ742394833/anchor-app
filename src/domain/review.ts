@@ -197,9 +197,10 @@ export function computeReview(
   const notes = activeNotes
     .filter((n) => inRange(n.createdAt))
     .sort((a, b) => b.createdAt - a.createdAt);
+  // 文档按修改时间倒序；同一提交内时间戳相同时按路径升序兜底，保证明细顺序确定
   const docs = docEntries
     .filter((e) => !e.isDir && !isGeneratedReviewDoc(e.relPath) && inRange(e.updatedAt))
-    .sort((a, b) => b.updatedAt - a.updatedAt);
+    .sort((a, b) => b.updatedAt - a.updatedAt || a.relPath.localeCompare(b.relPath));
 
   const prioDist: Record<Priority, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
   const flowCounts: Record<TaskStatus, number> = {

@@ -6,10 +6,14 @@ import {
   bytesToBase64,
   encodeRepoFilePath,
   mapRemoteHttpError,
+  parseCommitTimestamp,
+  selectCommitWindow,
+  MAX_COMMIT_DETAILS,
   type ContentWriteResult,
   type RemoteBranch,
   type RemoteClient,
   type RemoteClientOptions,
+  type RemoteCommitInfo,
   type RemoteTreeEntry,
   type RemoteWriteOptions,
 } from './remote';
@@ -317,5 +321,43 @@ export class GitHubClient implements RemoteClient {
       sha: opts.sha,
       branch: opts.branch,
     });
+  }
+
+  /** 增量拉取提交及变更文件：列表接口不含 files，逐个提交查详情，按时间升序返回 */
+  async getCommits(fromSha: string | null, toSha: string): Promise<RemoteCommitInfo[]> {
+    if (!toSha || fromSha === toSha) return [];
+    const list = await this.call<
+      Array<{
+        sha?: string;
+        commit?: { author?: { date?: string }; committer?: { date?: string } };
+      }>
+    >('GET', `${this.repoPath}/commits`, { sha: toSha, per_page: String(MAX_COMMIT_DETAILS) });
+    const window = selectCommitWindow(
+      (Array.isArray(list) ? list : [])
+        .filter((c) => typeof c.sha === 'string')
+        .map((c) => ({
+          sha: c.sha as string,
+          timestamp: parseCommitTimestamp(c.commit?.author?.date ?? c.commit?.committer?.date),
+        })),
+      fromSha,
+    );
+    const out: RemoteCommitInfo[] = [];
+    for (const c of window) {
+      const detail = await this.call<{
+        commit?: { author?: { date?: string }; committer?: { date?: string } };
+        files?: Array<{ filename?: string }>;
+      }>('GET', `${this.repoPath}/commits/${c.sha}`);
+      const ts =
+        parseCommitTimestamp(detail?.commit?.author?.date ?? detail?.commit?.committer?.date) ||
+        c.timestamp;
+      out.push({
+        sha: c.sha,
+        timestamp: ts,
+        files: (Array.isArray(detail?.files) ? detail.files : [])
+          .map((f) => f.filename)
+          .filter((p): p is string => typeof p === 'string' && p.length > 0),
+      });
+    }
+    return out;
   }
 }

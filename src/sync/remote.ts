@@ -39,6 +39,42 @@ export interface ContentWriteResult {
   sha: string | null;
 }
 
+/** 单个提交的信息（用于还原文档最后真实修改时间，对齐 PC 本地文件 mtime） */
+export interface RemoteCommitInfo {
+  sha: string;
+  /** 提交时间（Unix 毫秒，解析失败为 0） */
+  timestamp: number;
+  /** 该提交变更的文件路径（仓库相对路径，如 docs/工作/日报.md） */
+  files: string[];
+}
+
+/** 单次同步最多回溯的提交详情数（控制增量拉取的请求量） */
+export const MAX_COMMIT_DETAILS = 100;
+
+/** 解析 ISO-8601 提交时间为毫秒时间戳，非法值返回 0 */
+export function parseCommitTimestamp(raw: unknown): number {
+  if (typeof raw !== 'string' || !raw.trim()) return 0;
+  const ms = Date.parse(raw);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+/**
+ * 把按时间倒序的提交列表裁成「最近 MAX_COMMIT_DETAILS 个、时间升序」，
+ * 遇到 fromSha 立即停止（只取 (fromSha, toSha] 区间内的提交）。
+ */
+export function selectCommitWindow(
+  list: Array<{ sha: string; timestamp: number }>,
+  fromSha: string | null,
+): Array<{ sha: string; timestamp: number }> {
+  const window: Array<{ sha: string; timestamp: number }> = [];
+  for (const item of list) {
+    if (fromSha && item.sha === fromSha) break;
+    window.push(item);
+    if (window.length >= MAX_COMMIT_DETAILS) break;
+  }
+  return window.reverse();
+}
+
 /** 创建任一数据源客户端所需的最小参数（由工厂从 SyncConfig 拆出） */
 export interface RemoteClientOptions {
   /** 仓库拥有者 / 命名空间首段 */
@@ -84,6 +120,8 @@ export interface RemoteClient {
   putFile(path: string, contentText: string, opts: RemoteWriteOptions): Promise<ContentWriteResult>;
   /** 删除远端文件（移动/重命名后清理旧路径） */
   deleteFile(path: string, opts: { branch: string; message: string; sha: string }): Promise<void>;
+  /** 增量拉取 (fromSha, toSha] 区间的提交及变更文件，按提交时间升序返回 */
+  getCommits(fromSha: string | null, toSha: string): Promise<RemoteCommitInfo[]>;
 }
 
 /** UTF-8 文本编码为 Base64（分片拼接，避免大文件触发 String.fromCharCode 参数上限） */
