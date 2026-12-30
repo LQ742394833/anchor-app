@@ -29,6 +29,7 @@ import { useActiveProjects, useActiveTasks, useWorkbench } from '@/store/workben
 import { STATUS_LABEL } from '@/components/StatusRoute';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { DocReaderDrawer } from '@/components/DocReaderDrawer';
+import { LiquidSegmented } from '@/components/LiquidSegmented';
 
 /** 颗粒度分段：日 / 周 / 月 / 年 / 自定义 */
 const GRANULARITIES: ReadonlyArray<{ key: ReviewGranularity; label: string }> = [
@@ -372,43 +373,17 @@ export function ReviewTab(props: { onEditTask: (task: Task) => void }) {
           borderBottom: '1px solid var(--hairline-soft)',
         }}
       >
-        <div
-          className="ap-lg ap-lg-field"
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(5, 1fr)',
-            padding: 3,
-            borderRadius: 11,
+        <LiquidSegmented<ReviewGranularity>
+          value={granularity}
+          options={GRANULARITIES}
+          onChange={(next) => {
+            setGranularity(next);
+            setOffset(0);
           }}
-        >
-          {GRANULARITIES.map((g) => {
-            const active = granularity === g.key;
-            return (
-              <button
-                key={g.key}
-                type="button"
-                onClick={() => {
-                  setGranularity(g.key);
-                  setOffset(0);
-                }}
-                className={active ? 'ap-lg ap-lg-lens' : undefined}
-                style={{
-                  border: 0,
-                  background: 'transparent',
-                  padding: '6px 0',
-                  borderRadius: 8,
-                  fontSize: 'calc(12.5px * var(--fs))',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  color: active ? 'var(--text-1)' : 'var(--text-3)',
-                  transition: 'color 160ms var(--ease)',
-                }}
-              >
-                {g.label}
-              </button>
-            );
-          })}
-        </div>
+          ariaLabel="复盘时间维度"
+          role="tablist"
+          size="sm"
+        />
 
         {granularity === 'custom' ? (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
