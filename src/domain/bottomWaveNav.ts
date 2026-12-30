@@ -34,6 +34,12 @@ export const COVE_EDGE_MARGIN = 1.5;
 /** 临界阻尼弹簧角频率（rad/s）：约 480ms 丝滑落位且严格零超调 */
 export const SPRING_OMEGA = 9.5;
 
+/** 液态胶囊滑动透镜临界阻尼弹簧角频率（rad/s） */
+export const CAPSULE_SPRING_OMEGA = 10.5;
+
+/** 水波凹湾邻项默认水平排斥峰值（px） */
+export const DEFAULT_REPULSION_PX = 9;
+
 export interface BottomWavePathOptions {
   /** 页签数量（默认 5 等分） */
   tabCount?: number;
@@ -220,4 +226,38 @@ export function stepCriticallyDampedSpring(
     x: target + nextU,
     velocity: nextV,
   };
+}
+
+/**
+ * 计算水波悬浮球滑行时对第 index 个页签的 C1 连续水平排斥位移（px）：
+ * - dist = tabCenterX - orbX，归一化距离 d = |dist| / tabStep；
+ * - C1 连续权重：d < 1 为 sin(d * π / 2)，d >= 1 为 exp(-0.72 * (d - 1)²)；
+ * - 边缘限幅 edgeClamp = min(12, maxPush * 0.8)（默认 7.2px），防止首尾页签推出屏幕边界。
+ */
+export function computeTabRepulsionOffsetX(
+  tabCenterX: number,
+  orbX: number,
+  tabStep: number,
+  index: number,
+  count: number,
+  maxPush = DEFAULT_REPULSION_PX,
+): number {
+  if (tabStep <= 0 || maxPush <= 0 || count <= 0) {
+    return 0;
+  }
+  const dist = tabCenterX - orbX;
+  if (dist === 0) {
+    return 0;
+  }
+  const d = Math.abs(dist) / tabStep;
+  const weight = d < 1 ? Math.sin((d * Math.PI) / 2) : Math.exp(-0.72 * (d - 1) * (d - 1));
+  let shiftX = (dist >= 0 ? 1 : -1) * maxPush * weight;
+  const edgeClamp = Math.min(12, maxPush * 0.8);
+  if (index === 0) {
+    shiftX = Math.max(-edgeClamp, shiftX);
+  }
+  if (index === count - 1) {
+    shiftX = Math.min(edgeClamp, shiftX);
+  }
+  return shiftX;
 }

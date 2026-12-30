@@ -2,11 +2,13 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, type ComponentType 
 import type { MobileTab } from '@/app-types';
 import {
   BOTTOM_WAVE_BAR_HEIGHT,
+  DEFAULT_REPULSION_PX,
   ORB_CY,
   ORB_R,
   SPRING_OMEGA,
   buildBottomTangentConcavePath,
   computeTabCenterX,
+  computeTabRepulsionOffsetX,
   stepCriticallyDampedSpring,
 } from '@/domain/bottomWaveNav';
 
@@ -52,6 +54,7 @@ export function BottomWaveNav({ items, activeTab, onSelect }: BottomWaveNavProps
   const stop1Ref = useRef<SVGStopElement | null>(null);
   const stop2Ref = useRef<SVGStopElement | null>(null);
   const stop3Ref = useRef<SVGStopElement | null>(null);
+  const tabInnerRefs = useRef<Array<HTMLSpanElement | null>>([]);
 
   const activeIndex = useMemo(
     () => Math.max(0, items.findIndex((item) => item.key === activeTab)),
@@ -103,6 +106,28 @@ export function BottomWaveNav({ items, activeTab, onSelect }: BottomWaveNavProps
     stop1Ref.current?.setAttribute('offset', `${leftStop.toFixed(2)}%`);
     stop2Ref.current?.setAttribute('offset', `${pctCenter.toFixed(2)}%`);
     stop3Ref.current?.setAttribute('offset', `${rightStop.toFixed(2)}%`);
+
+    // 9px 连续水波排斥微交互：实时驱动各页签内部图标文字水平平滑避让（零 React 重渲染）
+    const tabStep = geom.width / Math.max(1, tabCount);
+    const reduced = prefersReducedMotion();
+    for (let i = 0; i < tabCount; i++) {
+      const innerEl = tabInnerRefs.current[i];
+      if (!innerEl) continue;
+      if (reduced) {
+        innerEl.style.transform = 'translate3d(0px, 0, 0)';
+        continue;
+      }
+      const tabCenter = computeTabCenterX(geom.width, i, tabCount);
+      const shiftX = computeTabRepulsionOffsetX(
+        tabCenter,
+        geom.cx,
+        tabStep,
+        i,
+        tabCount,
+        DEFAULT_REPULSION_PX,
+      );
+      innerEl.style.transform = `translate3d(${shiftX.toFixed(2)}px, 0, 0)`;
+    }
   }).current;
 
   /** 测量底栏实际尺寸并在首帧或窗口尺寸变更时无跳变对齐 */
@@ -255,7 +280,7 @@ export function BottomWaveNav({ items, activeTab, onSelect }: BottomWaveNavProps
 
       {/* 5 等分稳定交互按钮槽位（永不重建节点，选中项仅隐藏视觉内容由悬浮球呈现） */}
       <div className="m-wave-nav-grid">
-        {items.map((item) => {
+        {items.map((item, idx) => {
           const active = item.key === activeTab;
           const Icon = item.Icon;
           return (
@@ -268,6 +293,9 @@ export function BottomWaveNav({ items, activeTab, onSelect }: BottomWaveNavProps
               className="m-wave-nav-btn"
             >
               <span
+                ref={(node) => {
+                  tabInnerRefs.current[idx] = node;
+                }}
                 aria-hidden={active || undefined}
                 className="m-wave-nav-btn-inner"
                 style={{ opacity: active ? 0 : 1 }}

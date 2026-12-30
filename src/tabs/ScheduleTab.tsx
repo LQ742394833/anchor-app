@@ -397,7 +397,7 @@ export function ScheduleTab(props: {
       {/* 选中日日程列表 */}
       <div
         className="m-scroll"
-        style={{ flex: 1, overflowY: 'auto', padding: '8px 16px calc(116px + env(safe-area-inset-bottom, 0px))', display: 'flex', flexDirection: 'column', gap: 10 }}
+        style={{ flex: 1, overflowY: 'auto', padding: '8px 16px var(--m-nav-scroll-pb, calc(116px + env(safe-area-inset-bottom, 0px)))', display: 'flex', flexDirection: 'column', gap: 10 }}
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <div>

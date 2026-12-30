@@ -93,6 +93,16 @@ export const FONT_SCALE_LABEL: Record<FontScale, string> = {
   xl: '超大',
 };
 
+/** 移动端导航样式（仅本机设备偏好，绝不同步到 PC 仓库） */
+export type NavStyle = 'wave' | 'capsule' | 'assistive';
+
+/** 移动端导航样式中文标签 */
+export const NAV_STYLE_LABEL: Record<NavStyle, string> = {
+  wave: '水波底栏',
+  capsule: '液态胶囊',
+  assistive: '悬浮球',
+};
+
 /** 界面偏好（同步写入 localStorage 供首帧脚本读取，同时存 IndexedDB） */
 export interface UiPrefs {
   theme: ThemeMode;
@@ -101,6 +111,8 @@ export interface UiPrefs {
   lang: Lang;
   /** 字号档位，默认正常 */
   fontScale: FontScale;
+  /** 导航样式：水波底栏 / 液态胶囊 / 悬浮球（默认水波底栏，仅存本机） */
+  navStyle: NavStyle;
   /** 触感反馈开关（按压/勾选时的轻震动，默认开启；关闭后不触发 navigator.vibrate） */
   hapticsEnabled?: boolean;
   /** 本地待办提醒开关（仅原生壳生效，默认关闭；开启时按任务时间写入系统本地通知） */

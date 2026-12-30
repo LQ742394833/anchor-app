@@ -36,7 +36,7 @@ export function UpdateBanner(props: {
         position: 'absolute',
         left: 12,
         right: 12,
-        bottom: 'calc(88px + env(safe-area-inset-bottom, 0px))',
+        bottom: 'var(--m-nav-banner-bottom, calc(88px + env(safe-area-inset-bottom, 0px)))',
         zIndex: 40,
         padding: '12px 14px',
         borderRadius: 16,

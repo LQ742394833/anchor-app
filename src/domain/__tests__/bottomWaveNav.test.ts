@@ -5,11 +5,13 @@ import {
   COVE_GAP,
   COVE_R1,
   COVE_R2_DEFAULT,
+  DEFAULT_REPULSION_PX,
   ORB_CY,
   ORB_R,
   SPRING_OMEGA,
   buildBottomTangentConcavePath,
   computeTabCenterX,
+  computeTabRepulsionOffsetX,
   resolveSafeShoulderRadius,
   stepCriticallyDampedSpring,
 } from '@/domain/bottomWaveNav';
@@ -146,5 +148,54 @@ describe('domain/bottomWaveNav 解析式临界阻尼弹簧', () => {
 
     expect(half2.x).toBeCloseTo(oneStep.x, 10);
     expect(half2.velocity).toBeCloseTo(oneStep.velocity, 10);
+  });
+});
+
+describe('domain/bottomWaveNav 水波排斥偏移 computeTabRepulsionOffsetX', () => {
+  const width = 390;
+  const count = 5;
+  const step = width / count; // 78px
+
+  it('中心对称：圆球居中时自身偏移为 0，左右紧邻项对称且达到峰值 ±9px', () => {
+    const orbX = computeTabCenterX(width, 2, count);
+    const selfShift = computeTabRepulsionOffsetX(orbX, orbX, step, 2, count);
+    const left1 = computeTabRepulsionOffsetX(computeTabCenterX(width, 1, count), orbX, step, 1, count);
+    const right1 = computeTabRepulsionOffsetX(computeTabCenterX(width, 3, count), orbX, step, 3, count);
+    const left2 = computeTabRepulsionOffsetX(computeTabCenterX(width, 0, count), orbX, step, 0, count);
+    const right2 = computeTabRepulsionOffsetX(computeTabCenterX(width, 4, count), orbX, step, 4, count);
+
+    expect(selfShift).toBe(0);
+    expect(left1).toBeCloseTo(-DEFAULT_REPULSION_PX, 6);
+    expect(right1).toBeCloseTo(DEFAULT_REPULSION_PX, 6);
+    expect(left1).toBeCloseTo(-right1, 10);
+
+    // 次邻项（d = 2）按 exp(-0.72) 平滑衰减且保持左右对称
+    const expectedD2 = DEFAULT_REPULSION_PX * Math.exp(-0.72);
+    expect(left2).toBeCloseTo(-expectedD2, 6);
+    expect(right2).toBeCloseTo(expectedD2, 6);
+    expect(left2).toBeCloseTo(-right2, 10);
+  });
+
+  it('边缘限幅：首尾页签向外推开时受 edgeClamp = min(12, maxPush * 0.8) 限幅（默认 7.2px）', () => {
+    // 圆球在 tab1 时，紧邻的 tab0（最左）原排斥为 -9px，应限幅为 -7.2px
+    const orbAt1 = computeTabCenterX(width, 1, count);
+    const tab0Shift = computeTabRepulsionOffsetX(computeTabCenterX(width, 0, count), orbAt1, step, 0, count);
+    expect(tab0Shift).toBeCloseTo(-7.2, 6);
+
+    // 圆球在 tab3 时，紧邻的 tab4（最右）原排斥为 +9px，应限幅为 +7.2px
+    const orbAt3 = computeTabCenterX(width, 3, count);
+    const tab4Shift = computeTabRepulsionOffsetX(computeTabCenterX(width, 4, count), orbAt3, step, 4, count);
+    expect(tab4Shift).toBeCloseTo(7.2, 6);
+
+    // 自定义较大 maxPush = 20 时，edgeClamp 上限不超过 12px
+    const largePushTab0 = computeTabRepulsionOffsetX(computeTabCenterX(width, 0, count), orbAt1, step, 0, count, 20);
+    expect(largePushTab0).toBe(-12);
+  });
+
+  it('零步长 / 非正参数安全返回 0，无 NaN', () => {
+    expect(computeTabRepulsionOffsetX(100, 50, 0, 1, 5)).toBe(0);
+    expect(computeTabRepulsionOffsetX(100, 50, -10, 1, 5)).toBe(0);
+    expect(computeTabRepulsionOffsetX(100, 50, 78, 1, 5, 0)).toBe(0);
+    expect(computeTabRepulsionOffsetX(100, 50, 78, 1, 0)).toBe(0);
   });
 });

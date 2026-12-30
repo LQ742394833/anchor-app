@@ -16,6 +16,7 @@ export function applyPrefsToRoot(prefs: UiPrefs): 'light' | 'dark' {
     lang: prefs.lang,
   });
   document.documentElement.dataset.font = prefs.fontScale || 'md';
+  document.documentElement.dataset.navStyle = prefs.navStyle || 'wave';
   // 同步 meta theme-color，让 iOS Safari 状态栏与页面底色一致
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {

@@ -389,6 +389,7 @@
           var theme = prefs && (prefs.theme === 'light' || prefs.theme === 'dark' || prefs.theme === 'system') ? prefs.theme : 'system';
           var accent = prefs && typeof prefs.uiAccent === 'string' ? prefs.uiAccent : 'green';
           var font = prefs && (prefs.fontScale === 'sm' || prefs.fontScale === 'md' || prefs.fontScale === 'lg' || prefs.fontScale === 'xl') ? prefs.fontScale : 'md';
+          var navStyle = prefs && (prefs.navStyle === 'wave' || prefs.navStyle === 'capsule' || prefs.navStyle === 'assistive') ? prefs.navStyle : 'wave';
           /* 与 domain/poeticThemes.ts 的 resolveEffectivePolarity / resolveEffectiveSkin 保持一致：
              显式浅 / 深优先于诗境固有极性；若与固定诗境极性相反，则回落为通用海图色板（不写固定皮肤）。 */
           var skinPolarity = skin === 'frost-night' ? 'dark' : skin === 'nautical' ? 'dynamic' : 'light';
@@ -410,11 +411,13 @@
           root.dataset.theme = resolved;
           root.dataset.accent = accent;
           root.dataset.font = font;
+          root.dataset.navStyle = navStyle;
         } catch (e) {
           root.dataset.skin = 'frost-night';
           root.dataset.theme = 'dark';
           root.dataset.accent = 'green';
           root.dataset.font = 'md';
+          root.dataset.navStyle = 'wave';
         }
       })();
     </script>

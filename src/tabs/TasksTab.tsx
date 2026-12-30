@@ -288,7 +288,7 @@ function BoardPager(props: {
             alignItems: 'center',
             justifyContent: 'center',
             gap: 2,
-            padding: '4px 0 calc(100px + env(safe-area-inset-bottom, 0px))',
+            padding: '4px 0 var(--m-nav-pager-pb, calc(100px + env(safe-area-inset-bottom, 0px)))',
           }}
         >
           {Array.from({ length: count }, (_, i) => {
@@ -1963,7 +1963,7 @@ export function TasksTab(props: {
         <div className="m-scroll" style={{ flex: 1, overflowY: 'auto' }}>
           <div
             style={{
-              padding: '0 16px calc(116px + env(safe-area-inset-bottom, 0px))',
+              padding: '0 16px var(--m-nav-scroll-pb, calc(116px + env(safe-area-inset-bottom, 0px)))',
               display: 'flex',
               flexDirection: 'column',
               gap: 10,
@@ -1995,7 +1995,7 @@ export function TasksTab(props: {
       {subView === 'projects' && (
         projects.length === 0 ? (
           <div className="m-scroll" style={{ flex: 1, overflowY: 'auto' }}>
-            <div style={{ padding: '0 16px calc(116px + env(safe-area-inset-bottom, 0px))' }}>
+            <div style={{ padding: '0 16px var(--m-nav-scroll-pb, calc(116px + env(safe-area-inset-bottom, 0px)))' }}>
               <div
                 style={{
                   padding: projectComposerOpen ? '24px 16px 48px' : '48px 16px',

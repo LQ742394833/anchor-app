@@ -1063,3 +1063,43 @@ describe('store/workbench 回收站（恢复 / 彻底删除 / 清空）', () => 
     expect(useWorkbench.getState().purgeAllDeleted()).toBe(0);
   });
 });
+
+describe('workbench 本地导航样式偏好 navStyle', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('默认回落 wave，切换 capsule / assistive 立即生效并同步持久化至 IndexedDB 与 localStorage 且不污染同步脏分片', async () => {
+    const ls = installLocalStorageStub();
+    const { DEFAULT_PREFS, PREFS_STORAGE_KEY, normalizeNavStyle } = await import('@/storage/db');
+    useWorkbench.setState({
+      prefs: { ...DEFAULT_PREFS },
+      syncState: { ...EMPTY_SYNC_STATE },
+    });
+
+    expect(normalizeNavStyle(undefined)).toBe('wave');
+    expect(normalizeNavStyle('invalid')).toBe('wave');
+    expect(normalizeNavStyle('capsule')).toBe('capsule');
+    expect(normalizeNavStyle('assistive')).toBe('assistive');
+
+    // 初始默认值为 wave
+    const initial = await getPrefs();
+    expect(initial.navStyle).toBe('wave');
+
+    // 切换到液态胶囊
+    await useWorkbench.getState().updatePrefs({ navStyle: 'capsule' });
+    expect(useWorkbench.getState().prefs.navStyle).toBe('capsule');
+    expect((await getPrefs()).navStyle).toBe('capsule');
+    expect(JSON.parse(ls.get(PREFS_STORAGE_KEY) || '{}').navStyle).toBe('capsule');
+
+    // 切换到悬浮小白点
+    await useWorkbench.getState().updatePrefs({ navStyle: 'assistive' });
+    expect(useWorkbench.getState().prefs.navStyle).toBe('assistive');
+    expect((await getPrefs()).navStyle).toBe('assistive');
+    expect(JSON.parse(ls.get(PREFS_STORAGE_KEY) || '{}').navStyle).toBe('assistive');
+
+    // 本地设备偏好绝不产生远端同步脏分片
+    expect(useWorkbench.getState().syncState.dirty).toBe(false);
+    expect(useWorkbench.getState().syncState.dirtyShards).toEqual([]);
+  });
+});

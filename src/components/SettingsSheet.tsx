@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Cloud,
+  Compass,
   Database,
   Download,
   FileText,
@@ -23,8 +24,8 @@ import {
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { AccentColor, PoeticSkinId, ThemeMode } from '@/domain/types';
-import type { FontScale } from '@/app-types';
-import { FONT_SCALE_LABEL, SYNC_PROVIDER_LABEL } from '@/app-types';
+import type { FontScale, NavStyle } from '@/app-types';
+import { FONT_SCALE_LABEL, NAV_STYLE_LABEL, SYNC_PROVIDER_LABEL } from '@/app-types';
 import { POETIC_THEMES, getPoeticThemePreset } from '@/domain/poeticThemes';
 import { CHANGELOG_TYPE_LABEL, getCurrentChangelog } from '@/domain/changelog';
 import { useWorkbench } from '@/store/workbench';
@@ -64,6 +65,9 @@ import {
 
 /** 字号档位顺序（小 → 超大） */
 const FONT_SCALES: ReadonlyArray<FontScale> = ['sm', 'md', 'lg', 'xl'];
+
+/** 移动端导航样式三选一（仅存本机偏好，不同步 PC） */
+const NAV_STYLES: ReadonlyArray<NavStyle> = ['wave', 'capsule', 'assistive'];
 
 /** 主题选项：浅色 / 深色 / 跟随系统 */
 const THEME_OPTIONS: ReadonlyArray<{ key: ThemeMode; label: string }> = [
@@ -766,6 +770,41 @@ export function SettingsSheet(props: {
                     value={FONT_SCALE_LABEL[prefs.fontScale]}
                     onClick={() => setPage('font')}
                   />
+                  {/* 导航样式：水波底栏 / 液态胶囊 / 悬浮球（仅存本机，切换立即生效） */}
+                  <div
+                    className="m-irow"
+                    style={{
+                      flexDirection: 'column',
+                      alignItems: 'stretch',
+                      gap: 10,
+                      padding: '12px 14px',
+                      cursor: 'default',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                      <span
+                        className="m-irow-ic"
+                        style={{ ['--ic' as string]: 'var(--accent)' } as React.CSSProperties}
+                      >
+                        <Compass size={17} strokeWidth={1.9} />
+                      </span>
+                      <b>导航样式</b>
+                      <em>{NAV_STYLE_LABEL[prefs.navStyle ?? 'wave']}</em>
+                    </div>
+                    <Segmented<NavStyle>
+                      ariaLabel="导航样式"
+                      value={prefs.navStyle ?? 'wave'}
+                      options={NAV_STYLES.map((style) => ({
+                        key: style,
+                        label: NAV_STYLE_LABEL[style],
+                      }))}
+                      onChange={(navStyle) => {
+                        tapHaptic();
+                        void updatePrefs({ navStyle });
+                      }}
+                      columns={3}
+                    />
+                  </div>
                   {/* 语言：PWA 端界面文案尚未接 i18n，入口改为「即将支持」占位，
                       不再展示能切换却毫无效果的假开关（切了只改日期/复盘等少量文案） */}
                   <div

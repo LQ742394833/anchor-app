@@ -27,6 +27,8 @@ import { SearchSheet } from '@/components/SearchSheet';
 import { SettingsSheet } from '@/components/SettingsSheet';
 import { Toast } from '@/components/Toast';
 import { BottomWaveNav } from '@/components/BottomWaveNav';
+import { BottomCapsuleNav } from '@/components/BottomCapsuleNav';
+import { AssistiveTouchNav } from '@/components/AssistiveTouchNav';
 import { DailyDigestSheet } from '@/components/DailyDigestSheet';
 import { buildDailyDigest } from '@/domain/digest';
 import {
@@ -624,8 +626,14 @@ export function App() {
         )}
       </main>
 
-      {/* 底部纯平海平线贴底 · 三圆弧水波凹湾悬浮球导航栏 */}
-      <BottomWaveNav items={TAB_META} activeTab={tab} onSelect={setTab} />
+      {/* 三模式导航切换：水波凹湾底栏 / 液态玻璃胶囊 / 悬浮小白点（仅本机偏好） */}
+      {prefs.navStyle === 'capsule' ? (
+        <BottomCapsuleNav items={TAB_META} activeTab={tab} onSelect={setTab} />
+      ) : prefs.navStyle === 'assistive' ? (
+        <AssistiveTouchNav items={TAB_META} activeTab={tab} onSelect={setTab} />
+      ) : (
+        <BottomWaveNav items={TAB_META} activeTab={tab} onSelect={setTab} />
+      )}
 
       {/* 全局浮层 */}
       <SettingsSheet

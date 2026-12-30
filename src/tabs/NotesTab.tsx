@@ -258,7 +258,7 @@ export function NotesTab(props: {
       <div className="m-scroll" style={{ flex: 1, overflowY: 'auto' }}>
         <div
           style={{
-            padding: '0 16px calc(116px + env(safe-area-inset-bottom, 0px))',
+            padding: '0 16px var(--m-nav-scroll-pb, calc(116px + env(safe-area-inset-bottom, 0px)))',
             display: 'flex',
             flexDirection: 'column',
             gap: 16,

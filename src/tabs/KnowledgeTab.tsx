@@ -1371,7 +1371,7 @@ export function KnowledgeTab(props: {
       <div
         ref={listRef}
         className="m-scroll"
-        style={{ flex: 1, overflowY: 'auto', padding: '0 16px calc(116px + env(safe-area-inset-bottom, 0px))', touchAction: drag ? 'none' : 'auto' }}
+        style={{ flex: 1, overflowY: 'auto', padding: '0 16px var(--m-nav-scroll-pb, calc(116px + env(safe-area-inset-bottom, 0px)))', touchAction: drag ? 'none' : 'auto' }}
       >
         {renderEmpty ? (
           <div

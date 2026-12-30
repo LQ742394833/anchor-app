@@ -120,6 +120,7 @@ export const DEFAULT_PREFS: UiPrefs = {
   uiAccent: 'green',
   lang: 'zh',
   fontScale: 'md',
+  navStyle: 'wave',
   hapticsEnabled: true,
   // remindersEnabled 故意不写默认值：undefined 表示「旧数据未设置」，由启动校准按系统通知权限迁移；
   // 若这里默认 false，会把已有通知权限的老用户升级后静默降级为关闭
@@ -129,6 +130,11 @@ export const DEFAULT_PREFS: UiPrefs = {
 /** 校验字号档位是否合法（旧版本本地偏好缺该字段时回落到正常） */
 function normalizeFontScale(value: unknown): UiPrefs['fontScale'] {
   return value === 'sm' || value === 'md' || value === 'lg' || value === 'xl' ? value : 'md';
+}
+
+/** 校验导航样式是否合法（旧版本缺该字段或非法值时一律回落水波底栏） */
+export function normalizeNavStyle(value: unknown): UiPrefs['navStyle'] {
+  return value === 'wave' || value === 'capsule' || value === 'assistive' ? value : 'wave';
 }
 
 /** 供首帧脚本读取的 localStorage 偏好键（与 index.html 首帧脚本保持一致） */
@@ -501,20 +507,33 @@ export async function getPrefs(): Promise<UiPrefs> {
       uiAccent: legacyDefaultAccent ? DEFAULT_PREFS.uiAccent : merged.uiAccent,
       prefsVersion: PREFS_VERSION,
     };
-    merged = { ...merged, fontScale: normalizeFontScale(merged.fontScale) };
+    merged = {
+      ...merged,
+      fontScale: normalizeFontScale(merged.fontScale),
+      navStyle: normalizeNavStyle(merged.navStyle),
+    };
     await savePrefs(merged);
     return merged;
   }
-  return { ...merged, fontScale: normalizeFontScale(merged.fontScale) };
+  return {
+    ...merged,
+    fontScale: normalizeFontScale(merged.fontScale),
+    navStyle: normalizeNavStyle(merged.navStyle),
+  };
 }
 
 /**
  * 保存界面偏好：同时写 IndexedDB 与 localStorage（首帧脚本只读 localStorage，避免闪白）。
  */
 export async function savePrefs(prefs: UiPrefs): Promise<void> {
-  await kvSet('prefs', prefs);
+  const normalized: UiPrefs = {
+    ...prefs,
+    fontScale: normalizeFontScale(prefs.fontScale),
+    navStyle: normalizeNavStyle(prefs.navStyle),
+  };
+  await kvSet('prefs', normalized);
   try {
-    localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
+    localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(normalized));
   } catch {
     // 隐私模式或存储受限时忽略首帧缓存写入，IndexedDB 仍是权威来源
   }

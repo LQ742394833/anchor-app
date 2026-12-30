@@ -89,6 +89,7 @@
     align-items: center;
     justify-content: center;
     gap: 3px;
+    will-change: transform;
     transition: opacity 160ms var(--ease);
   }
   .m-wave-nav-label {
@@ -182,6 +183,454 @@
   @media (prefers-reduced-motion: reduce) {
     .m-wave-nav-btn-inner {
       transition: none;
+    }
+  }
+
+  /* ==========================================================================
+   * 模式 2：底部悬浮液态玻璃胶囊（iOS 26 风格）
+   * 全部颜色由 --accent / --glass / --surface / --hairline / --text-1 / --text-3 派生
+   * ========================================================================== */
+  .m-capsule-nav {
+    position: fixed;
+    left: 14px;
+    right: 14px;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    height: 62px;
+    padding: 5px;
+    border-radius: 999px;
+    z-index: 30;
+    background: color-mix(in srgb, var(--glass) 92%, var(--surface));
+    border: 1px solid color-mix(in srgb, var(--text-1) 12%, var(--hairline));
+    -webkit-backdrop-filter: var(--lg-blur);
+    backdrop-filter: var(--lg-blur);
+    box-shadow:
+      0 12px 30px color-mix(in srgb, var(--text-1) 12%, transparent),
+      inset 0 1px 0 rgba(255, 255, 255, 0.88);
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  :root[data-theme="dark"] .m-capsule-nav {
+    border-color: color-mix(in srgb, var(--text-1) 16%, transparent);
+    box-shadow:
+      0 14px 36px rgba(0, 0, 0, 0.36),
+      inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  }
+  .m-capsule-track {
+    position: relative;
+    width: 100%;
+    height: 100%;
+  }
+  .m-capsule-lens {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    border-radius: 999px;
+    pointer-events: none;
+    will-change: transform;
+    transform-origin: center center;
+    background:
+      radial-gradient(85% 85% at 50% 84%, color-mix(in srgb, var(--accent) 16%, transparent) 0%, transparent 72%),
+      radial-gradient(75% 75% at 32% 22%, rgba(255, 255, 255, 0.76) 0%, transparent 64%),
+      linear-gradient(165deg, var(--surface) 0%, color-mix(in srgb, var(--glass) 78%, var(--surface)) 100%);
+    border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--hairline));
+    box-shadow:
+      0 4px 14px color-mix(in srgb, var(--accent) 18%, transparent),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.92);
+  }
+  :root[data-theme="dark"] .m-capsule-lens {
+    background:
+      radial-gradient(85% 85% at 32% 22%, rgba(255, 255, 255, 0.14) 0%, transparent 60%),
+      radial-gradient(85% 85% at 50% 84%, color-mix(in srgb, var(--accent) 24%, transparent) 0%, transparent 72%),
+      linear-gradient(
+        165deg,
+        color-mix(in srgb, var(--surface) 84%, var(--text-1) 10%) 0%,
+        color-mix(in srgb, var(--glass) 92%, #000000) 100%
+      );
+    border-color: color-mix(in srgb, var(--accent) 44%, var(--hairline));
+    box-shadow:
+      0 6px 18px rgba(0, 0, 0, 0.26),
+      0 0 14px color-mix(in srgb, var(--accent) 20%, transparent),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.26);
+  }
+  .m-capsule-grid {
+    position: relative;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    width: 100%;
+    height: 100%;
+  }
+  .m-capsule-btn {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    padding: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--text-3);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: color 180ms var(--ease);
+  }
+  .m-capsule-btn.is-active {
+    color: var(--accent);
+  }
+  .m-capsule-btn-inner {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    transform: scale(1);
+    transition: transform 220ms var(--ease);
+  }
+  .m-capsule-btn.is-active .m-capsule-btn-inner {
+    transform: scale(1.04);
+  }
+  .m-capsule-label {
+    font-size: clamp(9.5px, calc(10.5px * var(--fs)), 12px);
+    line-height: 1;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .m-capsule-btn.is-active .m-capsule-label {
+    font-weight: 650;
+  }
+  :root[data-skin="pure-print"] .m-capsule-nav {
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  :root[data-skin="pure-print"] .m-capsule-lens {
+    background: var(--surface);
+    border: 1.5px solid var(--accent);
+    box-shadow: none;
+  }
+
+  /* ==========================================================================
+   * 模式 3：悬浮小白点 + 贴边竖向圆柱变形 + 圆形五宫径向菜单（AssistiveTouch）
+   * ========================================================================== */
+  .m-assistive-root {
+    position: fixed;
+    inset: 0;
+    z-index: 35;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .m-assistive-scrim {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background: rgba(6, 10, 16, 0.24);
+    -webkit-backdrop-filter: blur(5px);
+    backdrop-filter: blur(5px);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 380ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  :root[data-theme="dark"] .m-assistive-scrim {
+    background: rgba(6, 10, 16, 0.42);
+  }
+  .m-assistive-scrim.is-open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .m-assistive-ball {
+    position: absolute;
+    width: 54px;
+    height: 54px;
+    border-radius: 999px;
+    z-index: 3;
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: grab;
+    touch-action: none;
+    background: color-mix(in srgb, var(--glass) 92%, var(--surface));
+    border: 1.4px solid color-mix(in srgb, var(--accent) 42%, var(--hairline));
+    -webkit-backdrop-filter: var(--lg-blur);
+    backdrop-filter: var(--lg-blur);
+    box-shadow:
+      0 8px 24px color-mix(in srgb, var(--text-1) 16%, transparent),
+      0 0 18px color-mix(in srgb, var(--accent) 22%, transparent),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.86);
+    transition:
+      left 480ms cubic-bezier(0.16, 1, 0.3, 1),
+      top 480ms cubic-bezier(0.16, 1, 0.3, 1),
+      width 480ms cubic-bezier(0.16, 1, 0.3, 1),
+      height 480ms cubic-bezier(0.16, 1, 0.3, 1),
+      border-radius 480ms cubic-bezier(0.16, 1, 0.3, 1),
+      opacity 380ms cubic-bezier(0.16, 1, 0.3, 1),
+      transform 320ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 420ms ease,
+      background-color 420ms ease,
+      border-color 420ms ease;
+  }
+  :root[data-theme="dark"] .m-assistive-ball {
+    box-shadow:
+      0 10px 26px rgba(0, 0, 0, 0.38),
+      0 0 18px color-mix(in srgb, var(--accent) 26%, transparent),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.30);
+  }
+  /* 贴边收起为 11×58 竖向圆柱时保留加宽隐形拇指触控热区 */
+  .m-assistive-ball::before {
+    content: '';
+    position: absolute;
+    inset: -10px -16px;
+  }
+  .m-assistive-ball.is-dragging {
+    cursor: grabbing;
+    transition:
+      width 360ms cubic-bezier(0.16, 1, 0.3, 1),
+      height 360ms cubic-bezier(0.16, 1, 0.3, 1),
+      border-radius 360ms cubic-bezier(0.16, 1, 0.3, 1),
+      transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 220ms ease;
+    transform: scale(1.07);
+    opacity: 1 !important;
+    box-shadow:
+      0 16px 34px color-mix(in srgb, var(--text-1) 24%, transparent),
+      0 0 24px color-mix(in srgb, var(--accent) 36%, transparent),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.48);
+  }
+  .m-assistive-ball.is-tucked {
+    width: 11px;
+    height: 58px;
+    border-radius: 999px;
+    opacity: 0.80;
+    background: color-mix(in srgb, var(--glass) 92%, var(--surface));
+    border-color: color-mix(in srgb, var(--accent) 52%, var(--hairline));
+    box-shadow:
+      0 4px 14px color-mix(in srgb, var(--text-1) 18%, transparent),
+      0 0 12px color-mix(in srgb, var(--accent) 28%, transparent);
+  }
+  .m-assistive-ball.is-tucked:hover {
+    opacity: 0.98;
+    width: 14px;
+  }
+  .m-assistive-ring {
+    width: 36px;
+    height: 36px;
+    border-radius: 999px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--accent);
+    pointer-events: none;
+    background:
+      radial-gradient(85% 85% at 32% 24%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 72%),
+      color-mix(in srgb, var(--surface) 90%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent) 44%, transparent);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34);
+    opacity: 1;
+    transform: scale(1);
+    transition:
+      opacity 320ms cubic-bezier(0.16, 1, 0.3, 1) 90ms,
+      transform 420ms cubic-bezier(0.16, 1, 0.3, 1) 60ms;
+  }
+  .m-assistive-ball.is-tucked .m-assistive-ring {
+    opacity: 0;
+    transform: scale(0.28);
+    transition:
+      opacity 220ms cubic-bezier(0.32, 0, 0.2, 1),
+      transform 300ms cubic-bezier(0.32, 0, 0.2, 1);
+  }
+  .m-assistive-pill-bar {
+    position: absolute;
+    width: 3.5px;
+    height: 26px;
+    border-radius: 999px;
+    background: var(--accent);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 70%, transparent);
+    opacity: 0;
+    transform: scaleY(0.22);
+    pointer-events: none;
+    transition:
+      opacity 200ms cubic-bezier(0.32, 0, 0.2, 1),
+      transform 280ms cubic-bezier(0.32, 0, 0.2, 1);
+  }
+  .m-assistive-ball.is-tucked .m-assistive-pill-bar {
+    opacity: 0.94;
+    transform: scaleY(1);
+    transition:
+      opacity 340ms cubic-bezier(0.16, 1, 0.3, 1) 130ms,
+      transform 440ms cubic-bezier(0.16, 1, 0.3, 1) 100ms;
+  }
+  .m-assistive-panel {
+    position: absolute;
+    width: 244px;
+    height: 244px;
+    border-radius: 999px;
+    z-index: 4;
+    background: color-mix(in srgb, var(--glass) 94%, var(--surface));
+    border: 1.4px solid color-mix(in srgb, var(--accent) 38%, var(--hairline));
+    -webkit-backdrop-filter: blur(30px) saturate(165%);
+    backdrop-filter: blur(30px) saturate(165%);
+    box-shadow:
+      0 20px 50px color-mix(in srgb, var(--text-1) 18%, transparent),
+      0 0 24px color-mix(in srgb, var(--accent) 16%, transparent),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.92);
+    opacity: 0;
+    transform: translate3d(var(--from-x, 0px), var(--from-y, 0px), 0) scale(0.22);
+    pointer-events: none;
+    will-change: transform, opacity;
+    transition:
+      opacity 280ms cubic-bezier(0.32, 0, 0.2, 1),
+      transform 340ms cubic-bezier(0.32, 0, 0.2, 1);
+  }
+  :root[data-theme="dark"] .m-assistive-panel {
+    box-shadow:
+      0 24px 60px rgba(0, 0, 0, 0.48),
+      0 0 32px color-mix(in srgb, var(--accent) 22%, transparent),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.28);
+  }
+  .m-assistive-panel.is-open {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    pointer-events: auto;
+    transition:
+      opacity 320ms cubic-bezier(0.16, 1, 0.3, 1),
+      transform 480ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .m-assistive-item {
+    position: absolute;
+    width: 60px;
+    height: 60px;
+    margin-left: -30px;
+    margin-top: -30px;
+    border-radius: 999px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    cursor: pointer;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-2);
+    padding: 0;
+    opacity: 0;
+    transform: translate3d(var(--in-x, 0px), var(--in-y, 0px), 0) scale(0.68);
+    transition:
+      opacity 220ms ease,
+      transform 320ms cubic-bezier(0.32, 0, 0.2, 1),
+      background-color 180ms ease,
+      border-color 180ms ease,
+      color 180ms ease;
+  }
+  .m-assistive-panel.is-open .m-assistive-item {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    transition:
+      opacity 340ms cubic-bezier(0.16, 1, 0.3, 1) var(--stagger, 0ms),
+      transform 460ms cubic-bezier(0.16, 1, 0.3, 1) var(--stagger, 0ms),
+      background-color 180ms ease,
+      border-color 180ms ease,
+      color 180ms ease;
+  }
+  .m-assistive-panel.is-open .m-assistive-item:active {
+    transform: translate3d(0, 0, 0) scale(0.95);
+  }
+  .m-assistive-item.is-active {
+    color: var(--accent);
+    background:
+      radial-gradient(85% 85% at 32% 24%, color-mix(in srgb, var(--accent) 20%, transparent), transparent 72%),
+      color-mix(in srgb, var(--surface) 88%, transparent);
+    border-color: color-mix(in srgb, var(--accent) 44%, var(--hairline));
+    box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+  .m-assistive-item-label {
+    font-size: clamp(9.5px, calc(10px * var(--fs)), 11.5px);
+    line-height: 1;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .m-assistive-center {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 52px;
+    height: 52px;
+    margin-left: -26px;
+    margin-top: -26px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--surface) 90%, transparent);
+    border: 1px solid var(--hairline);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    color: var(--text-2);
+    padding: 0;
+    transition: transform 160ms ease, background-color 160ms ease, color 160ms ease;
+  }
+  .m-assistive-center:active {
+    transform: scale(0.92);
+    color: var(--text-1);
+  }
+
+  /* 「淡墨留白」电纸书墨水屏退化：悬浮球与五宫圆盘去模糊去阴影，保留清晰实色描边 */
+  :root[data-skin="pure-print"] .m-assistive-scrim {
+    background: rgba(0, 0, 0, 0.16);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  :root[data-skin="pure-print"] .m-assistive-ball,
+  :root[data-skin="pure-print"] .m-assistive-panel {
+    background: var(--surface);
+    border: 1.5px solid var(--accent);
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  :root[data-skin="pure-print"] .m-assistive-ring,
+  :root[data-skin="pure-print"] .m-assistive-item.is-active {
+    background: var(--surface);
+    border-color: var(--accent);
+    box-shadow: none;
+  }
+  :root[data-skin="pure-print"] .m-assistive-pill-bar {
+    box-shadow: none;
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    .m-capsule-nav,
+    .m-capsule-lens,
+    .m-assistive-ball,
+    .m-assistive-panel,
+    .m-assistive-scrim {
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+    .m-capsule-nav,
+    .m-assistive-ball,
+    .m-assistive-panel {
+      background: var(--surface);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .m-capsule-btn-inner,
+    .m-assistive-ball,
+    .m-assistive-ring,
+    .m-assistive-pill-bar,
+    .m-assistive-scrim,
+    .m-assistive-panel,
+    .m-assistive-item,
+    .m-assistive-center {
+      transition-duration: 1ms !important;
+      transition-delay: 0ms !important;
+    }
+    .m-capsule-btn.is-active .m-capsule-btn-inner {
+      transform: none;
     }
   }
   .m-scroll {
@@ -732,9 +1181,25 @@
 .m-safe-panel-bottom {
   padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
 }
-/* 避让 62px 贴底水波栏 + 向上探出 11px 的悬浮圆球（顶缘 73px + safe-area），保留 19px 呼吸间隙 */
+/* 导航样式底部占位令牌：水波底栏 / 液态胶囊保留底栏避让，悬浮球模式收缩释放全屏高度 */
+:root {
+  --m-nav-fab-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  --m-nav-scroll-pb: calc(116px + env(safe-area-inset-bottom, 0px));
+  --m-nav-review-pb: calc(136px + env(safe-area-inset-bottom, 0px));
+  --m-nav-pager-pb: calc(100px + env(safe-area-inset-bottom, 0px));
+  --m-nav-banner-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+}
+:root[data-nav-style="assistive"] {
+  --m-nav-fab-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  --m-nav-scroll-pb: calc(82px + env(safe-area-inset-bottom, 0px));
+  --m-nav-review-pb: calc(88px + env(safe-area-inset-bottom, 0px));
+  --m-nav-pager-pb: calc(24px + env(safe-area-inset-bottom, 0px));
+  --m-nav-banner-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+}
+
+/* 避让底栏 / 探出圆球；悬浮球模式下随 --m-nav-fab-bottom 自动贴合无底栏态 */
 .m-fab-bottom {
-  bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  bottom: var(--m-nav-fab-bottom);
 }
 
 /* ==========================================================================
