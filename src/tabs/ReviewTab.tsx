@@ -888,17 +888,17 @@ export function ReviewTab(props: { onEditTask: (task: Task) => void }) {
                         }}
                       />
                       <div style={{ minWidth: 0, flex: 1 }}>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 5 }}>
-                          <span
-                            style={{
-                              fontSize: 'calc(13px * var(--fs))',
-                              fontWeight: 500,
-                              color: 'var(--text-1)',
-                              wordBreak: 'break-word',
-                            }}
-                          >
-                            {getTaskDisplayTitle(t, prefs.lang)}
-                          </span>
+                        <div
+                          style={{
+                            fontSize: 'calc(13px * var(--fs))',
+                            fontWeight: 500,
+                            color: 'var(--text-1)',
+                            wordBreak: 'break-word',
+                          }}
+                        >
+                          {getTaskDisplayTitle(t, prefs.lang)}
+                        </div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 5, marginTop: 4 }}>
                           <span
                             className="ap-din"
                             style={{
@@ -930,7 +930,7 @@ export function ReviewTab(props: { onEditTask: (task: Task) => void }) {
                         {secondary && (
                           <div
                             style={{
-                              marginTop: 1,
+                              marginTop: 3,
                               fontSize: 'calc(11.5px * var(--fs))',
                               color: 'var(--text-3)',
                               overflow: 'hidden',
@@ -1043,6 +1043,7 @@ export function ReviewTab(props: { onEditTask: (task: Task) => void }) {
                       </span>
                       <span
                         style={{
+                          flex: 1,
                           fontSize: 'calc(13px * var(--fs))',
                           fontWeight: 500,
                           color: 'var(--text-1)',
