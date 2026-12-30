@@ -1074,6 +1074,126 @@
   }
 
   /* ==========================================================================
+   * 日程月历 · 2D 临界阻尼弹簧圆润方囊（14px）液态玻璃选中滑块
+   * 视觉 100% 对齐 LiquidSegmented：深浅双极性 + 5 档强调色 + 11 套诗境 + pure-print 退化
+   * ========================================================================== */
+  .m-cal-grid-wrap {
+    position: relative;
+  }
+  .m-cal-grid {
+    position: relative;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+  }
+  .m-cal-lens {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 1;
+    pointer-events: none;
+    opacity: 0;
+    will-change: transform, opacity;
+    transform-origin: center center;
+    border-radius: 14px;
+    background:
+      radial-gradient(88% 88% at 50% 86%, color-mix(in srgb, var(--accent) 14%, transparent) 0%, transparent 74%),
+      linear-gradient(180deg, color-mix(in srgb, var(--surface) 96%, #ffffff) 0%, var(--surface) 100%);
+    border: 1px solid color-mix(in srgb, var(--accent) 44%, var(--hairline));
+    box-shadow:
+      0 3px 12px color-mix(in srgb, var(--accent) 16%, transparent),
+      0 1px 4px color-mix(in srgb, var(--text-1) 10%, transparent),
+      inset 0 1px 0 rgba(255, 255, 255, 0.96);
+    transition: opacity 180ms var(--ease);
+  }
+  :root[data-theme="dark"] .m-cal-lens {
+    background:
+      radial-gradient(88% 88% at 50% 86%, color-mix(in srgb, var(--accent) 24%, transparent) 0%, transparent 74%),
+      linear-gradient(
+        175deg,
+        color-mix(in srgb, var(--surface) 84%, var(--text-1) 10%) 0%,
+        color-mix(in srgb, var(--glass) 92%, #000000) 100%
+      );
+    border-color: color-mix(in srgb, var(--accent) 52%, var(--hairline));
+    box-shadow:
+      0 4px 14px rgba(0, 0, 0, 0.32),
+      0 0 12px color-mix(in srgb, var(--accent) 20%, transparent),
+      inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  }
+  .m-cal-cell {
+    position: relative;
+    border: 0;
+    border-radius: 14px;
+    background: transparent;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    min-height: 0;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .m-cal-cell.is-other-month {
+    opacity: 0.38;
+  }
+  /* 「今天」未选中时的柔和强调色提示底框（选中后交由液态玻璃滑块统一承托） */
+  .m-cal-cell.is-today:not(.is-selected)::before {
+    content: '';
+    position: absolute;
+    inset: 2px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--accent) 13%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+    z-index: -1;
+    pointer-events: none;
+  }
+  :root[data-theme="dark"] .m-cal-cell.is-today:not(.is-selected)::before {
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+  }
+  .m-cal-day {
+    font-weight: 600;
+    color: var(--text-1);
+    transition: color 180ms var(--ease);
+  }
+  .m-cal-cell.is-today .m-cal-day,
+  .m-cal-cell.is-selected .m-cal-day {
+    color: var(--accent);
+    font-weight: 700;
+  }
+  .m-cal-lunar {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-3);
+    transition: color 180ms var(--ease);
+  }
+  .m-cal-cell.is-today .m-cal-lunar {
+    color: color-mix(in srgb, var(--accent) 82%, var(--text-2));
+  }
+  .m-cal-cell.is-selected .m-cal-lunar {
+    color: color-mix(in srgb, var(--accent) 84%, var(--text-1));
+  }
+
+  /* 「淡墨留白」电纸书墨水屏退化：去除渐变与投影，保留扁平实线框 */
+  :root[data-skin="pure-print"] .m-cal-lens {
+    background: var(--surface);
+    border: 1.5px solid var(--accent);
+    box-shadow: none;
+  }
+  :root[data-skin="pure-print"] .m-cal-cell.is-today:not(.is-selected)::before {
+    background: transparent;
+    border: 1px dashed var(--accent);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .m-cal-lens,
+    .m-cal-day,
+    .m-cal-lunar {
+      transition: none !important;
+    }
+  }
+
+  /* ==========================================================================
    * 全圆角液态胶囊分段切换器（.m-seg · 待办视图 / 设置主题 / 字体 / 导航样式共用）
    * 轨道与滑块均为 border-radius: 999px，颜色全部由 CSS 变量动态派生，
    * 兼容深浅双极性、5 档强调色、11 套诗意皮肤与 pure-print 墨水屏退化。

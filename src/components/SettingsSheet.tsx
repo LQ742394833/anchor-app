@@ -57,7 +57,7 @@ import {
   type UpdateCheckResult,
 } from '@/services/updater';
 import { isIOSDevice, shareAppLink } from '@/lib/share';
-import { tapHaptic } from '@/lib/haptics';
+import { supportsHaptics, tapHaptic } from '@/lib/haptics';
 import {
   buildBackupFileName,
   downloadTextFile,
@@ -819,18 +819,20 @@ export function SettingsSheet(props: {
                           })();
                         }}
                       />
-                      <SwitchRow
-                        icon={<Vibrate size={17} strokeWidth={1.9} />}
-                        tint="#A98BD6"
-                        title="触感反馈"
-                        checked={prefs.hapticsEnabled !== false}
-                        onChange={(next) => {
-                          // 切换本身按目标值给一次触感：开启时能立刻感知，关闭时不震
-                          tapHaptic(8, next);
-                          void updatePrefs({ hapticsEnabled: next });
-                        }}
-                      />
                     </>
+                  )}
+                  {(native || supportsHaptics()) && (
+                    <SwitchRow
+                      icon={<Vibrate size={17} strokeWidth={1.9} />}
+                      tint="#A98BD6"
+                      title="触感反馈"
+                      checked={prefs.hapticsEnabled !== false}
+                      onChange={(next) => {
+                        // 切换本身按目标值给一次触感：开启时能立刻感知，关闭时不震
+                        tapHaptic(8, next);
+                        void updatePrefs({ hapticsEnabled: next });
+                      }}
+                    />
                   )}
                   <NavRow
                     icon={<Cloud size={17} strokeWidth={1.9} />}

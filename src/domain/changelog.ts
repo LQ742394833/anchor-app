@@ -41,6 +41,16 @@ export const CHANGELOG_TYPE_LABEL: Record<ChangelogItem['type'], string> = {
  */
 export const CHANGELOG: ReadonlyArray<ChangelogEntry> = [
   {
+    version: '1.12.2',
+    date: '2026-12-30',
+    title: '日程 2D 弹簧液态方囊滑块 + iOS 17.4+ 原生 Taptic 触感',
+    items: [
+      { type: 'feat', text: '日程月历与周历升级为 2D 临界阻尼弹簧圆润方囊（14px）液态玻璃滑块，跨行斜滑丝滑无卡顿、切月防乱飞，适配深浅色与纯印皮肤' },
+      { type: 'feat', text: '新增 iOS 17.4+ Safari / 主屏 PWA 原生 Taptic Engine 轻触感反馈，并在设置页向 iPhone PWA 开放「触感反馈」开关' },
+      { type: 'opt', text: '与 Flutter 原生端版本号统一为 1.12.2' },
+    ],
+  },
+  {
     version: '1.12.1',
     date: '2026-12-30',
     title: '回收站清空按钮移至右上角（纯图标 + 二次确认）',

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarPlus,
   Check,
@@ -18,13 +18,25 @@ import {
   getTaskDateRange,
   parseTimeToMinutes,
 } from '@/domain/schedule';
+import {
+  SEGMENTED_SPRING_OMEGA,
+  stepCriticallyDampedSpring,
+} from '@/domain/bottomWaveNav';
 import { getLunarDate } from '@/domain/lunar';
 import { getProjectColorMeta } from '@/domain/projectColor';
 import { parseLocalDate, shiftDate, weekdayLabel } from '@/domain/date';
 import { getTaskDisplayTitle } from '@/domain/taskContent';
 import { isTaskDone, useActiveProjects, useActiveTasks, useWorkbench } from '@/store/workbench';
+import { tapHaptic } from '@/lib/haptics';
 
 const WEEKDAYS_ZH = ['日', '一', '二', '三', '四', '五', '六'];
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
 
 /**
  * 日程页（Phase 2）：
@@ -160,23 +172,187 @@ export function ScheduleTab(props: {
 
   const lunarInfo = getLunarDate(selectedYmd);
   const rows = useMemo(() => (compactWeek ? [weekDates] : monthWeeks), [compactWeek, weekDates, monthWeeks]);
-  const gridCells = useMemo(
+  const flatCells = useMemo(
     () =>
-      rows.map((week) =>
-        week.map((ymd) => {
-          const d = parseLocalDate(ymd);
-          const lunar = getLunarDate(ymd);
-          return {
-            ymd,
-            dayNum: d.getDate(),
-            inMonth: d.getMonth() === viewMonth,
-            lunarShort: lunar ? lunar.shortLabel : null,
-          };
-        }),
-      ),
+      rows.flat().map((ymd) => {
+        const d = parseLocalDate(ymd);
+        const lunar = getLunarDate(ymd);
+        return {
+          ymd,
+          dayNum: d.getDate(),
+          inMonth: d.getMonth() === viewMonth,
+          lunarShort: lunar ? lunar.shortLabel : null,
+        };
+      }),
     [rows, viewMonth],
   );
   const monthTitle = `${viewYear}年${viewMonth + 1}月`;
+  /** 用于判定是否跨周期（切月 / 切周 / 展开收起）：周期变化时滑块直接瞬移到位，绝不乱飞 */
+  const periodKey = compactWeek ? `w:${weekDates[0] ?? ''}` : `m:${viewYear}-${viewMonth}`;
+
+  // ==================== 2D 临界阻尼弹簧液态玻璃选中滑块（omega = 13.5） ====================
+  const gridWrapRef = useRef<HTMLDivElement | null>(null);
+  const lensRef = useRef<HTMLDivElement | null>(null);
+  const cellMapRef = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const springRef = useRef({
+    initialized: false,
+    lastPeriodKey: '',
+    x: 0,
+    y: 0,
+    vx: 0,
+    vy: 0,
+    tx: 0,
+    ty: 0,
+    w: 0,
+    h: 0,
+    visible: false,
+    rafId: 0,
+    lastTime: 0,
+  });
+
+  const paintLens = useCallback((x: number, y: number, w: number, h: number, vx: number, vy: number, visible: boolean) => {
+    const lens = lensRef.current;
+    if (!lens) return;
+    if (!visible || w <= 0 || h <= 0) {
+      lens.style.opacity = '0';
+      return;
+    }
+    const reduced = prefersReducedMotion();
+    const sx = reduced ? 1 : 1 + Math.min(0.055, Math.abs(vx) / 4200);
+    const sy = reduced ? 1 : 1 + Math.min(0.055, Math.abs(vy) / 4200);
+    lens.style.opacity = '1';
+    lens.style.width = `${w.toFixed(2)}px`;
+    lens.style.height = `${h.toFixed(2)}px`;
+    lens.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
+  }, []);
+
+  const syncLensTarget = useCallback(
+    (forceSnap: boolean) => {
+      const st = springRef.current;
+      const cell = cellMapRef.current.get(selectedYmd);
+      if (!cell || cell.offsetWidth <= 0 || cell.offsetHeight <= 0) {
+        if (st.rafId) {
+          cancelAnimationFrame(st.rafId);
+          st.rafId = 0;
+        }
+        st.visible = false;
+        paintLens(st.x, st.y, st.w, st.h, 0, 0, false);
+        return;
+      }
+
+      const nextTx = cell.offsetLeft;
+      const nextTy = cell.offsetTop;
+      const nextW = cell.offsetWidth;
+      const nextH = cell.offsetHeight;
+      st.tx = nextTx;
+      st.ty = nextTy;
+      st.w = nextW;
+      st.h = nextH;
+      st.visible = true;
+
+      const shouldSnap = forceSnap || !st.initialized || prefersReducedMotion();
+      if (shouldSnap) {
+        if (st.rafId) {
+          cancelAnimationFrame(st.rafId);
+          st.rafId = 0;
+        }
+        st.initialized = true;
+        st.x = nextTx;
+        st.y = nextTy;
+        st.vx = 0;
+        st.vy = 0;
+        paintLens(st.x, st.y, st.w, st.h, 0, 0, true);
+        return;
+      }
+
+      const alreadySettled =
+        Math.abs(st.tx - st.x) < 0.05 &&
+        Math.abs(st.ty - st.y) < 0.05 &&
+        Math.abs(st.vx) < 0.1 &&
+        Math.abs(st.vy) < 0.1;
+      if (alreadySettled) {
+        st.x = nextTx;
+        st.y = nextTy;
+        st.vx = 0;
+        st.vy = 0;
+        paintLens(st.x, st.y, st.w, st.h, 0, 0, true);
+        return;
+      }
+
+      if (st.rafId !== 0) return;
+
+      st.lastTime = performance.now();
+      const tick = (now: number) => {
+        const cur = springRef.current;
+        const dt = Math.min(0.05, Math.max(0.001, (now - cur.lastTime) / 1000));
+        cur.lastTime = now;
+
+        const nx = stepCriticallyDampedSpring(cur.x, cur.vx, cur.tx, dt, SEGMENTED_SPRING_OMEGA);
+        const ny = stepCriticallyDampedSpring(cur.y, cur.vy, cur.ty, dt, SEGMENTED_SPRING_OMEGA);
+        cur.x = nx.x;
+        cur.vx = nx.velocity;
+        cur.y = ny.x;
+        cur.vy = ny.velocity;
+
+        const settled =
+          Math.abs(cur.tx - cur.x) < 0.05 &&
+          Math.abs(cur.ty - cur.y) < 0.05 &&
+          Math.abs(cur.vx) < 0.1 &&
+          Math.abs(cur.vy) < 0.1;
+
+        if (settled) {
+          cur.x = cur.tx;
+          cur.y = cur.ty;
+          cur.vx = 0;
+          cur.vy = 0;
+          paintLens(cur.x, cur.y, cur.w, cur.h, 0, 0, cur.visible);
+          cur.rafId = 0;
+          return;
+        }
+
+        paintLens(cur.x, cur.y, cur.w, cur.h, cur.vx, cur.vy, cur.visible);
+        cur.rafId = requestAnimationFrame(tick);
+      };
+
+      st.rafId = requestAnimationFrame(tick);
+    },
+    [selectedYmd, paintLens],
+  );
+
+  /** 首次挂载、切换日期或切换月/周视图时同步滑块（切周期瞬移防乱飞，同周期 2D 弹簧飞滑） */
+  useLayoutEffect(() => {
+    const st = springRef.current;
+    const periodChanged = st.lastPeriodKey !== periodKey;
+    st.lastPeriodKey = periodKey;
+    syncLensTarget(periodChanged);
+  }, [periodKey, selectedYmd, syncLensTarget]);
+
+  /** 容器宽度或字号变化时立即重测并瞬移对齐 */
+  useEffect(() => {
+    const wrap = gridWrapRef.current;
+    if (!wrap) return;
+    const onResize = () => syncLensTarget(true);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(onResize);
+      ro.observe(wrap);
+    }
+    window.addEventListener('resize', onResize);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', onResize);
+    };
+  }, [syncLensTarget]);
+
+  /** 卸载清理未完成的弹簧动画帧 */
+  useEffect(() => {
+    return () => {
+      if (springRef.current.rafId) {
+        cancelAnimationFrame(springRef.current.rafId);
+        springRef.current.rafId = 0;
+      }
+    };
+  }, []);
 
   return (
     <div style={{ position: 'relative', height: '100%', display: 'flex', flexDirection: 'column' }}>
@@ -282,115 +458,84 @@ export function ScheduleTab(props: {
           ))}
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: compactWeek ? 3 : 2 }}>
-          {gridCells.map((week, rIdx) => (
-            <div
-              key={rIdx}
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(7, 1fr)',
-                gap: compactWeek ? 4 : 2,
-                // 周视图每格显著更矮（约 58px）；月历保持紧凑行高，整月也不至于把任务列表推出屏外
-                gridAutoRows: compactWeek ? 58 : 44,
-              }}
-            >
-              {week.map((cell) => {
-                const { ymd, dayNum, inMonth, lunarShort } = cell;
-                const isSelected = ymd === selectedYmd;
-                const isToday = ymd === today;
-                const mark = dayMarks.get(ymd) ?? 'none';
+        <div ref={gridWrapRef} className="m-cal-grid-wrap">
+          {/* 2D 临界阻尼弹簧圆润方囊（14px）液态玻璃选中滑块 */}
+          <div ref={lensRef} aria-hidden="true" className="m-cal-lens" />
 
-                // 当天：日期数字用绿色圆底 + 反白字（取代原先的主题强调色）；选中态仍由格子淡底 + 描边表达
-                const cellBg = isSelected ? 'var(--sel)' : 'transparent';
-                const cellBorder = isSelected
-                  ? '1px solid var(--accent)'
-                  : isToday
-                    ? '1px solid var(--status-green)'
-                    : '1px solid transparent';
-                const dayBadgeBg = isToday ? 'var(--status-green)' : 'transparent';
-                const dayBadgeColor = isToday
-                  ? 'var(--status-green-ink)'
-                  : isSelected
-                    ? 'var(--accent)'
-                    : inMonth
-                      ? 'var(--text-1)'
-                      : 'var(--text-4)';
-                // 任务状态点：完成全绿 / 有未完成红 / 无任务不显示（选中格内仍用红绿区分，不随主题强调色）
-                const dotBg =
-                  mark === 'done'
-                    ? 'var(--status-green)'
-                    : mark === 'pending'
-                      ? 'var(--status-red)'
-                      : 'transparent';
+          <div
+            className="m-cal-grid"
+            style={{
+              gap: compactWeek ? 4 : 3,
+              // 周视图每格约 58px；月历保持紧凑行高 46px，整月也不把下方日程列表推出屏外
+              gridAutoRows: compactWeek ? 58 : 46,
+            }}
+          >
+            {flatCells.map((cell) => {
+              const { ymd, dayNum, inMonth, lunarShort } = cell;
+              const isSelected = ymd === selectedYmd;
+              const isToday = ymd === today;
+              const mark = dayMarks.get(ymd) ?? 'none';
 
-                return (
-                  <button
-                    key={ymd}
-                    type="button"
-                    onClick={() => setSelectedYmd(ymd)}
+              // 任务状态点：完成全绿 / 有未完成红 / 无任务不显示
+              const dotBg =
+                mark === 'done'
+                  ? 'var(--status-green)'
+                  : mark === 'pending'
+                    ? 'var(--status-red)'
+                    : 'transparent';
+
+              return (
+                <button
+                  key={ymd}
+                  ref={(node) => {
+                    if (node) cellMapRef.current.set(ymd, node);
+                    else cellMapRef.current.delete(ymd);
+                  }}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => {
+                    if (ymd !== selectedYmd) {
+                      tapHaptic();
+                      setSelectedYmd(ymd);
+                    }
+                  }}
+                  className={`m-cal-cell${isToday ? ' is-today' : ''}${isSelected ? ' is-selected' : ''}${!inMonth && !compactWeek ? ' is-other-month' : ''}`}
+                  style={{ padding: compactWeek ? '2px 0' : '1px 0' }}
+                >
+                  <span
+                    className="ap-din m-cal-day"
                     style={{
-                      padding: compactWeek ? '2px 0' : '1px 0',
-                      borderRadius: 10,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      position: 'relative',
-                      background: cellBg,
-                      border: cellBorder,
-                      cursor: 'pointer',
-                      minHeight: 0,
+                      fontSize: 'calc(13.5px * var(--fs))',
+                      lineHeight: 1.15,
                     }}
                   >
+                    {dayNum}
+                  </span>
+                  {lunarShort && (
                     <span
-                      className="ap-din"
+                      className="m-cal-lunar"
                       style={{
-                        width: compactWeek ? 24 : 22,
-                        height: compactWeek ? 24 : 22,
-                        borderRadius: '50%',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontSize: 'calc(13px * var(--fs))',
-                        fontWeight: 600,
-                        lineHeight: 1,
-                        background: dayBadgeBg,
-                        color: dayBadgeColor,
+                        fontSize: 'calc(9px * var(--fs))',
+                        lineHeight: compactWeek ? 1.15 : 1.05,
+                        marginTop: compactWeek ? 1 : 0,
                       }}
                     >
-                      {dayNum}
+                      {lunarShort}
                     </span>
-                    {lunarShort && (
-                      <span
-                        style={{
-                          fontSize: 'calc(9px * var(--fs))',
-                          lineHeight: compactWeek ? 1.15 : 1.05,
-                          marginTop: compactWeek ? 1 : 0,
-                          maxWidth: '100%',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                          color: isToday || isSelected ? 'var(--accent)' : 'var(--text-3)',
-                          opacity: inMonth ? 0.8 : 0.45,
-                        }}
-                      >
-                        {lunarShort}
-                      </span>
-                    )}
-                    <span
-                      style={{
-                        width: 5,
-                        height: 5,
-                        borderRadius: '50%',
-                        marginTop: compactWeek ? 2 : 1,
-                        background: dotBg,
-                      }}
-                    />
-                  </button>
-                );
-              })}
-            </div>
-          ))}
+                  )}
+                  <span
+                    style={{
+                      width: 5,
+                      height: 5,
+                      borderRadius: '50%',
+                      marginTop: compactWeek ? 2 : 1,
+                      background: dotBg,
+                    }}
+                  />
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
