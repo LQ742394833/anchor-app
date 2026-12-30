@@ -41,6 +41,17 @@ export const CHANGELOG_TYPE_LABEL: Record<ChangelogItem['type'], string> = {
  */
 export const CHANGELOG: ReadonlyArray<ChangelogEntry> = [
   {
+    version: '1.12.3',
+    date: '2026-12-30',
+    title: '日程月历/周历 48px 正方形滑块 + 弹簧丝滑跟手与字号优化',
+    items: [
+      { type: 'fix', text: '修复日程月历/周历切换日期时因 ResizeObserver 重建掐断 2D 弹簧飞滑的问题，调优弹簧角频率至 11.5，跨行斜飞丝滑跟手' },
+      { type: 'opt', text: '统一月历与周历行高为 48px，选中玻璃滑块居中固定为工整圆润正方形（14px 圆角），展开与收起比例完全一致' },
+      { type: 'opt', text: '日期数字放大至 15.5px（选中/今日加粗），观感更饱满清晰' },
+      { type: 'opt', text: '与 Flutter 原生端版本号统一为 1.12.3' },
+    ],
+  },
+  {
     version: '1.12.2',
     date: '2026-12-30',
     title: '日程 2D 弹簧液态方囊滑块 + iOS 17.4+ 原生 Taptic 触感',

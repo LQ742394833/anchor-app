@@ -18,10 +18,7 @@ import {
   getTaskDateRange,
   parseTimeToMinutes,
 } from '@/domain/schedule';
-import {
-  SEGMENTED_SPRING_OMEGA,
-  stepCriticallyDampedSpring,
-} from '@/domain/bottomWaveNav';
+import { stepCriticallyDampedSpring } from '@/domain/bottomWaveNav';
 import { getLunarDate } from '@/domain/lunar';
 import { getProjectColorMeta } from '@/domain/projectColor';
 import { parseLocalDate, shiftDate, weekdayLabel } from '@/domain/date';
@@ -190,13 +187,18 @@ export function ScheduleTab(props: {
   /** 用于判定是否跨周期（切月 / 切周 / 展开收起）：周期变化时滑块直接瞬移到位，绝不乱飞 */
   const periodKey = compactWeek ? `w:${weekDates[0] ?? ''}` : `m:${viewYear}-${viewMonth}`;
 
-  // ==================== 2D 临界阻尼弹簧液态玻璃选中滑块（omega = 13.5） ====================
+  // ==================== 2D 临界阻尼弹簧液态玻璃选中滑块（omega = 11.5） ====================
+  const CALENDAR_SPRING_OMEGA = 11.5;
   const gridWrapRef = useRef<HTMLDivElement | null>(null);
   const lensRef = useRef<HTMLDivElement | null>(null);
   const cellMapRef = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const selectedYmdRef = useRef(selectedYmd);
+  selectedYmdRef.current = selectedYmd;
   const springRef = useRef({
     initialized: false,
     lastPeriodKey: '',
+    lastWrapW: 0,
+    lastWrapH: 0,
     x: 0,
     y: 0,
     vx: 0,
@@ -218,8 +220,8 @@ export function ScheduleTab(props: {
       return;
     }
     const reduced = prefersReducedMotion();
-    const sx = reduced ? 1 : 1 + Math.min(0.055, Math.abs(vx) / 4200);
-    const sy = reduced ? 1 : 1 + Math.min(0.055, Math.abs(vy) / 4200);
+    const sx = reduced ? 1 : 1 + Math.min(0.06, Math.abs(vx) / 3800);
+    const sy = reduced ? 1 : 1 + Math.min(0.06, Math.abs(vy) / 3800);
     lens.style.opacity = '1';
     lens.style.width = `${w.toFixed(2)}px`;
     lens.style.height = `${h.toFixed(2)}px`;
@@ -229,7 +231,7 @@ export function ScheduleTab(props: {
   const syncLensTarget = useCallback(
     (forceSnap: boolean) => {
       const st = springRef.current;
-      const cell = cellMapRef.current.get(selectedYmd);
+      const cell = cellMapRef.current.get(selectedYmdRef.current);
       if (!cell || cell.offsetWidth <= 0 || cell.offsetHeight <= 0) {
         if (st.rafId) {
           cancelAnimationFrame(st.rafId);
@@ -240,10 +242,12 @@ export function ScheduleTab(props: {
         return;
       }
 
-      const nextTx = cell.offsetLeft;
-      const nextTy = cell.offsetTop;
-      const nextW = cell.offsetWidth;
-      const nextH = cell.offsetHeight;
+      // 保持圆润正方形比例（展开月历与收起周历尺寸完全一致，不拉长不变扁）
+      const side = Math.min(cell.offsetWidth, cell.offsetHeight);
+      const nextTx = cell.offsetLeft + (cell.offsetWidth - side) / 2;
+      const nextTy = cell.offsetTop + (cell.offsetHeight - side) / 2;
+      const nextW = side;
+      const nextH = side;
       st.tx = nextTx;
       st.ty = nextTy;
       st.w = nextW;
@@ -287,8 +291,8 @@ export function ScheduleTab(props: {
         const dt = Math.min(0.05, Math.max(0.001, (now - cur.lastTime) / 1000));
         cur.lastTime = now;
 
-        const nx = stepCriticallyDampedSpring(cur.x, cur.vx, cur.tx, dt, SEGMENTED_SPRING_OMEGA);
-        const ny = stepCriticallyDampedSpring(cur.y, cur.vy, cur.ty, dt, SEGMENTED_SPRING_OMEGA);
+        const nx = stepCriticallyDampedSpring(cur.x, cur.vx, cur.tx, dt, CALENDAR_SPRING_OMEGA);
+        const ny = stepCriticallyDampedSpring(cur.y, cur.vy, cur.ty, dt, CALENDAR_SPRING_OMEGA);
         cur.x = nx.x;
         cur.vx = nx.velocity;
         cur.y = ny.x;
@@ -316,7 +320,7 @@ export function ScheduleTab(props: {
 
       st.rafId = requestAnimationFrame(tick);
     },
-    [selectedYmd, paintLens],
+    [paintLens],
   );
 
   /** 首次挂载、切换日期或切换月/周视图时同步滑块（切周期瞬移防乱飞，同周期 2D 弹簧飞滑） */
@@ -327,11 +331,22 @@ export function ScheduleTab(props: {
     syncLensTarget(periodChanged);
   }, [periodKey, selectedYmd, syncLensTarget]);
 
-  /** 容器宽度或字号变化时立即重测并瞬移对齐 */
+  /** 仅在容器真实宽高变化时重测对齐，绝不因点选日期重建 ResizeObserver 掐断弹簧动画 */
   useEffect(() => {
     const wrap = gridWrapRef.current;
     if (!wrap) return;
-    const onResize = () => syncLensTarget(true);
+    springRef.current.lastWrapW = wrap.clientWidth;
+    springRef.current.lastWrapH = wrap.clientHeight;
+    const onResize = () => {
+      const w = wrap.clientWidth;
+      const h = wrap.clientHeight;
+      if (Math.abs(w - springRef.current.lastWrapW) < 0.5 && Math.abs(h - springRef.current.lastWrapH) < 0.5) {
+        return;
+      }
+      springRef.current.lastWrapW = w;
+      springRef.current.lastWrapH = h;
+      syncLensTarget(true);
+    };
     let ro: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
       ro = new ResizeObserver(onResize);
@@ -465,9 +480,9 @@ export function ScheduleTab(props: {
           <div
             className="m-cal-grid"
             style={{
-              gap: compactWeek ? 4 : 3,
-              // 周视图每格约 58px；月历保持紧凑行高 46px，整月也不把下方日程列表推出屏外
-              gridAutoRows: compactWeek ? 58 : 46,
+              gap: 3,
+              // 月历与周历统一 48px 格高，确保展开/收起均为工整圆润正方形比例
+              gridAutoRows: 48,
             }}
           >
             {flatCells.map((cell) => {
@@ -505,7 +520,7 @@ export function ScheduleTab(props: {
                   <span
                     className="ap-din m-cal-day"
                     style={{
-                      fontSize: 'calc(13.5px * var(--fs))',
+                      fontSize: 'calc(15.5px * var(--fs))',
                       lineHeight: 1.15,
                     }}
                   >
@@ -515,9 +530,9 @@ export function ScheduleTab(props: {
                     <span
                       className="m-cal-lunar"
                       style={{
-                        fontSize: 'calc(9px * var(--fs))',
-                        lineHeight: compactWeek ? 1.15 : 1.05,
-                        marginTop: compactWeek ? 1 : 0,
+                        fontSize: 'calc(9.5px * var(--fs))',
+                        lineHeight: 1.1,
+                        marginTop: 1,
                       }}
                     >
                       {lunarShort}
