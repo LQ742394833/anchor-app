@@ -41,6 +41,15 @@ export const CHANGELOG_TYPE_LABEL: Record<ChangelogItem['type'], string> = {
  */
 export const CHANGELOG: ReadonlyArray<ChangelogEntry> = [
   {
+    version: '1.12.1',
+    date: '2026-12-30',
+    title: '回收站清空按钮移至右上角（纯图标 + 二次确认）',
+    items: [
+      { type: 'opt', text: '回收站「清空」入口从页面底部移至顶栏右上角，改为 36×36 红色纯图标按钮，仅在回收站非空时显示，点击后仍需二次确认，标题保持严格居中' },
+      { type: 'opt', text: '与 Flutter 原生端版本号统一为 1.12.1' },
+    ],
+  },
+  {
     version: '1.12.0',
     date: '2026-12-30',
     title: '导航样式实时预览卡 + 悬浮球双环反向光弧与星轨螺旋展开',

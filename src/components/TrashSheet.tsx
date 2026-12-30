@@ -11,6 +11,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 /**
  * 回收站抽屉：列出已被软删除（写入了 deletedAt）的待办与随手记，支持逐条恢复 / 彻底删除 / 清空。
  *
+ * 清空入口位于顶栏右上角（纯图标，仅回收站非空时显示，点击后经 ConfirmDialog 二次确认），与 Flutter 端一致。
  * 说明：知识库文档不在回收站内——文档删除会直接 DELETE Gitee 远端文件，不做本地保留。
  * 软删除数据会随工作区分片同步，覆盖范围与「已删除但未物理移除」的现状一致。
  *
@@ -163,7 +164,29 @@ export function TrashSheet(props: { open: boolean; onClose: () => void }) {
   return (
     <>
       <FullScreenPage open={open} onClose={onClose} label="回收站">
-        <SheetHeader title="回收站" onCancel={onClose} cancelText="关闭" />
+        {/* 右上角纯图标清空入口：仅回收站非空时显示，点击后走二次确认，避免误触 */}
+        <SheetHeader
+          title="回收站"
+          onCancel={onClose}
+          cancelText="关闭"
+          right={
+            totalCount > 0 ? (
+              <button
+                type="button"
+                className="m-iconbtn"
+                onClick={() => setConfirmClearAll(true)}
+                aria-label="清空回收站"
+                title={`清空回收站（${totalCount} 条）`}
+                style={{
+                  background: 'var(--status-red-soft)',
+                  color: 'var(--status-red)',
+                }}
+              >
+                <Trash2 size={16} strokeWidth={2} />
+              </button>
+            ) : undefined
+          }
+        />
         <div
           className="m-scroll"
           style={{
@@ -241,25 +264,6 @@ export function TrashSheet(props: { open: boolean; onClose: () => void }) {
                 </div>
               )}
 
-              <button
-                type="button"
-                className="ap-tap"
-                onClick={() => setConfirmClearAll(true)}
-                style={{
-                  marginTop: 4,
-                  alignSelf: 'center',
-                  border: 0,
-                  padding: '8px 14px',
-                  borderRadius: 10,
-                  background: 'var(--status-red-soft)',
-                  color: 'var(--status-red)',
-                  fontSize: 'calc(12.5px * var(--fs))',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
-                清空回收站（{totalCount} 条）
-              </button>
               <div
                 style={{
                   fontSize: 'calc(11px * var(--fs))',
