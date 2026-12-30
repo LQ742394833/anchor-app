@@ -41,6 +41,15 @@ export const CHANGELOG_TYPE_LABEL: Record<ChangelogItem['type'], string> = {
  */
 export const CHANGELOG: ReadonlyArray<ChangelogEntry> = [
   {
+    version: '1.11.1',
+    date: '2026-12-30',
+    title: '全圆角液态胶囊分段切换器 + 临界阻尼丝滑滑块动效',
+    items: [
+      { type: 'opt', text: '待办页「列表 | 状态看板 | 项目看板」切换栏升级为全圆角液态玻璃胶囊造型，临界阻尼弹簧单滑块连续滑移并带轻微速度感横向拉伸' },
+      { type: 'opt', text: '设置页中的主题/深浅模式切换、字体大小切换、导航样式切换全面统一为同一套全圆角丝滑液态胶囊分段切换器，100% 动态跟随当前强调色与 11 套诗意皮肤' },
+    ],
+  },
+  {
     version: '1.11.0',
     date: '2026-12-30',
     title: '三模式导航自由切换：水波 9px 排斥 / 液态胶囊 / 悬浮小白点',

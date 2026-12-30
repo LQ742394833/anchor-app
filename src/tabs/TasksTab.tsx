@@ -27,6 +27,7 @@ import {
 } from '@/store/workbench';
 import type { TaskListFilter, TaskSubView } from '@/app-types';
 import { TodayGaugeExpanded } from '@/components/TodayGauge';
+import { LiquidSegmented } from '@/components/LiquidSegmented';
 import { NEXT_STATUS, STATUS_LABEL } from '@/components/StatusRoute';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { QuickRescheduleSheet } from '@/components/QuickRescheduleSheet';
@@ -473,12 +474,6 @@ export function TasksTab(props: {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tasks, projectFilter, listFilter, today, wEnd, mEnd, q]);
-
-  /** 分段切换条当前下标（滑动指示条位移用） */
-  const subViewIndex = Math.max(
-    0,
-    TASK_SUBVIEWS.findIndex((s) => s.key === subView),
-  );
 
   /** 项目看板：每个项目一页 + 末尾「未分组」页（任务未绑定项目或所属项目已删除） */
   const ungroupedTasks = useMemo(() => {
@@ -1616,67 +1611,17 @@ export function TasksTab(props: {
         )}
 
         {/* 三段分段控件：ap-lg-field 轨道 + 绝对定位的 ap-lg-lens 滑块（320ms easeOutCubic 滑动指示条，与底栏滑块同套观感） */}
-        <div
-          className="ap-lg ap-lg-field"
+        <LiquidSegmented<TaskSubView>
           role="tablist"
-          aria-label="待办视图切换"
-          style={{
-            position: 'relative',
-            display: 'grid',
-            gridTemplateColumns: 'repeat(3, 1fr)',
-            padding: 3,
-            borderRadius: 11,
+          ariaLabel="待办视图切换"
+          value={subView}
+          options={TASK_SUBVIEWS}
+          ignoreActiveClick
+          onChange={(key) => {
+            tapHaptic();
+            onSubViewChange(key);
           }}
-        >
-          <div
-            aria-hidden="true"
-            className="ap-lg ap-lg-lens"
-            style={{
-              position: 'absolute',
-              top: 3,
-              bottom: 3,
-              left: 3,
-              width: 'calc((100% - 6px) / 3)',
-              borderRadius: 8,
-              // 滑块位移按「段宽百分比」计算：cubic-bezier(0.33, 1, 0.68, 1) 即 easeOutCubic
-              transform: `translate3d(${subViewIndex * 100}%, 0, 0)`,
-              transition: 'transform 320ms cubic-bezier(0.33, 1, 0.68, 1)',
-              pointerEvents: 'none',
-            }}
-          />
-          {TASK_SUBVIEWS.map((s) => {
-            const active = subView === s.key;
-            return (
-              <button
-                key={s.key}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => {
-                  // 已选中时不重复触发触感与回调（对齐 Flutter _TasksViewSwitch 的 selected 判断）
-                  if (active) return;
-                  tapHaptic();
-                  onSubViewChange(s.key);
-                }}
-                style={{
-                  position: 'relative',
-                  zIndex: 1,
-                  border: 0,
-                  background: 'transparent',
-                  padding: '6px 0',
-                  borderRadius: 8,
-                  fontSize: 'calc(13px * var(--fs))',
-                  fontWeight: active ? 700 : 500,
-                  cursor: 'pointer',
-                  color: active ? 'var(--accent)' : 'var(--text-3)',
-                  transition: 'color 200ms var(--ease)',
-                }}
-              >
-                {s.label}
-              </button>
-            );
-          })}
-        </div>
+        />
 
         {subView !== 'projects' && (
           <div style={{ position: 'relative' }}>

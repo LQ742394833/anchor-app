@@ -30,6 +30,7 @@ import { POETIC_THEMES, getPoeticThemePreset } from '@/domain/poeticThemes';
 import { CHANGELOG_TYPE_LABEL, getCurrentChangelog } from '@/domain/changelog';
 import { useWorkbench } from '@/store/workbench';
 import { FullScreenPage, SheetHeader } from '@/components/sheet';
+import { LiquidSegmented } from '@/components/LiquidSegmented';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { TrashSheet } from '@/components/TrashSheet';
 import {
@@ -232,60 +233,6 @@ function SettingRow(props: {
         )}
       </div>
       <div style={{ flexShrink: 0 }}>{children}</div>
-    </div>
-  );
-}
-
-/** 分段控件（浅色 / 深色 / 自动 与 字号共用） */
-function Segmented<T extends string>(props: {
-  value: T | null;
-  options: ReadonlyArray<{ key: T; label: string }>;
-  onChange: (key: T) => void;
-  columns: number;
-  disabled?: boolean;
-  ariaLabel: string;
-}) {
-  const { value, options, onChange, columns, disabled, ariaLabel } = props;
-  return (
-    <div
-      role="group"
-      aria-label={ariaLabel}
-      className="ap-lg ap-lg-field"
-      style={{
-        display: 'grid',
-        gridTemplateColumns: `repeat(${columns}, 1fr)`,
-        padding: 3,
-        borderRadius: 11,
-        opacity: disabled ? 0.55 : 1,
-      }}
-    >
-      {options.map((opt) => {
-        const active = value === opt.key;
-        return (
-          <button
-            key={opt.key}
-            type="button"
-            disabled={disabled}
-            aria-pressed={active}
-            onClick={() => onChange(opt.key)}
-            className={active ? 'ap-lg ap-lg-lens' : undefined}
-            style={{
-              border: 0,
-              background: active ? undefined : 'transparent',
-              padding: '7px 12px',
-              borderRadius: 8,
-              fontSize: 'calc(12.5px * var(--fs))',
-              fontWeight: 600,
-              cursor: disabled ? 'default' : 'pointer',
-              color: active ? 'var(--text-1)' : 'var(--text-3)',
-              transition: 'color 160ms var(--ease)',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {opt.label}
-          </button>
-        );
-      })}
     </div>
   );
 }
@@ -791,18 +738,18 @@ export function SettingsSheet(props: {
                       <b>导航样式</b>
                       <em>{NAV_STYLE_LABEL[prefs.navStyle ?? 'wave']}</em>
                     </div>
-                    <Segmented<NavStyle>
+                    <LiquidSegmented<NavStyle>
                       ariaLabel="导航样式"
                       value={prefs.navStyle ?? 'wave'}
                       options={NAV_STYLES.map((style) => ({
                         key: style,
                         label: NAV_STYLE_LABEL[style],
                       }))}
+                      size="sm"
                       onChange={(navStyle) => {
                         tapHaptic();
                         void updatePrefs({ navStyle });
                       }}
-                      columns={3}
                     />
                   </div>
                   {/* 语言：PWA 端界面文案尚未接 i18n，入口改为「即将支持」占位，
@@ -985,12 +932,14 @@ export function SettingsSheet(props: {
             <>
               <GroupCard>
                 <SettingRow divider={false} stacked title="主题" desc={themeDesc}>
-                  <Segmented<ThemeMode>
+                  <LiquidSegmented<ThemeMode>
                     ariaLabel="主题"
                     value={prefs.theme}
                     options={THEME_OPTIONS}
-                    onChange={selectTheme}
-                    columns={3}
+                    onChange={(mode) => {
+                      tapHaptic();
+                      selectTheme(mode);
+                    }}
                   />
                 </SettingRow>
 
@@ -1118,13 +1067,16 @@ export function SettingsSheet(props: {
           {/* ================= 字体设置 ================= */}
           {page === 'font' && (
             <GroupCard>
-              <SettingRow divider={false} title="字号" desc="小 / 正常 / 大 / 超大 四档">
-                <Segmented<FontScale>
+              <SettingRow divider={false} stacked title="字号" desc="小 / 正常 / 大 / 超大 四档">
+                <LiquidSegmented<FontScale>
                   ariaLabel="字号"
                   value={prefs.fontScale}
                   options={FONT_SCALES.map((scale) => ({ key: scale, label: FONT_SCALE_LABEL[scale] }))}
-                  onChange={(scale) => void updatePrefs({ fontScale: scale })}
-                  columns={4}
+                  size="sm"
+                  onChange={(scale) => {
+                    tapHaptic();
+                    void updatePrefs({ fontScale: scale });
+                  }}
                 />
               </SettingRow>
               <SettingRow title="预览" desc="当前字号下的正文效果">

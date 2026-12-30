@@ -37,6 +37,9 @@ export const SPRING_OMEGA = 9.5;
 /** 液态胶囊滑动透镜临界阻尼弹簧角频率（rad/s） */
 export const CAPSULE_SPRING_OMEGA = 10.5;
 
+/** 全圆角液态分段切换器滑块临界阻尼弹簧角频率（rad/s） */
+export const SEGMENTED_SPRING_OMEGA = 13.5;
+
 /** 水波凹湾邻项默认水平排斥峰值（px） */
 export const DEFAULT_REPULSION_PX = 9;
 
