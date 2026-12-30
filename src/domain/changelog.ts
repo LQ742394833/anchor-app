@@ -41,6 +41,25 @@ export const CHANGELOG_TYPE_LABEL: Record<ChangelogItem['type'], string> = {
  */
 export const CHANGELOG: ReadonlyArray<ChangelogEntry> = [
   {
+    version: '1.11.0',
+    date: '2026-12-30',
+    title: '三模式导航自由切换：水波 9px 排斥 / 液态胶囊 / 悬浮小白点',
+    items: [
+      { type: 'feat', text: '设置 → 外观新增「导航样式」三选一切换（水波底栏 / 液态胶囊 / 悬浮球），仅存本机偏好，全部动态跟随当前强调色、深浅色与 11 套诗意皮肤' },
+      { type: 'feat', text: '水波底栏新增 9px 连续水波排斥微交互，滑动悬浮球时左右相邻页签平滑向两侧让位，边缘页签自动柔性感限幅防贴边' },
+      { type: 'feat', text: '新增悬浮液态玻璃胶囊导航（iOS 26 风格）：临界阻尼弹簧滑动透镜，带速度感横向液态拉伸与顶边折射高光' },
+      { type: 'feat', text: '新增悬浮小白点导航（AssistiveTouch 风格）：隐藏底栏释放全屏高度，支持自由拖拽、靠近左右边框自动丝滑变形为竖向圆柱，点击从原位滑飞绽放圆形五宫菜单' },
+    ],
+  },
+  {
+    version: '1.10.0',
+    date: '2026-12-30',
+    title: '纯平海平线水波凹湾悬浮球底部导航',
+    items: [
+      { type: 'feat', text: '底部导航升级为 PC 同源三圆弧 G1 相切水波凹湾与 52px 液态发光悬浮球，采用临界阻尼弹簧零回弹顺滑切换' },
+    ],
+  },
+  {
     version: '1.9.9',
     date: '2026-12-29',
     title: '复盘三卡可点击跳转 + 知识库编辑页撑满 + 文档排序对齐 PC 端',
