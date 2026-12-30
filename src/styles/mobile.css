@@ -1901,7 +1901,7 @@ html[data-skin="pure-print"] .ap-lg.ap-lg-thick {
 .m-irow.ap-tap {
   padding: 0 14px;
 }
-.m-irow:active {
+button.m-irow:active {
   background: var(--hover);
 }
 .m-irow + .m-irow::before {

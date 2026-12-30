@@ -850,107 +850,120 @@ export function ReviewTab(props: { onEditTask: (task: Task) => void }) {
             <div style={{ fontSize: 'calc(12.5px * var(--fs))', color: 'var(--text-3)' }}>该时间范围内暂无已完成待办</div>
           ) : (
             <>
-              {visibleDoneTasks.map((t) => {
-                const proj = t.projectId ? projOf(t.projectId) : null;
-                const pm = proj ? getProjectColorMeta(proj) : null;
-                const secondary = getTaskSecondaryPreview(t);
-                const timeStr = formatItemTime(t.doneAt, isSingleDay);
-                const prioColor = PRIO_COLOR[t.prio] || 'var(--text-3)';
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => onEditTask(t)}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'flex-start',
-                      justifyContent: 'space-between',
-                      gap: 8,
-                      width: '100%',
-                      border: 0,
-                      background: 'transparent',
-                      padding: '2px 0',
-                      textAlign: 'left',
-                      cursor: 'pointer',
-                      font: 'inherit',
-                      color: 'inherit',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 7, minWidth: 0, flex: 1 }}>
-                      <span
+              <div style={{ display: 'flex', flexDirection: 'column' }}>
+                {visibleDoneTasks.map((t, idx) => {
+                  const proj = t.projectId ? projOf(t.projectId) : null;
+                  const pm = proj ? getProjectColorMeta(proj) : null;
+                  const secondary = getTaskSecondaryPreview(t);
+                  const timeStr = formatItemTime(t.doneAt, isSingleDay);
+                  const prioColor = PRIO_COLOR[t.prio] || 'var(--text-3)';
+                  return (
+                    <div key={t.id}>
+                      <button
+                        type="button"
+                        onClick={() => onEditTask(t)}
                         style={{
-                          width: 7,
-                          height: 7,
-                          borderRadius: '50%',
-                          background: prioColor,
-                          flexShrink: 0,
-                          marginTop: 5,
+                          display: 'flex',
+                          alignItems: 'flex-start',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                          width: '100%',
+                          border: 0,
+                          background: 'transparent',
+                          padding: '9px 0',
+                          textAlign: 'left',
+                          cursor: 'pointer',
+                          font: 'inherit',
+                          color: 'inherit',
                         }}
-                      />
-                      <div style={{ minWidth: 0, flex: 1 }}>
-                        <div
-                          style={{
-                            fontSize: 'calc(13px * var(--fs))',
-                            fontWeight: 500,
-                            color: 'var(--text-1)',
-                            wordBreak: 'break-word',
-                          }}
-                        >
-                          {getTaskDisplayTitle(t, prefs.lang)}
-                        </div>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 5, marginTop: 4 }}>
+                      >
+                        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 7, minWidth: 0, flex: 1 }}>
                           <span
-                            className="ap-din"
                             style={{
-                              fontSize: 'calc(10.5px * var(--fs))',
-                              fontWeight: 600,
-                              padding: '1px 5px',
-                              borderRadius: 6,
-                              background: 'var(--bg-subtle)',
-                              color: prioColor,
+                              width: 7,
+                              height: 7,
+                              borderRadius: '50%',
+                              background: prioColor,
+                              flexShrink: 0,
+                              marginTop: 5,
                             }}
-                          >
-                            P{t.prio}
-                          </span>
-                          {proj && pm && (
-                            <span
+                          />
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div
                               style={{
-                                fontSize: 'calc(10.5px * var(--fs))',
-                                padding: '1px 6px',
-                                borderRadius: 999,
-                                background: pm.soft,
-                                color: pm.dot,
+                                fontSize: 'calc(13px * var(--fs))',
                                 fontWeight: 500,
+                                color: 'var(--text-1)',
+                                wordBreak: 'break-word',
                               }}
                             >
-                              {proj.name}
-                            </span>
-                          )}
-                        </div>
-                        {secondary && (
-                          <div
-                            style={{
-                              marginTop: 3,
-                              fontSize: 'calc(11.5px * var(--fs))',
-                              color: 'var(--text-3)',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                            }}
-                          >
-                            {secondary}
+                              {getTaskDisplayTitle(t, prefs.lang)}
+                            </div>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 5, marginTop: 4 }}>
+                              <span
+                                className="ap-din"
+                                style={{
+                                  fontSize: 'calc(10.5px * var(--fs))',
+                                  fontWeight: 600,
+                                  padding: '1px 5px',
+                                  borderRadius: 6,
+                                  background: 'var(--bg-subtle)',
+                                  color: prioColor,
+                                }}
+                              >
+                                P{t.prio}
+                              </span>
+                              {proj && pm && (
+                                <span
+                                  style={{
+                                    fontSize: 'calc(10.5px * var(--fs))',
+                                    padding: '1px 6px',
+                                    borderRadius: 999,
+                                    background: pm.soft,
+                                    color: pm.dot,
+                                    fontWeight: 500,
+                                  }}
+                                >
+                                  {proj.name}
+                                </span>
+                              )}
+                            </div>
+                            {secondary && (
+                              <div
+                                style={{
+                                  marginTop: 3,
+                                  fontSize: 'calc(11.5px * var(--fs))',
+                                  color: 'var(--text-3)',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                {secondary}
+                              </div>
+                            )}
                           </div>
+                        </div>
+                        {timeStr && (
+                          <span className="ap-din" style={{ fontSize: 'calc(11px * var(--fs))', color: 'var(--text-3)', flexShrink: 0, paddingTop: 2 }}>
+                            {timeStr}
+                          </span>
                         )}
-                      </div>
+                      </button>
+                      {idx < visibleDoneTasks.length - 1 && (
+                        <div
+                          aria-hidden="true"
+                          style={{
+                            height: 1,
+                            marginLeft: 14,
+                            background: 'linear-gradient(90deg, var(--hairline) 0%, var(--hairline-soft) 78%, transparent 100%)',
+                          }}
+                        />
+                      )}
                     </div>
-                    {timeStr && (
-                      <span className="ap-din" style={{ fontSize: 'calc(11px * var(--fs))', color: 'var(--text-3)', flexShrink: 0, paddingTop: 2 }}>
-                        {timeStr}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
+                  );
+                })}
+              </div>
               {review.personal.doneTasks.length > DONE_PREVIEW_LIMIT && (
                 <ExpandToggle
                   expanded={showAllDone}
