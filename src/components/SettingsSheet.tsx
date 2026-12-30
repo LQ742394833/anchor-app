@@ -31,6 +31,7 @@ import { CHANGELOG_TYPE_LABEL, getCurrentChangelog } from '@/domain/changelog';
 import { useWorkbench } from '@/store/workbench';
 import { FullScreenPage, SheetHeader } from '@/components/sheet';
 import { LiquidSegmented } from '@/components/LiquidSegmented';
+import { NavStylePreview } from '@/components/NavStylePreview';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { TrashSheet } from '@/components/TrashSheet';
 import {
@@ -751,6 +752,7 @@ export function SettingsSheet(props: {
                         void updatePrefs({ navStyle });
                       }}
                     />
+                    <NavStylePreview navStyle={prefs.navStyle ?? 'wave'} />
                   </div>
                   {/* 语言：PWA 端界面文案尚未接 i18n，入口改为「即将支持」占位，
                       不再展示能切换却毫无效果的假开关（切了只改日期/复盘等少量文案） */}

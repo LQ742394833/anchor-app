@@ -41,6 +41,15 @@ export const CHANGELOG_TYPE_LABEL: Record<ChangelogItem['type'], string> = {
  */
 export const CHANGELOG: ReadonlyArray<ChangelogEntry> = [
   {
+    version: '1.12.0',
+    date: '2026-12-30',
+    title: '导航样式实时预览卡 + 悬浮球双环反向光弧与星轨螺旋展开',
+    items: [
+      { type: 'feat', text: '设置 → 外观「导航样式」下方新增实时可交互预览画布：水波底栏真实渲染三圆弧凹湾与邻项排斥，液态胶囊可点选滑块，悬浮球直观呈现全屏空间、贴边圆柱与圆形面板' },
+      { type: 'feat', text: '悬浮球展开动效升级为「双环反向光弧 + 星轨螺旋旋出」融合版：外环双弧顺时针旋绘、内环双弧逆时针反向呼应，5 个菜单图标与中央关闭键同步沿星轨螺旋展开落位' },
+    ],
+  },
+  {
     version: '1.11.1',
     date: '2026-12-30',
     title: '全圆角液态胶囊分段切换器 + 临界阻尼丝滑滑块动效',
