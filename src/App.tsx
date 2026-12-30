@@ -26,6 +26,7 @@ import { SyncSheet } from '@/components/SyncSheet';
 import { SearchSheet } from '@/components/SearchSheet';
 import { SettingsSheet } from '@/components/SettingsSheet';
 import { Toast } from '@/components/Toast';
+import { BottomWaveNav } from '@/components/BottomWaveNav';
 import { DailyDigestSheet } from '@/components/DailyDigestSheet';
 import { buildDailyDigest } from '@/domain/digest';
 import {
@@ -623,72 +624,8 @@ export function App() {
         )}
       </main>
 
-      {/* 底部五等分滑块导航 */}
-      <nav aria-label="主导航" className="m-floating-tabbar ap-lg ap-lg-thick">
-        <div
-          style={{
-            position: 'relative',
-            display: 'grid',
-            gridTemplateColumns: 'repeat(5, 1fr)',
-          }}
-        >
-          <div
-            aria-hidden="true"
-            className="ap-lg ap-lg-lens"
-            style={{
-              position: 'absolute',
-              top: 0,
-              bottom: 0,
-              left: 0,
-              width: '20%',
-              borderRadius: 19,
-              transform: `translate3d(${tabIndex * 100}%, 0, 0)`,
-              transition: 'transform 420ms var(--spring)',
-            }}
-          />
-          {TAB_META.map((item) => {
-            const active = tab === item.key;
-            const Icon = item.Icon;
-            return (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => setTab(item.key)}
-                aria-label={item.label}
-                aria-current={active ? 'page' : undefined}
-                style={{
-                  position: 'relative',
-                  zIndex: 10,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 2,
-                  minHeight: 48,
-                  border: 0,
-                  background: 'transparent',
-                  borderRadius: 19,
-                  color: active ? 'var(--accent)' : 'var(--text-3)',
-                  transition: 'color 200ms var(--ease)',
-                  cursor: 'pointer',
-                  padding: 0,
-                }}
-              >
-                <Icon size={19} strokeWidth={active ? 2.25 : 1.75} />
-                <span
-                  style={{
-                    fontSize: 'calc(10.5px * var(--fs))',
-                    lineHeight: 1,
-                    fontWeight: active ? 600 : 500,
-                  }}
-                >
-                  {item.label}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+      {/* 底部纯平海平线贴底 · 三圆弧水波凹湾悬浮球导航栏 */}
+      <BottomWaveNav items={TAB_META} activeTab={tab} onSelect={setTab} />
 
       {/* 全局浮层 */}
       <SettingsSheet

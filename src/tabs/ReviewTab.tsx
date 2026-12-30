@@ -500,7 +500,7 @@ export function ReviewTab(props: { onEditTask: (task: Task) => void }) {
         style={{
           flex: 1,
           overflowY: 'auto',
-          padding: '12px 16px 132px',
+          padding: '12px 16px calc(136px + env(safe-area-inset-bottom, 0px))',
           display: 'flex',
           flexDirection: 'column',
           gap: 12,

@@ -20,15 +20,169 @@
     backdrop-filter: var(--lg-blur);
     box-shadow: inset 0 1px 0 var(--lg-top);
   }
-  .m-floating-tabbar {
+  /* ==========================================================================
+   * 底部纯平海平线贴底 · 三圆弧水波凹湾悬浮球导航栏（方案 1）
+   * 全部颜色由 --accent / --glass / --surface / --hairline / --text-1 / --text-3 动态派生，
+   * 切换 5 档强调色与 11 套诗境皮肤（含深浅色与 pure-print 墨水屏）立即同步变色。
+   * ========================================================================== */
+  .m-wave-nav {
+    --m-wave-stroke: color-mix(in srgb, var(--text-1) 12%, var(--hairline));
+    --m-wave-cove-glow: color-mix(in srgb, var(--accent) 56%, var(--hairline));
     position: fixed;
-    left: 12px;
-    right: 12px;
-    /* 尽量贴近屏幕底缘：安全区存在时只保留 2px 视觉间隙，按不同屏高微调 */
-    bottom: calc(2px + env(safe-area-inset-bottom, 0px));
-    border-radius: 24px;
-    padding: 5px;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: calc(62px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: env(safe-area-inset-bottom, 0px);
     z-index: 30;
+    overflow: visible;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  :root[data-theme="dark"] .m-wave-nav {
+    --m-wave-stroke: color-mix(in srgb, var(--text-1) 16%, transparent);
+    --m-wave-cove-glow: color-mix(in srgb, var(--accent) 68%, transparent);
+  }
+  .m-wave-nav-glass {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    background: color-mix(in srgb, var(--glass) 92%, var(--surface));
+    -webkit-backdrop-filter: var(--lg-blur);
+    backdrop-filter: var(--lg-blur);
+  }
+  .m-wave-nav-svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 2;
+    overflow: visible;
+    pointer-events: none;
+  }
+  .m-wave-nav-grid {
+    position: relative;
+    z-index: 3;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    width: 100%;
+    height: 62px;
+  }
+  .m-wave-nav-btn {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--text-3);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .m-wave-nav-btn-inner {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    transition: opacity 160ms var(--ease);
+  }
+  .m-wave-nav-label {
+    font-size: clamp(9.5px, calc(10.5px * var(--fs)), 12px);
+    line-height: 1;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .m-wave-orb {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 4;
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    pointer-events: none;
+    will-change: transform;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    color: var(--accent);
+    background:
+      radial-gradient(85% 85% at 50% 84%, color-mix(in srgb, var(--accent) 16%, transparent) 0%, transparent 72%),
+      radial-gradient(75% 75% at 32% 22%, rgba(255, 255, 255, 0.72) 0%, transparent 62%),
+      linear-gradient(165deg, var(--surface) 0%, color-mix(in srgb, var(--glass) 78%, var(--surface)) 100%);
+    border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--hairline));
+    box-shadow:
+      0 4px 14px color-mix(in srgb, var(--accent) 20%, transparent),
+      0 6px 16px color-mix(in srgb, var(--text-1) 12%, transparent),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.88);
+    -webkit-backdrop-filter: var(--lg-blur);
+    backdrop-filter: var(--lg-blur);
+  }
+  :root[data-theme="dark"] .m-wave-orb {
+    background:
+      radial-gradient(85% 85% at 32% 22%, rgba(255, 255, 255, 0.14) 0%, transparent 60%),
+      radial-gradient(85% 85% at 50% 84%, color-mix(in srgb, var(--accent) 24%, transparent) 0%, transparent 72%),
+      linear-gradient(
+        165deg,
+        color-mix(in srgb, var(--surface) 84%, var(--text-1) 10%) 0%,
+        color-mix(in srgb, var(--glass) 92%, #000000) 100%
+      );
+    border-color: color-mix(in srgb, var(--accent) 44%, var(--hairline));
+    box-shadow:
+      0 4px 16px color-mix(in srgb, var(--accent) 24%, transparent),
+      0 8px 20px rgba(0, 0, 0, 0.42),
+      inset 0 1.2px 0 rgba(255, 255, 255, 0.22);
+  }
+  .m-wave-orb-label {
+    font-size: clamp(9.5px, calc(10.5px * var(--fs)), 12px);
+    line-height: 1;
+    font-weight: 650;
+    white-space: nowrap;
+  }
+
+  /* 「淡墨留白」电纸书墨水屏模式：去除毛玻璃模糊与阴影，保持纯平实色与清晰描边 */
+  :root[data-skin="pure-print"] .m-wave-nav {
+    --m-wave-stroke: var(--hairline);
+    --m-wave-cove-glow: var(--accent);
+  }
+  :root[data-skin="pure-print"] .m-wave-nav-glass {
+    background: var(--surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  :root[data-skin="pure-print"] .m-wave-orb {
+    background: var(--surface);
+    border: 1.5px solid var(--accent);
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    .m-wave-nav-glass,
+    .m-wave-orb {
+      background: var(--surface);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+    .m-wave-orb {
+      box-shadow: 0 2px 8px color-mix(in srgb, var(--text-1) 12%, transparent);
+    }
+    :root[data-skin="pure-print"] .m-wave-orb {
+      box-shadow: none;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .m-wave-nav-btn-inner {
+      transition: none;
+    }
   }
   .m-scroll {
     -webkit-overflow-scrolling: touch;
@@ -562,18 +716,6 @@
   .m-md-prose .ap-inline-toc-l6 { padding-left: 60px; }
 }
 
-/* 按屏幕高度适配底栏贴底间距：小屏更贴底（2px），大屏保留呼吸感（6~10px） */
-@media (min-height: 700px) {
-  .m-floating-tabbar {
-    bottom: calc(6px + env(safe-area-inset-bottom, 0px));
-  }
-}
-@media (min-height: 844px) {
-  .m-floating-tabbar {
-    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
-  }
-}
-
 /* 安全区与悬浮按钮补偿置于非 @layer 作用域，避免被 Tailwind v4 @layer utilities 的 padding 工具类覆盖 */
 .m-safe-top {
   padding-top: env(safe-area-inset-top, 0px);
@@ -590,8 +732,9 @@
 .m-safe-panel-bottom {
   padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
 }
+/* 避让 62px 贴底水波栏 + 向上探出 11px 的悬浮圆球（顶缘 73px + safe-area），保留 19px 呼吸间隙 */
 .m-fab-bottom {
-  bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(92px + env(safe-area-inset-bottom, 0px));
 }
 
 /* ==========================================================================
