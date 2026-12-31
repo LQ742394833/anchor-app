@@ -88,6 +88,7 @@ import {
   remoteDocContent,
 } from '@/domain/docSync';
 import { compressImageBeforeUpload, inferImageExt, inferImageMime } from '@/domain/imageCompress';
+import { extractDocsMarkdownFromZip } from '@/lib/zipExtract';
 import { copyTextToClipboard } from '@/lib/clipboard';
 import { buildBackupPayload, type BackupPayload } from '@/lib/backup';
 import {
@@ -296,6 +297,10 @@ interface WorkbenchState {
 
   /* ---------- 知识库文档（按需拉取 / 编辑 / 冲突 / 预览） ---------- */
   readDocContent: (relPath: string) => Promise<{ content: string; fromCache: boolean } | { error: string }>;
+  /** 通过 1 次 ZIP 归档下载批量拉取缺失 Markdown 文档并写入本地缓存与链接索引 */
+  batchFetchDocsFromArchive: (
+    relPaths: string[],
+  ) => Promise<{ fetched: Record<string, string>; fallbackReason?: string }>;
   /** 读取 HTML 文档正文（仅预览，不缓存为可编辑脏文档；复用缓存与远端拉取） */
   readHtmlDocContent: (relPath: string) => Promise<{ content: string; fromCache: boolean } | { error: string }>;
   /** 按需读取 PDF 等二进制文档并缓存（返回 Blob，失败抛错） */
@@ -922,6 +927,90 @@ export const useWorkbench = create<WorkbenchState>((set, get) => {
           return { content: resolved, fromCache: true };
         }
         return { error: err instanceof Error ? err.message : String(err) };
+      }
+    },
+
+    async batchFetchDocsFromArchive(relPaths) {
+      const cleanPaths = Array.from(
+        new Set(relPaths.map(normalizeDocRelPath).filter((p) => isMarkdownDocPath(p))),
+      );
+      if (cleanPaths.length === 0) {
+        return { fetched: {} };
+      }
+      const config = get().syncConfig;
+      if (!isSyncConfigured(config)) {
+        return { fetched: {}, fallbackReason: `尚未配置 ${providerLabelOf(config)} 同步` };
+      }
+      try {
+        const client = createRemoteClient(config, createTransport(config.provider));
+        if (typeof client.downloadArchiveZip !== 'function') {
+          return { fetched: {}, fallbackReason: '当前数据源不支持归档批量下载' };
+        }
+        const zipBytes = await client.downloadArchiveZip(config.branch || 'main');
+        const extracted = await extractDocsMarkdownFromZip(zipBytes, new Set(cleanPaths));
+        const entries = Object.entries(extracted);
+        if (entries.length === 0) {
+          return { fetched: {}, fallbackReason: '归档中未提取到目标文档' };
+        }
+
+        const now = Date.now();
+        const prevState = get().syncState;
+        const pendingSet = new Set((prevState.pendingLinkCheck ?? []).map((p) => p.relPath));
+        const nextLinkIndex: Record<string, string[]> = { ...(prevState.linkIndex ?? {}) };
+        const fetched: Record<string, string> = {};
+        let linkIndexDirty = false;
+
+        for (const [relPath, rawText] of entries) {
+          const existing = await getCachedDoc(relPath);
+          // 保护本地尚未推送的脏编辑，不用远端归档覆盖
+          if (existing?.dirty) {
+            fetched[relPath] = existing.content;
+            nextLinkIndex[relPath] = extractRelativeMdLinkTargets(relPath, existing.content);
+            linkIndexDirty = true;
+            continue;
+          }
+          const remoteSha = get().syncState.docsBaseShas[relPath] ?? undefined;
+          const entry = {
+            relPath,
+            content: rawText,
+            updatedAt: now,
+            sha: remoteSha,
+            baseSha: remoteSha,
+            dirty: false,
+          } as const;
+          if (pendingSet.has(relPath)) {
+            const resolved = await resolvePendingLinkCheck(relPath, entry);
+            if (resolved === rawText) {
+              await setCachedDoc(entry);
+            }
+            fetched[relPath] = resolved;
+            nextLinkIndex[relPath] = extractRelativeMdLinkTargets(relPath, resolved);
+            linkIndexDirty = true;
+          } else {
+            await setCachedDoc(entry);
+            fetched[relPath] = rawText;
+            nextLinkIndex[relPath] = extractRelativeMdLinkTargets(relPath, rawText);
+            linkIndexDirty = true;
+          }
+        }
+
+        if (linkIndexDirty) {
+          const latestState = get().syncState;
+          const mergedLinkIndex: Record<string, string[]> = {
+            ...(latestState.linkIndex ?? {}),
+            ...nextLinkIndex,
+          };
+          const nextState: SyncState = { ...latestState, linkIndex: mergedLinkIndex };
+          set({ syncState: nextState });
+          await saveSyncState(nextState);
+        }
+
+        return { fetched };
+      } catch (err) {
+        return {
+          fetched: {},
+          fallbackReason: err instanceof Error ? err.message : String(err),
+        };
       }
     },
 

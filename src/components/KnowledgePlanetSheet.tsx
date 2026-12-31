@@ -789,6 +789,7 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
   const syncState = useWorkbench((s) => s.syncState);
   const syncConfig = useWorkbench((s) => s.syncConfig);
   const readDocContent = useWorkbench((s) => s.readDocContent);
+  const batchFetchDocsFromArchive = useWorkbench((s) => s.batchFetchDocsFromArchive);
   const showToast = useWorkbench((s) => s.showToast);
 
   const [cachedDocs, setCachedDocs] = useState<Record<string, string>>({});
@@ -804,6 +805,7 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
   const [zoomPercent, setZoomPercent] = useState(100);
   const [selectedNode, setSelectedNode] = useState<PlanetLayoutNode | null>(null);
   const [scanning, setScanning] = useState(false);
+  const [scanMode, setScanMode] = useState<'idle' | 'archive' | 'single'>('idle');
   const [scanProgress, setScanProgress] = useState<{ done: number; total: number }>({ done: 0, total: 0 });
   /** 用户是否请求横屏（本页是应用内唯一允许横屏的页面） */
   const [landscapeRequested, setLandscapeRequested] = useState(false);
@@ -1967,54 +1969,74 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
     scanAbortRef.current = false;
     setScanning(true);
     setScanProgress({ done: 0, total: targets.length });
-    let done = 0;
-    let failed = 0;
-    let consecutiveFailed = 0;
-    let rateLimited = false;
-    let cursor = 0;
-    const CONCURRENCY = 2;
-    const MAX_CONSECUTIVE_FAIL = 5;
-
-    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-    const isRateLimitErr = (msg?: string) =>
-      !!msg && /429|403|rate|limit|too many|频繁|限流|超限/i.test(msg);
-
-    const worker = async () => {
-      while (cursor < targets.length && !scanAbortRef.current && !rateLimited) {
-        const idx = cursor;
-        cursor += 1;
-        const relPath = targets[idx];
-        let res = await readDocContent(relPath);
-
-        // 命中远端限流时退避重试一次，避免盲目高频轰炸 Gitee OpenAPI
-        if (!('content' in res) && !scanAbortRef.current && isRateLimitErr(res.error)) {
-          await sleep(1800);
-          if (!scanAbortRef.current && !rateLimited) {
-            res = await readDocContent(relPath);
-          }
-        }
-
-        if ('content' in res) {
-          consecutiveFailed = 0;
-          setCachedDocs((prev) => ({ ...prev, [relPath]: res.content }));
-        } else {
-          failed += 1;
-          consecutiveFailed += 1;
-          if (consecutiveFailed >= MAX_CONSECUTIVE_FAIL) {
-            rateLimited = true;
-          }
-        }
-        done += 1;
-        setScanProgress({ done, total: targets.length });
-
-        // 温和节流（约 120ms/篇），降低触发 Gitee 瞬时频率限制的概率
-        if (!scanAbortRef.current && !rateLimited && cursor < targets.length) {
-          await sleep(120);
-        }
-      }
-    };
 
     try {
+      // 未缓存文档 >= 8 篇时，优先 1 次 HTTP 下载仓库 ZIP 归档包内存解压，彻底根治 Gitee 限流
+      if (targets.length >= 8) {
+        setScanMode('archive');
+        const archiveRes = await batchFetchDocsFromArchive(targets);
+        if (scanAbortRef.current) {
+          showToast('已停止扫描');
+          return;
+        }
+        const archiveCount = Object.keys(archiveRes.fetched).length;
+        if (archiveCount > 0) {
+          setCachedDocs((prev) => ({ ...prev, ...archiveRes.fetched }));
+          setScanProgress({ done: archiveCount, total: targets.length });
+          showToast(`归档极速建图完成，本次补全 ${archiveCount} 篇文档航线`, 'ok');
+          return;
+        }
+        // 归档接口不可用或未命中目标时，自动无缝回退到温和节流逐篇扫描
+      }
+
+      setScanMode('single');
+      let done = 0;
+      let failed = 0;
+      let consecutiveFailed = 0;
+      let rateLimited = false;
+      let cursor = 0;
+      const CONCURRENCY = 2;
+      const MAX_CONSECUTIVE_FAIL = 5;
+
+      const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+      const isRateLimitErr = (msg?: string) =>
+        !!msg && /429|403|rate|limit|too many|频繁|限流|超限/i.test(msg);
+
+      const worker = async () => {
+        while (cursor < targets.length && !scanAbortRef.current && !rateLimited) {
+          const idx = cursor;
+          cursor += 1;
+          const relPath = targets[idx];
+          let res = await readDocContent(relPath);
+
+          // 命中远端限流时退避重试一次，避免盲目高频轰炸 Gitee OpenAPI
+          if (!('content' in res) && !scanAbortRef.current && isRateLimitErr(res.error)) {
+            await sleep(1800);
+            if (!scanAbortRef.current && !rateLimited) {
+              res = await readDocContent(relPath);
+            }
+          }
+
+          if ('content' in res) {
+            consecutiveFailed = 0;
+            setCachedDocs((prev) => ({ ...prev, [relPath]: res.content }));
+          } else {
+            failed += 1;
+            consecutiveFailed += 1;
+            if (consecutiveFailed >= MAX_CONSECUTIVE_FAIL) {
+              rateLimited = true;
+            }
+          }
+          done += 1;
+          setScanProgress({ done, total: targets.length });
+
+          // 温和节流（约 120ms/篇），降低触发 Gitee 瞬时频率限制的概率
+          if (!scanAbortRef.current && !rateLimited && cursor < targets.length) {
+            await sleep(120);
+          }
+        }
+      };
+
       await Promise.all(
         Array.from({ length: Math.min(CONCURRENCY, targets.length) }, () => worker()),
       );
@@ -2036,8 +2058,9 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
       }
     } finally {
       setScanning(false);
+      setScanMode('idle');
     }
-  }, [readDocContent, scanning, showToast, syncConfig.repo, syncConfig.token, uncachedMdPaths]);
+  }, [batchFetchDocsFromArchive, readDocContent, scanning, showToast, syncConfig.repo, syncConfig.token, uncachedMdPaths]);
 
   /** 搜索候选列表 */
   const searchResults = useMemo(() => {
@@ -2153,7 +2176,9 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
               }}
             >
               {scanning
-                ? `扫描中 ${scanProgress.done}/${scanProgress.total}…`
+                ? scanMode === 'archive'
+                  ? '正在打包拉取远端文档…'
+                  : `扫描中 ${scanProgress.done}/${scanProgress.total}…`
                 : `${visibleCount} 星球 · ${graph.edges.length} 航线${
                     uncachedMdPaths.length > 0 ? ` · ${uncachedMdPaths.length} 篇待扫描` : ''
                   }`}
@@ -2501,7 +2526,9 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
             )}
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {scanning
-                ? `正在扫描构建星图 ${scanProgress.done}/${scanProgress.total} · 点击停止`
+                ? scanMode === 'archive'
+                  ? '正在打包拉取远端文档…'
+                  : `正在扫描构建星图 ${scanProgress.done}/${scanProgress.total} · 点击停止`
                 : `发现 ${uncachedMdPaths.length} 篇未关联文档 · 点击扫描构建星图`}
             </span>
           </button>

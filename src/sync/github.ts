@@ -360,4 +360,24 @@ export class GitHubClient implements RemoteClient {
     }
     return out;
   }
+
+  /** 单次请求下载指定分支/引用的仓库 ZIP 归档包 */
+  async downloadArchiveZip(ref: string): Promise<Uint8Array> {
+    const resp = await this.transport.request({
+      method: 'GET',
+      path: `${this.repoPath}/zipball/${encodeURIComponent(ref)}`,
+      headers: {
+        ...this.authHeaders(),
+        Accept: 'application/vnd.github+json, application/zip, */*',
+      },
+      responseType: 'bytes',
+    });
+    if (!resp.ok) {
+      throw mapRemoteHttpError('github', resp.status, resp.data, `HTTP ${resp.status}`, resp.headers);
+    }
+    if (!(resp.data instanceof Uint8Array) || resp.data.byteLength === 0) {
+      throw new SyncError('server', resp.status, 'GitHub 归档响应不是有效的 ZIP 二进制数据');
+    }
+    return resp.data;
+  }
 }

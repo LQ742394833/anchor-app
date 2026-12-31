@@ -1,13 +1,13 @@
-import { useRef, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { CalendarClock, Check, RotateCcw } from 'lucide-react';
 import { tapHaptic } from '@/lib/haptics';
 
 export interface SwipeableTaskRowProps {
   /** 当前任务是否已完成（控制右滑底衬文案为「完成 / 重开」） */
   done: boolean;
-  /** 右滑超过阈值（> 64px）松手触发 */
+  /** 点击右滑露出的「完成 / 重开」按钮确认后触发 */
   onToggleDone: () => void;
-  /** 左滑超过阈值（< -64px）松手触发（不传则仅允许右滑） */
+  /** 点击左滑露出的「改期」按钮确认后触发（不传则仅允许右滑） */
   onReschedule?: () => void;
   /** 右滑动作标签覆盖 */
   rightSwipeLabel?: string;
@@ -18,11 +18,12 @@ export interface SwipeableTaskRowProps {
   children: ReactNode;
 }
 
-const SWIPE_THRESHOLD = 64;
+const ACTION_WIDTH = 88;
+const OPEN_THRESHOLD = 46;
 const VERTICAL_UNLOCK_PX = 8;
 const HORIZONTAL_LOCK_PX = 10;
-const MAX_OFFSET_PX = 104;
-const RETURN_TRANSITION = 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)';
+const MAX_OFFSET_PX = 116;
+const SETTLE_TRANSITION = 'transform 320ms cubic-bezier(0.22, 1, 0.36, 1)';
 
 function isReducedMotion(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
@@ -35,21 +36,21 @@ function isPurePrintSkin(): boolean {
   return typeof document !== 'undefined' && document.documentElement.dataset.skin === 'pure-print';
 }
 
-/** 超过阈值后施加柔和橡皮筋阻尼 */
-function applyRubberBand(raw: number): number {
+/** 柔和阻尼曲线：0.78× 跟手阻尼 + 超过停靠宽后的橡皮筋缓冲，滑动更沉稳丝滑 */
+function applySilkyDrag(raw: number): number {
   const sign = raw < 0 ? -1 : 1;
-  const abs = Math.abs(raw);
-  if (abs <= 76) return raw;
-  return sign * Math.min(MAX_OFFSET_PX, 76 + (abs - 76) * 0.28);
+  const damped = Math.abs(raw) * 0.78;
+  if (damped <= ACTION_WIDTH) return sign * damped;
+  return sign * Math.min(MAX_OFFSET_PX, ACTION_WIDTH + (damped - ACTION_WIDTH) * 0.22);
 }
 
 /**
- * 可复用移动端任务行横向滑动手势容器：
+ * 可复用移动端任务行横向滑动操作抽屉（二次确认防误触）：
  * - 严格方向锁：纵向位移超过 8px 立即放行原生垂直滚动，不与列表滚动冲突；
  * - 仅响应触摸 / 触控笔（pointerType !== 'mouse'），桌面端鼠标点击与选择完全不受影响；
- * - 右滑 > 64px：露出左侧绿色「完成 / 重开」操作底衬，过阈值震动一次，松手触发 onToggleDone；
- * - 左滑 < -64px：露出右侧琥珀色「改期」操作底衬，过阈值震动一次，松手触发 onReschedule；
- * - 拖拽全程直接操作 DOM Ref，零 React 逐帧重渲染，松手 220ms 平滑回位；
+ * - 右滑松手：平滑停靠露出左侧绿色「完成 / 重开」按钮，点击按钮二次确认后执行 onToggleDone；
+ * - 左滑松手：平滑停靠露出右侧琥珀色「改期」按钮，点击按钮二次确认后执行 onReschedule；
+ * - 展开状态下轻点卡片主体或反向轻划即可丝滑合上，绝不误触发详情或动作；
  * - 完整适配 pure-print 墨水屏退化与 prefers-reduced-motion。
  */
 export function SwipeableTaskRow({
@@ -61,9 +62,10 @@ export function SwipeableTaskRow({
   borderRadius = 12,
   children,
 }: SwipeableTaskRowProps) {
+  const [openSide, setOpenSide] = useState<'none' | 'left' | 'right'>('none');
   const fgRef = useRef<HTMLDivElement | null>(null);
-  const leftBgRef = useRef<HTMLDivElement | null>(null);
-  const rightBgRef = useRef<HTMLDivElement | null>(null);
+  const leftBgRef = useRef<HTMLButtonElement | null>(null);
+  const rightBgRef = useRef<HTMLButtonElement | null>(null);
   const leftBadgeRef = useRef<HTMLDivElement | null>(null);
   const rightBadgeRef = useRef<HTMLDivElement | null>(null);
 
@@ -72,6 +74,7 @@ export function SwipeableTaskRow({
     pointerId: number;
     startX: number;
     startY: number;
+    baseOffset: number;
     lock: 'none' | 'x' | 'y';
     dx: number;
     crossed: boolean;
@@ -82,6 +85,7 @@ export function SwipeableTaskRow({
     pointerId: -1,
     startX: 0,
     startY: 0,
+    baseOffset: 0,
     lock: 'none',
     dx: 0,
     crossed: false,
@@ -102,8 +106,7 @@ export function SwipeableTaskRow({
 
     const showRight = dx > 1;
     const showLeft = dx < -1 && !!onReschedule;
-    const progress = Math.min(1, Math.abs(dx) / SWIPE_THRESHOLD);
-    const ready = Math.abs(dx) >= SWIPE_THRESHOLD;
+    const progress = Math.min(1, Math.abs(dx) / ACTION_WIDTH);
 
     if (leftBg) {
       leftBg.style.opacity = showRight ? Math.min(1, 0.25 + progress * 0.75).toFixed(2) : '0';
@@ -118,7 +121,7 @@ export function SwipeableTaskRow({
       }
     }
     if (leftBadge) {
-      const scale = ready ? 1.08 : 0.86 + progress * 0.14;
+      const scale = 0.84 + progress * 0.16;
       leftBadge.style.transform = `scale(${scale.toFixed(3)})`;
     }
 
@@ -135,33 +138,43 @@ export function SwipeableTaskRow({
       }
     }
     if (rightBadge) {
-      const scale = ready ? 1.08 : 0.86 + progress * 0.14;
+      const scale = 0.84 + progress * 0.16;
       rightBadge.style.transform = `scale(${scale.toFixed(3)})`;
     }
   };
 
-  const resetSwipe = () => {
+  const settleTo = (targetSide: 'none' | 'left' | 'right') => {
+    const targetX =
+      targetSide === 'right'
+        ? ACTION_WIDTH
+        : targetSide === 'left' && onReschedule
+          ? -ACTION_WIDTH
+          : 0;
     const fg = fgRef.current;
     const reduced = isReducedMotion();
     if (fg) {
-      fg.style.transition = reduced ? 'none' : RETURN_TRANSITION;
-      fg.style.transform = 'translate3d(0px, 0, 0)';
+      fg.style.transition = reduced ? 'none' : SETTLE_TRANSITION;
     }
-    if (leftBgRef.current) leftBgRef.current.style.opacity = '0';
-    if (rightBgRef.current) rightBgRef.current.style.opacity = '0';
+    gestureRef.current.dx = targetX;
+    paintSwipe(targetX, isPurePrintSkin());
+    setOpenSide(targetX > 0 ? 'right' : targetX < 0 ? 'left' : 'none');
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    // 桌面端鼠标点击与框选不受横向滑动拦截影响
     if (e.pointerType === 'mouse') return;
+    // 若点击的是已露出的操作按钮，交给按钮自身 onClick 处理，不抢占
+    const targetEl = e.target as HTMLElement | null;
+    if (targetEl?.closest('[data-swipe-action="true"]')) return;
+
     const g = gestureRef.current;
     g.active = true;
     g.pointerId = e.pointerId;
     g.startX = e.clientX;
     g.startY = e.clientY;
+    g.baseOffset = openSide === 'right' ? ACTION_WIDTH : openSide === 'left' ? -ACTION_WIDTH : 0;
     g.lock = 'none';
-    g.dx = 0;
-    g.crossed = false;
+    g.dx = g.baseOffset;
+    g.crossed = openSide !== 'none';
     g.purePrint = isPurePrintSkin();
   };
 
@@ -169,19 +182,17 @@ export function SwipeableTaskRow({
     const g = gestureRef.current;
     if (!g.active || e.pointerId !== g.pointerId) return;
 
-    const rawDx = e.clientX - g.startX;
-    const rawDy = e.clientY - g.startY;
+    const rawDeltaX = e.clientX - g.startX;
+    const rawDeltaY = e.clientY - g.startY;
 
     if (g.lock === 'none') {
-      // 严格方向锁：纵向滚动超过 8px 立即放行垂直滚动
-      if (Math.abs(rawDy) > VERTICAL_UNLOCK_PX) {
+      if (Math.abs(rawDeltaY) > VERTICAL_UNLOCK_PX) {
         g.lock = 'y';
         g.active = false;
         return;
       }
-      if (Math.abs(rawDx) > HORIZONTAL_LOCK_PX && Math.abs(rawDx) > Math.abs(rawDy) * 1.25) {
-        // 若未配置左滑回调且向左滑，不抢占手势
-        if (rawDx < 0 && !onReschedule) {
+      if (Math.abs(rawDeltaX) > HORIZONTAL_LOCK_PX && Math.abs(rawDeltaX) > Math.abs(rawDeltaY) * 1.25) {
+        if (g.baseOffset === 0 && rawDeltaX < 0 && !onReschedule) {
           g.lock = 'y';
           g.active = false;
           return;
@@ -200,11 +211,12 @@ export function SwipeableTaskRow({
 
     if (g.lock !== 'x') return;
 
-    const clampedRaw = !onReschedule && rawDx < 0 ? 0 : rawDx;
-    const nextDx = applyRubberBand(clampedRaw);
+    const rawTotal = g.baseOffset / 0.78 + rawDeltaX;
+    const clampedRaw = !onReschedule && rawTotal < 0 ? 0 : rawTotal;
+    const nextDx = applySilkyDrag(clampedRaw);
     g.dx = nextDx;
 
-    const nowCrossed = Math.abs(nextDx) >= SWIPE_THRESHOLD;
+    const nowCrossed = Math.abs(nextDx) >= OPEN_THRESHOLD;
     if (nowCrossed && !g.crossed) {
       g.crossed = true;
       tapHaptic();
@@ -223,8 +235,6 @@ export function SwipeableTaskRow({
     g.active = false;
     g.pointerId = -1;
     g.lock = 'none';
-    g.dx = 0;
-    g.crossed = false;
 
     if (!wasHorizontal) return;
 
@@ -234,15 +244,21 @@ export function SwipeableTaskRow({
       // 忽略释放异常
     }
 
-    // 拦截松手后的合成 click，防止滑动操作误触发打开任务详情抽屉
+    // 拦截松手后的合成 click，防止滑动操作误触发打开任务详情
     g.suppressClickUntil = Date.now() + 320;
-    resetSwipe();
 
-    if (cancelled) return;
-    if (finalDx > SWIPE_THRESHOLD) {
-      onToggleDone();
-    } else if (finalDx < -SWIPE_THRESHOLD && onReschedule) {
-      onReschedule();
+    if (cancelled) {
+      settleTo('none');
+      return;
+    }
+
+    // 松手后仅平滑停靠露出确认按钮，绝不直接触发动作！
+    if (finalDx >= OPEN_THRESHOLD) {
+      settleTo('right');
+    } else if (finalDx <= -OPEN_THRESHOLD && onReschedule) {
+      settleTo('left');
+    } else {
+      settleTo('none');
     }
   };
 
@@ -262,29 +278,51 @@ export function SwipeableTaskRow({
       onPointerUp={(e) => finishGesture(e, false)}
       onPointerCancel={(e) => finishGesture(e, true)}
       onClickCapture={(e) => {
+        const targetEl = e.target as HTMLElement | null;
+        if (targetEl?.closest('[data-swipe-action="true"]')) return;
         if (Date.now() < gestureRef.current.suppressClickUntil) {
           e.stopPropagation();
           e.preventDefault();
+          return;
+        }
+        // 展开状态下轻点卡片主体先平滑合上，不误开详情
+        if (openSide !== 'none') {
+          e.stopPropagation();
+          e.preventDefault();
+          settleTo('none');
         }
       }}
     >
-      {/* 左侧操作底衬（右滑露出：绿色完成 / 重开） */}
-      <div
+      {/* 左侧操作按钮（右滑停靠露出：点击二次确认完成 / 重开） */}
+      <button
         ref={leftBgRef}
-        aria-hidden="true"
+        type="button"
+        data-swipe-action="true"
+        tabIndex={openSide === 'right' ? 0 : -1}
+        aria-label={completeText}
+        onClick={(e) => {
+          e.stopPropagation();
+          tapHaptic();
+          settleTo('none');
+          onToggleDone();
+        }}
         style={{
           position: 'absolute',
-          inset: 0,
+          left: 0,
+          top: 0,
+          bottom: 0,
+          width: ACTION_WIDTH,
+          border: 0,
           borderRadius,
           background: 'var(--status-green)',
           color: '#ffffff',
           display: 'flex',
           alignItems: 'center',
-          justifyContent: 'flex-start',
-          paddingLeft: 16,
+          justifyContent: 'center',
           opacity: 0,
-          pointerEvents: 'none',
-          transition: 'opacity 140ms ease',
+          cursor: 'pointer',
+          pointerEvents: openSide === 'right' ? 'auto' : 'none',
+          transition: 'opacity 180ms ease',
         }}
       >
         <div
@@ -292,35 +330,48 @@ export function SwipeableTaskRow({
           style={{
             display: 'inline-flex',
             alignItems: 'center',
-            gap: 5,
+            gap: 4,
             fontSize: 'calc(12.5px * var(--fs))',
             fontWeight: 700,
-            transition: 'transform 140ms var(--ease)',
+            transition: 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
           }}
         >
           {done ? <RotateCcw size={15} strokeWidth={2.3} /> : <Check size={16} strokeWidth={2.6} />}
           <span>{completeText}</span>
         </div>
-      </div>
+      </button>
 
-      {/* 右侧操作底衬（左滑露出：琥珀色改期） */}
+      {/* 右侧操作按钮（左滑停靠露出：点击二次确认改期） */}
       {onReschedule && (
-        <div
+        <button
           ref={rightBgRef}
-          aria-hidden="true"
+          type="button"
+          data-swipe-action="true"
+          tabIndex={openSide === 'left' ? 0 : -1}
+          aria-label={leftSwipeLabel}
+          onClick={(e) => {
+            e.stopPropagation();
+            tapHaptic();
+            settleTo('none');
+            onReschedule();
+          }}
           style={{
             position: 'absolute',
-            inset: 0,
+            right: 0,
+            top: 0,
+            bottom: 0,
+            width: ACTION_WIDTH,
+            border: 0,
             borderRadius,
             background: 'var(--status-orange)',
             color: '#ffffff',
             display: 'flex',
             alignItems: 'center',
-            justifyContent: 'flex-end',
-            paddingRight: 16,
+            justifyContent: 'center',
             opacity: 0,
-            pointerEvents: 'none',
-            transition: 'opacity 140ms ease',
+            cursor: 'pointer',
+            pointerEvents: openSide === 'left' ? 'auto' : 'none',
+            transition: 'opacity 180ms ease',
           }}
         >
           <div
@@ -328,16 +379,16 @@ export function SwipeableTaskRow({
             style={{
               display: 'inline-flex',
               alignItems: 'center',
-              gap: 5,
+              gap: 4,
               fontSize: 'calc(12.5px * var(--fs))',
               fontWeight: 700,
-              transition: 'transform 140ms var(--ease)',
+              transition: 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
             }}
           >
-            <span>{leftSwipeLabel}</span>
             <CalendarClock size={15} strokeWidth={2.2} />
+            <span>{leftSwipeLabel}</span>
           </div>
-        </div>
+        </button>
       )}
 
       {/* 前景任务卡片层 */}

@@ -122,6 +122,8 @@ export interface RemoteClient {
   deleteFile(path: string, opts: { branch: string; message: string; sha: string }): Promise<void>;
   /** 增量拉取 (fromSha, toSha] 区间的提交及变更文件，按提交时间升序返回 */
   getCommits(fromSha: string | null, toSha: string): Promise<RemoteCommitInfo[]>;
+  /** 可选：单次请求下载仓库分支 ZIP 归档包（用于知识星球批量拉取文档，避免逐篇限流） */
+  downloadArchiveZip?(ref: string): Promise<Uint8Array>;
 }
 
 /** UTF-8 文本编码为 Base64（分片拼接，避免大文件触发 String.fromCharCode 参数上限） */

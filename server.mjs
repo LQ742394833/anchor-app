@@ -111,7 +111,7 @@ async function handleGiteeProxy(request) {
   if (contentType) forwardHeaders.set('content-type', contentType);
   const auth = request.headers.get('authorization');
   if (auth) forwardHeaders.set('authorization', auth);
-  forwardHeaders.set('accept', 'application/json');
+  forwardHeaders.set('accept', request.headers.get('accept') || 'application/json');
   forwardHeaders.set('user-agent', 'Anchor-Mobile-PWA/1.0');
 
   const init = { method: request.method, headers: forwardHeaders, redirect: 'follow' };

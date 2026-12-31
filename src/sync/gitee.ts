@@ -279,4 +279,22 @@ export class GiteeClient implements RemoteClient {
     }
     return out;
   }
+
+  /** 单次请求下载指定分支的仓库 ZIP 归档包 */
+  async downloadArchiveZip(ref: string): Promise<Uint8Array> {
+    const resp = await this.transport.request({
+      method: 'GET',
+      path: `repos/${this.opts.owner}/${this.opts.repo}/zipball`,
+      query: { ref, access_token: this.opts.token },
+      headers: { Accept: 'application/zip, */*' },
+      responseType: 'bytes',
+    });
+    if (!resp.ok) {
+      throw toSyncError(resp.status, resp.data, `HTTP ${resp.status}`);
+    }
+    if (!(resp.data instanceof Uint8Array) || resp.data.byteLength === 0) {
+      throw new SyncError('server', resp.status, 'Gitee 归档响应不是有效的 ZIP 二进制数据');
+    }
+    return resp.data;
+  }
 }

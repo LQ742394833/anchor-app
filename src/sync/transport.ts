@@ -29,6 +29,8 @@ export interface TransportRequest {
   headers?: Record<string, string>;
   /** JSON 请求体 */
   body?: unknown;
+  /** 响应解码模式：默认 json，下载 ZIP 归档等二进制内容时传 bytes 返回 Uint8Array */
+  responseType?: 'json' | 'bytes';
 }
 
 /** 单次响应描述 */
@@ -80,6 +82,42 @@ async function readBody(resp: Response): Promise<unknown> {
   } catch {
     return { message: text.slice(0, 300) };
   }
+}
+
+/** 根据 responseType 解析 fetch 响应：成功且为 bytes 返回 Uint8Array，错误态仍按 JSON/文本解析报错信息 */
+async function readFetchResponseData(
+  resp: Response,
+  responseType?: 'json' | 'bytes',
+): Promise<unknown> {
+  if (responseType === 'bytes' && resp.ok) {
+    return new Uint8Array(await resp.arrayBuffer());
+  }
+  return readBody(resp);
+}
+
+/** 将 Base64 字符串解码为 Uint8Array（CapacitorHttp 二进制响应转换用） */
+function decodeBase64ToBytes(raw: string): Uint8Array {
+  const binary = atob(raw.replace(/\s+/g, ''));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+/** 解析 CapacitorHttp 响应体（bytes 模式下兼容 Uint8Array / ArrayBuffer / base64 字符串） */
+function parseCapacitorData(
+  raw: unknown,
+  ok: boolean,
+  responseType?: 'json' | 'bytes',
+): unknown {
+  if (responseType === 'bytes' && ok) {
+    if (raw instanceof Uint8Array) return raw;
+    if (raw instanceof ArrayBuffer) return new Uint8Array(raw);
+    if (typeof raw === 'string') return decodeBase64ToBytes(raw);
+    return new Uint8Array(0);
+  }
+  return typeof raw === 'string' ? safeParse(raw) : raw;
 }
 
 function safeParse(text: string): unknown {
@@ -159,7 +197,7 @@ export class ProxyTransport implements HttpTransport {
         `网络请求失败：${err instanceof Error ? err.message : String(err)}`,
       );
     }
-    const data = await readBody(resp);
+    const data = await readFetchResponseData(resp, req.responseType);
     const headers: Record<string, string> = {};
     resp.headers.forEach((value, key) => {
       headers[key.toLowerCase()] = value;
@@ -175,6 +213,7 @@ interface CapacitorHttpLike {
     method: string;
     headers?: Record<string, string>;
     data?: unknown;
+    responseType?: 'arraybuffer' | 'blob' | 'json' | 'text' | 'document';
   }) => Promise<{ status: number; data: unknown; headers?: Record<string, string> }>;
 }
 
@@ -226,11 +265,13 @@ export class DirectTransport implements HttpTransport {
           method: req.method,
           headers,
           data: req.body,
+          ...(req.responseType === 'bytes' ? { responseType: 'arraybuffer' as const } : {}),
         });
-        const data = typeof resp.data === 'string' ? safeParse(resp.data) : resp.data;
+        const ok = resp.status >= 200 && resp.status < 300;
+        const data = parseCapacitorData(resp.data, ok, req.responseType);
         return {
           status: resp.status,
-          ok: resp.status >= 200 && resp.status < 300,
+          ok,
           data,
           headers: normalizeResponseHeaders(resp.headers),
         };
@@ -256,7 +297,7 @@ export class DirectTransport implements HttpTransport {
         `网络请求失败：${err instanceof Error ? err.message : String(err)}`,
       );
     }
-    const data = await readBody(resp);
+    const data = await readFetchResponseData(resp, req.responseType);
     const responseHeaders: Record<string, string> = {};
     resp.headers.forEach((value, key) => {
       responseHeaders[key.toLowerCase()] = value;
@@ -284,11 +325,13 @@ export class CapacitorTransport implements HttpTransport {
         method: req.method,
         headers: mergeRequestHeaders(req.headers, req.body !== undefined),
         data: req.body,
+        ...(req.responseType === 'bytes' ? { responseType: 'arraybuffer' as const } : {}),
       });
-      const data = typeof resp.data === 'string' ? safeParse(resp.data) : resp.data;
+      const ok = resp.status >= 200 && resp.status < 300;
+      const data = parseCapacitorData(resp.data, ok, req.responseType);
       return {
         status: resp.status,
-        ok: resp.status >= 200 && resp.status < 300,
+        ok,
         data,
         headers: normalizeResponseHeaders(resp.headers),
       };

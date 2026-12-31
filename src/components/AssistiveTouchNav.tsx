@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import type { MobileTab } from '@/app-types';
 import type { BottomWaveNavItem } from '@/components/BottomWaveNav';
@@ -75,15 +75,12 @@ function easeOutExpo(t: number): number {
  * - 收起保持利落 240ms 缩放淡出回悬浮球；尊重 prefers-reduced-motion 与 pure-print 墨水屏退化。
  */
 export function AssistiveTouchNav({ items, activeTab, onSelect }: AssistiveTouchNavProps) {
-  const rawId = useId();
-  const glowFilterId = useMemo(
-    () => `m-assistive-glow-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`,
-    [rawId],
-  );
-
   const ballRef = useRef<HTMLDivElement | null>(null);
   const scrimRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const auraRef = useRef<HTMLDivElement | null>(null);
+  const orbitRef = useRef<HTMLDivElement | null>(null);
+  const innerOrbitRef = useRef<HTMLDivElement | null>(null);
   const discRef = useRef<HTMLDivElement | null>(null);
   const outerArc1Ref = useRef<SVGCircleElement | null>(null);
   const outerArc2Ref = useRef<SVGCircleElement | null>(null);
@@ -239,12 +236,25 @@ export function AssistiveTouchNav({ items, activeTab, onSelect }: AssistiveTouch
         in2.setAttribute('transform', `rotate(${(90 + innerRot).toFixed(1)} ${STAGE_CENTER} ${STAGE_CENTER})`);
       }
 
-      // 3) 244×244 毛玻璃圆盘在双环汇合中柔和浮现（scale 0.86 -> 1.0）
+      // 3) 244×244 毛玻璃圆盘 + 柔光外晕 + 双轨星晕环在双环汇合中柔和浮现（scale 0.86 -> 1.0）
       const dp = easeOutCubic(clamp01((t - 0.10) / 0.72));
       const disc = discRef.current;
       if (disc) {
         disc.style.opacity = dp.toFixed(2);
         disc.style.transform = `scale(${(0.86 + 0.14 * dp).toFixed(3)})`;
+      }
+      const aura = auraRef.current;
+      if (aura) {
+        aura.style.opacity = dp.toFixed(2);
+        aura.style.transform = `scale(${(0.90 + 0.10 * dp).toFixed(3)})`;
+      }
+      const orbit = orbitRef.current;
+      if (orbit) {
+        orbit.style.opacity = dp.toFixed(2);
+      }
+      const innerOrbit = innerOrbitRef.current;
+      if (innerOrbit) {
+        innerOrbit.style.opacity = dp.toFixed(2);
       }
 
       // 4) 中央 52×52 关闭键（×）：scale 0.35 -> 1.0 伴随 -135° -> 0° 逆向呼应螺旋旋出
@@ -288,6 +298,9 @@ export function AssistiveTouchNav({ items, activeTab, onSelect }: AssistiveTouch
     if (innerArc1Ref.current) innerArc1Ref.current.style.opacity = '0';
     if (innerArc2Ref.current) innerArc2Ref.current.style.opacity = '0';
     if (discRef.current) discRef.current.style.opacity = '0';
+    if (auraRef.current) auraRef.current.style.opacity = '0';
+    if (orbitRef.current) orbitRef.current.style.opacity = '0';
+    if (innerOrbitRef.current) innerOrbitRef.current.style.opacity = '0';
     if (centerBtnRef.current) centerBtnRef.current.style.opacity = '0';
     for (let i = 0; i < itemRefs.current.length; i++) {
       const el = itemRefs.current[i];
@@ -307,7 +320,9 @@ export function AssistiveTouchNav({ items, activeTab, onSelect }: AssistiveTouch
       cancelFxRaf();
       clearTuckTimer();
       st.open = open;
-      setMenuOpen(open);
+      startTransition(() => {
+        setMenuOpen(open);
+      });
 
       const { vw, vh } = getViewportSize();
 
@@ -549,24 +564,20 @@ export function AssistiveTouchNav({ items, activeTab, onSelect }: AssistiveTouch
         aria-hidden={!menuOpen}
         className="m-assistive-stage"
       >
+        {/* 方案 C：柔散氛围外晕 + 外圈逆转/内圈顺转双星轨与行星微光点（纯 GPU 合成层） */}
+        <div ref={auraRef} aria-hidden="true" className="m-assistive-aura" />
+        <div ref={orbitRef} aria-hidden="true" className="m-assistive-orbit" />
+
         {/* 内嵌 244×244 液态毛玻璃圆盘 */}
         <div ref={discRef} aria-hidden="true" className="m-assistive-disc" />
+        <div ref={innerOrbitRef} aria-hidden="true" className="m-assistive-orbit-inner" />
 
-        {/* 双环反向强调色发光弧线（外环 r=122 顺转 +42° / 内环 r=40 逆转 -78°） */}
+        {/* 双环反向强调色发光弧线（外环 r=122 顺转 +42° / 内环 r=40 逆转 -78°，使用 GPU drop-shadow 替代逐帧 SVG feGaussianBlur） */}
         <svg
           aria-hidden="true"
           className="m-assistive-svg"
           viewBox={`0 0 ${STAGE_SIZE} ${STAGE_SIZE}`}
         >
-          <defs>
-            <filter id={glowFilterId} x="-25%" y="-25%" width="150%" height="150%">
-              <feGaussianBlur stdDeviation="2.4" result="blur" />
-              <feMerge>
-                <feMergeNode in="blur" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
-          </defs>
           {/* 外环：顺时针双弧 */}
           <circle
             ref={outerArc1Ref}
@@ -578,7 +589,6 @@ export function AssistiveTouchNav({ items, activeTab, onSelect }: AssistiveTouch
             strokeWidth={2}
             strokeLinecap="round"
             transform={`rotate(-90 ${STAGE_CENTER} ${STAGE_CENTER})`}
-            filter={`url(#${glowFilterId})`}
             className="m-assistive-arc"
           />
           <circle
@@ -591,7 +601,6 @@ export function AssistiveTouchNav({ items, activeTab, onSelect }: AssistiveTouch
             strokeWidth={2}
             strokeLinecap="round"
             transform={`rotate(90 ${STAGE_CENTER} ${STAGE_CENTER})`}
-            filter={`url(#${glowFilterId})`}
             className="m-assistive-arc"
           />
           {/* 内环：水平镜像容器使正角旋转呈逆时针反方向 */}
@@ -606,7 +615,6 @@ export function AssistiveTouchNav({ items, activeTab, onSelect }: AssistiveTouch
               strokeWidth={1.6}
               strokeLinecap="round"
               transform={`rotate(-90 ${STAGE_CENTER} ${STAGE_CENTER})`}
-              filter={`url(#${glowFilterId})`}
               className="m-assistive-arc"
             />
             <circle
@@ -619,7 +627,6 @@ export function AssistiveTouchNav({ items, activeTab, onSelect }: AssistiveTouch
               strokeWidth={1.6}
               strokeLinecap="round"
               transform={`rotate(90 ${STAGE_CENTER} ${STAGE_CENTER})`}
-              filter={`url(#${glowFilterId})`}
               className="m-assistive-arc"
             />
           </g>

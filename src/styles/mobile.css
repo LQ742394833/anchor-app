@@ -329,15 +329,14 @@
     position: absolute;
     inset: 0;
     z-index: 1;
-    background: rgba(6, 10, 16, 0.24);
-    -webkit-backdrop-filter: blur(5px);
-    backdrop-filter: blur(5px);
+    background: rgba(6, 10, 16, 0.34);
     opacity: 0;
     pointer-events: none;
-    transition: opacity 380ms cubic-bezier(0.16, 1, 0.3, 1);
+    will-change: opacity;
+    transition: opacity 240ms cubic-bezier(0.16, 1, 0.3, 1);
   }
   :root[data-theme="dark"] .m-assistive-scrim {
-    background: rgba(6, 10, 16, 0.42);
+    background: rgba(6, 10, 16, 0.52);
   }
   .m-assistive-scrim.is-open {
     opacity: 1;
@@ -477,17 +476,95 @@
   .m-assistive-stage.is-open {
     pointer-events: auto;
   }
+  .m-assistive-aura {
+    position: absolute;
+    inset: -32px;
+    border-radius: 999px;
+    pointer-events: none;
+    opacity: 0;
+    will-change: transform, opacity;
+    background: radial-gradient(
+      circle,
+      color-mix(in srgb, var(--accent) 9%, transparent) 48%,
+      color-mix(in srgb, var(--accent) 3.5%, transparent) 66%,
+      transparent 86%
+    );
+  }
+  :root[data-theme="dark"] .m-assistive-aura {
+    background: radial-gradient(
+      circle,
+      color-mix(in srgb, var(--accent) 12%, transparent) 48%,
+      color-mix(in srgb, var(--accent) 4.5%, transparent) 66%,
+      transparent 86%
+    );
+  }
+  .m-assistive-orbit {
+    position: absolute;
+    inset: -6px;
+    border-radius: 999px;
+    border: 1px dashed color-mix(in srgb, var(--accent) 26%, transparent);
+    pointer-events: none;
+    opacity: 0;
+    will-change: transform, opacity;
+  }
+  .m-assistive-stage.is-open .m-assistive-orbit {
+    animation: m-assistive-orbit-spin 24s linear infinite reverse;
+  }
+  .m-assistive-orbit::after {
+    content: "";
+    position: absolute;
+    top: -3px;
+    left: 50%;
+    width: 5.5px;
+    height: 5.5px;
+    margin-left: -2.75px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 75%, transparent);
+  }
+  /* 内圈星轨（直径 80px，贴合 r=40 内环）与外圈反方向顺时针慢转，纯 GPU transform 合成零重绘 */
+  .m-assistive-orbit-inner {
+    position: absolute;
+    left: 88px;
+    top: 88px;
+    width: 80px;
+    height: 80px;
+    border-radius: 999px;
+    border: 1px dashed color-mix(in srgb, var(--accent) 22%, transparent);
+    pointer-events: none;
+    opacity: 0;
+    will-change: transform, opacity;
+  }
+  .m-assistive-stage.is-open .m-assistive-orbit-inner {
+    animation: m-assistive-orbit-spin 16s linear infinite;
+  }
+  .m-assistive-orbit-inner::after {
+    content: "";
+    position: absolute;
+    top: -2.25px;
+    left: 50%;
+    width: 4.5px;
+    height: 4.5px;
+    margin-left: -2.25px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 70%, transparent);
+  }
+  @keyframes m-assistive-orbit-spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
   .m-assistive-disc {
     position: absolute;
     inset: 6px;
     border-radius: 999px;
     background: color-mix(in srgb, var(--glass) 94%, var(--surface));
-    border: 1.4px solid color-mix(in srgb, var(--accent) 38%, var(--hairline));
-    -webkit-backdrop-filter: blur(28px) saturate(165%);
-    backdrop-filter: blur(28px) saturate(165%);
+    border: 1.4px solid color-mix(in srgb, var(--accent) 34%, var(--hairline));
+    -webkit-backdrop-filter: blur(18px) saturate(155%);
+    backdrop-filter: blur(18px) saturate(155%);
     box-shadow:
       0 20px 50px color-mix(in srgb, var(--text-1) 18%, transparent),
-      0 0 28px color-mix(in srgb, var(--accent) 18%, transparent),
+      0 0 18px color-mix(in srgb, var(--accent) 10%, transparent),
       inset 0 1.5px 0 rgba(255, 255, 255, 0.92);
     opacity: 0;
     will-change: transform, opacity;
@@ -496,7 +573,7 @@
   :root[data-theme="dark"] .m-assistive-disc {
     box-shadow:
       0 24px 60px rgba(0, 0, 0, 0.48),
-      0 0 34px color-mix(in srgb, var(--accent) 24%, transparent),
+      0 0 20px color-mix(in srgb, var(--accent) 13%, transparent),
       inset 0 1.5px 0 rgba(255, 255, 255, 0.28);
   }
   .m-assistive-svg {
@@ -506,6 +583,8 @@
     height: 256px;
     pointer-events: none;
     overflow: visible;
+    filter: drop-shadow(0 0 5px color-mix(in srgb, var(--accent) 65%, transparent));
+    will-change: opacity;
   }
   .m-assistive-arc {
     opacity: 0;
@@ -589,6 +668,12 @@
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
+  :root[data-skin="pure-print"] .m-assistive-aura,
+  :root[data-skin="pure-print"] .m-assistive-orbit,
+  :root[data-skin="pure-print"] .m-assistive-orbit-inner {
+    display: none;
+  }
+  :root[data-skin="pure-print"] .m-assistive-svg,
   :root[data-skin="pure-print"] .m-assistive-arc {
     filter: none !important;
   }
@@ -618,6 +703,10 @@
     }
   }
   @media (prefers-reduced-motion: reduce) {
+    .m-assistive-stage.is-open .m-assistive-orbit,
+    .m-assistive-stage.is-open .m-assistive-orbit-inner {
+      animation: none;
+    }
     .m-capsule-btn-inner,
     .m-assistive-ball,
     .m-assistive-ring,
@@ -1892,14 +1981,14 @@
   --m-nav-fab-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
   --m-nav-scroll-pb: calc(116px + env(safe-area-inset-bottom, 0px));
   --m-nav-review-pb: calc(136px + env(safe-area-inset-bottom, 0px));
-  --m-nav-pager-pb: calc(100px + env(safe-area-inset-bottom, 0px));
+  --m-nav-pager-pb: calc(74px + env(safe-area-inset-bottom, 0px));
   --m-nav-banner-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
 }
 :root[data-nav-style="assistive"] {
   --m-nav-fab-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
   --m-nav-scroll-pb: calc(82px + env(safe-area-inset-bottom, 0px));
   --m-nav-review-pb: calc(88px + env(safe-area-inset-bottom, 0px));
-  --m-nav-pager-pb: calc(24px + env(safe-area-inset-bottom, 0px));
+  --m-nav-pager-pb: calc(12px + env(safe-area-inset-bottom, 0px));
   --m-nav-banner-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
 }
 

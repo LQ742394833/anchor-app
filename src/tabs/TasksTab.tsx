@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type UIEvent } from 'react';
 import {
   ArrowRight,
   Bell,
@@ -36,6 +36,10 @@ import { SwipeableTaskRow } from '@/components/SwipeableTaskRow';
 import { TASK_STATUS_ORDER } from '@/domain/types';
 import { useReminderPermission } from '@/services/reminders';
 import { tapHaptic } from '@/lib/haptics';
+
+/** 待办列表/看板首屏渐进渲染批大小（避免 500+ 条任务一次挂载导致切换卡顿） */
+const INITIAL_VISIBLE_TASKS = 36;
+const LOAD_MORE_TASKS_BATCH = 48;
 
 /** 优先级颜色 token */
 const PRIO_COLOR: Record<number, string> = {
@@ -93,11 +97,9 @@ function BoardPager(props: {
   onIndexChange: (i: number) => void;
   /** 每页无障碍标签（如「待办」「进行中」/ 项目名） */
   pageLabels: string[];
-  /** 是否在底部圆点旁显示可点击的状态文字标签（状态看板开启） */
-  showStepLabels?: boolean;
   renderPage: (i: number) => ReactNode;
 }) {
-  const { count, index, onIndexChange, pageLabels, showStepLabels = false, renderPage } = props;
+  const { count, index, onIndexChange, pageLabels, renderPage } = props;
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   /** 各页横向缩放 / 透明度：由滚动位置直接写 DOM，不经过 React 重渲染（滚动每帧都触发） */
   const pageElsRef = useRef<Array<HTMLDivElement | null>>([]);
@@ -255,34 +257,42 @@ function BoardPager(props: {
           WebkitOverflowScrolling: 'touch',
         }}
       >
-        {Array.from({ length: count }, (_, i) => (
-          <div
-            key={i}
-            ref={(node) => {
-              pageElsRef.current[i] = node;
-            }}
-            role="group"
-            aria-label={pageLabels[i] ?? `第 ${i + 1} 页`}
-            style={{
-              flex: '0 0 100%',
-              width: '100%',
-              minWidth: 0,
-              height: '100%',
-              boxSizing: 'border-box',
-              scrollSnapAlign: 'center',
-              scrollSnapStop: 'always',
-              display: 'flex',
-              flexDirection: 'column',
-              padding: '0 16px',
-              willChange: 'transform, opacity',
-            }}
-          >
-            {renderPage(i)}
-          </div>
-        ))}
+        {Array.from({ length: count }, (_, i) => {
+          // 仅挂载当前页及左右邻页内容，远页用轻量占位避免 500+ 任务全列同时构建 DOM
+          const shouldRender = Math.abs(i - dotIndex) <= 1;
+          return (
+            <div
+              key={i}
+              ref={(node) => {
+                pageElsRef.current[i] = node;
+              }}
+              role="group"
+              aria-label={pageLabels[i] ?? `第 ${i + 1} 页`}
+              style={{
+                flex: '0 0 100%',
+                width: '100%',
+                minWidth: 0,
+                height: '100%',
+                boxSizing: 'border-box',
+                scrollSnapAlign: 'center',
+                scrollSnapStop: 'always',
+                display: 'flex',
+                flexDirection: 'column',
+                padding: '0 16px',
+                willChange: 'transform, opacity',
+              }}
+            >
+              {shouldRender ? (
+                renderPage(i)
+              ) : (
+                <div className="ap-card" style={{ flex: 1, minHeight: 0, opacity: 0.4 }} />
+              )}
+            </div>
+          );
+        })}
       </div>
 
-      {/* 底部页码索引：状态看板展示圆点 + 状态文字标签支持点击切换，项目看板保持紧凑圆点 */}
+      {/* 底部页码索引：统一紧凑圆点/胶囊点，贴近底栏以释放更大看板卡片空间 */}
       {count > 1 && (
         <div
           role="tablist"
@@ -292,57 +302,12 @@ function BoardPager(props: {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            flexWrap: 'wrap',
-            gap: showStepLabels ? 4 : 2,
-            padding: '4px 12px var(--m-nav-pager-pb, calc(100px + env(safe-area-inset-bottom, 0px)))',
+            gap: 2,
+            padding: '2px 12px var(--m-nav-pager-pb, calc(74px + env(safe-area-inset-bottom, 0px)))',
           }}
         >
           {Array.from({ length: count }, (_, i) => {
             const active = i === dotIndex;
-            const label = pageLabels[i] ?? `第 ${i + 1} 页`;
-            if (showStepLabels) {
-              return (
-                <button
-                  key={i}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  aria-label={`切换至${label}`}
-                  onClick={() => {
-                    tapHaptic();
-                    goTo(i);
-                  }}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 5,
-                    height: 26,
-                    padding: active ? '0 10px' : '0 7px',
-                    borderRadius: 999,
-                    border: 0,
-                    background: active ? 'var(--accent-soft)' : 'transparent',
-                    color: active ? 'var(--accent)' : 'var(--text-3)',
-                    fontSize: 'calc(11.5px * var(--fs))',
-                    fontWeight: active ? 650 : 500,
-                    cursor: 'pointer',
-                    transition: 'background 200ms var(--ease), color 200ms var(--ease), padding 200ms var(--ease)',
-                  }}
-                >
-                  <i
-                    aria-hidden="true"
-                    style={{
-                      display: 'block',
-                      width: active ? 12 : 5,
-                      height: 5,
-                      borderRadius: 999,
-                      background: active ? 'var(--accent)' : 'color-mix(in srgb, var(--text-4) 65%, transparent)',
-                      transition: 'width 200ms var(--ease), background 200ms var(--ease)',
-                    }}
-                  />
-                  <span>{label}</span>
-                </button>
-              );
-            }
             return (
               <button
                 key={i}
@@ -355,11 +320,11 @@ function BoardPager(props: {
                   goTo(i);
                 }}
                 style={{
-                  // 视觉 6px 高圆点 / 18px 胶囊，点击热区扩大到 32×24 便于拇指操作
+                  // 视觉 6px 高圆点 / 18px 胶囊，点击热区保持 28×20 便于拇指操作且不挤占卡片高度
                   display: 'grid',
                   placeItems: 'center',
                   width: 28,
-                  height: 24,
+                  height: 20,
                   border: 0,
                   background: 'transparent',
                   padding: 0,
@@ -439,6 +404,13 @@ export function TasksTab(props: {
   const [confirmRollOpen, setConfirmRollOpen] = useState(false);
   /** 快速改期面板当前目标任务（null 表示未打开） */
   const [rescheduleTask, setRescheduleTask] = useState<Task | null>(null);
+  /** 视图切换条本地即时状态：点击瞬间启动胶囊弹簧滑行，重列表切换走 startTransition 零阻塞 */
+  const [visualSubView, setVisualSubView] = useState<TaskSubView>(subView);
+  useEffect(() => {
+    setVisualSubView(subView);
+  }, [subView]);
+  /** 渐进渲染条数上限：首屏仅挂载前 36 条，滚到底部自动追加 48 条 */
+  const [visibleLimit, setVisibleLimit] = useState(INITIAL_VISIBLE_TASKS);
   /** 列表/看板滚动时右下角 FAB 平滑缩小半透明避让，停滚 ~320ms 恢复 */
   const [fabDimmed, setFabDimmed] = useState(false);
   const fabScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -451,6 +423,18 @@ export function TasksTab(props: {
       setFabDimmed(false);
     }, 320);
   }, []);
+
+  const handleProgressiveScroll = useCallback(
+    (e: UIEvent<HTMLDivElement>, totalCount: number) => {
+      handleScrollDodge();
+      if (visibleLimit >= totalCount) return;
+      const el = e.currentTarget;
+      if (el.scrollTop + el.clientHeight >= el.scrollHeight - 320) {
+        setVisibleLimit((prev) => (prev >= totalCount ? prev : Math.min(totalCount, prev + LOAD_MORE_TASKS_BATCH)));
+      }
+    },
+    [handleScrollDodge, visibleLimit],
+  );
 
   useEffect(() => {
     return () => {
@@ -489,7 +473,7 @@ export function TasksTab(props: {
         month += 1;
       }
     }
-    return { overdue, todayOpen, week, month, allOpen, done };
+    return { overdue, todayOpen, week, month, allOpen, all: tasks.length, done };
   }, [tasks, today, wEnd, mEnd]);
 
   /** 今日完成数（完成日在今天，与 PC Sidebar taskStats 同口径） */
@@ -573,6 +557,11 @@ export function TasksTab(props: {
   const handleProjectBoardIndexChange = useCallback((i: number) => {
     setProjectBoardIndex(i);
   }, []);
+
+  // 切换视图 / 筛选 / 看板页时重置首屏渐进条数，保证切换帧 DOM 轻量
+  useEffect(() => {
+    setVisibleLimit(INITIAL_VISIBLE_TASKS);
+  }, [subView, listFilter, projectFilter, q, boardIndex, projectBoardIndex]);
 
   /** 勾选完成：先置声呐动画标记，950ms 后移除（3 圈扩散与 PC apSonar 一致） */
   function handleToggleDone(task: Task) {
@@ -1030,7 +1019,7 @@ export function TasksTab(props: {
         <div style={{ height: 1, background: 'var(--hairline-soft)', flexShrink: 0 }} />
         <div
           className="m-scroll"
-          onScroll={handleScrollDodge}
+          onScroll={(e) => handleProgressiveScroll(e, colTasks.length)}
           style={{
             flex: 1,
             minHeight: 0,
@@ -1053,7 +1042,21 @@ export function TasksTab(props: {
               暂无任务
             </div>
           ) : (
-            colTasks.map((t) => renderTaskRow(t, true))
+            <>
+              {colTasks.slice(0, visibleLimit).map((t) => renderTaskRow(t, true))}
+              {colTasks.length > visibleLimit && (
+                <button
+                  type="button"
+                  className="ap-btn"
+                  onClick={() =>
+                    setVisibleLimit((prev) => Math.min(colTasks.length, prev + LOAD_MORE_TASKS_BATCH))
+                  }
+                  style={{ margin: '4px auto 0', fontSize: 'calc(12px * var(--fs))', color: 'var(--text-3)' }}
+                >
+                  继续加载（剩余 {colTasks.length - visibleLimit} 条）
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -1255,6 +1258,7 @@ export function TasksTab(props: {
             {/* 列内任务列表（独立纵向滚动，点击可编辑 / 勾选完成） */}
             <div
               className="m-scroll"
+              onScroll={(e) => handleProgressiveScroll(e, sorted.length)}
               style={{
                 flex: 1,
                 minHeight: 0,
@@ -1279,7 +1283,7 @@ export function TasksTab(props: {
                   暂无关联待办，点下方「新建待办」添加
                 </div>
               ) : (
-                sorted.map((t) => {
+                sorted.slice(0, visibleLimit).map((t) => {
                   const doneFlag = isTaskDone(t);
                   const st = (t.status || (doneFlag ? 'done' : 'todo')) as TaskStatus;
                   return (
@@ -1703,12 +1707,15 @@ export function TasksTab(props: {
         <LiquidSegmented<TaskSubView>
           role="tablist"
           ariaLabel="待办视图切换"
-          value={subView}
+          value={visualSubView}
           options={TASK_SUBVIEWS}
           ignoreActiveClick
           onChange={(key) => {
             tapHaptic();
-            onSubViewChange(key);
+            setVisualSubView(key);
+            startTransition(() => {
+              onSubViewChange(key);
+            });
           }}
         />
 
@@ -1816,7 +1823,7 @@ export function TasksTab(props: {
                         ? counts.month
                         : f.key === 'done'
                           ? counts.done
-                          : counts.allOpen;
+                          : counts.all;
               let bg = 'var(--bg-subtle)';
               let fg = 'var(--text-2)';
               if (active) {
@@ -1861,21 +1868,26 @@ export function TasksTab(props: {
                 </button>
               );
             })}
-            <span
-              style={{
-                width: 1,
-                height: 16,
-                background: 'var(--hairline)',
-                margin: '0 2px',
-                flexShrink: 0,
-              }}
-            />
+          </div>
+        )}
+
+        {subView === 'list' && projects.length > 0 && (
+          <div
+            className="m-scroll"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              overflowX: 'auto',
+              paddingBottom: 2,
+            }}
+          >
             <button
               type="button"
               onClick={() => onProjectFilterChange('')}
               style={{
                 border: 0,
-                padding: '5px 10px',
+                padding: '4px 10px',
                 borderRadius: 999,
                 fontSize: 'calc(12px * var(--fs))',
                 whiteSpace: 'nowrap',
@@ -1897,7 +1909,7 @@ export function TasksTab(props: {
                   onClick={() => onProjectFilterChange(projectFilter === p.id ? '' : p.id)}
                   style={{
                     border: 0,
-                    padding: '5px 10px',
+                    padding: '4px 10px',
                     borderRadius: 999,
                     fontSize: 'calc(12px * var(--fs))',
                     fontWeight: 500,
@@ -1994,7 +2006,11 @@ export function TasksTab(props: {
 
       {/* 列表视图：纵向滚动内容区 */}
       {subView === 'list' && (
-        <div className="m-scroll" onScroll={handleScrollDodge} style={{ flex: 1, overflowY: 'auto' }}>
+        <div
+          className="m-scroll"
+          onScroll={(e) => handleProgressiveScroll(e, listTasks.length)}
+          style={{ flex: 1, overflowY: 'auto' }}
+        >
           <div
             style={{
               padding: '0 16px calc(var(--m-nav-scroll-pb, calc(116px + env(safe-area-inset-bottom, 0px))) + 32px)',
@@ -2061,20 +2077,33 @@ export function TasksTab(props: {
                 </div>
               )
             ) : (
-              listTasks.map((t) => renderTaskRow(t, false))
+              <>
+                {listTasks.slice(0, visibleLimit).map((t) => renderTaskRow(t, false))}
+                {listTasks.length > visibleLimit && (
+                  <button
+                    type="button"
+                    className="ap-btn"
+                    onClick={() =>
+                      setVisibleLimit((prev) => Math.min(listTasks.length, prev + LOAD_MORE_TASKS_BATCH))
+                    }
+                    style={{ margin: '4px auto 0', fontSize: 'calc(12px * var(--fs))', color: 'var(--text-3)' }}
+                  >
+                    继续加载（剩余 {listTasks.length - visibleLimit} 条）
+                  </button>
+                )}
+              </>
             )}
           </div>
         </div>
       )}
 
-      {/* 状态看板：4 个状态各占一页，整屏横向滑动切换（BoardPager）+ 风琴效果 + 底部状态标签与页码 */}
+      {/* 状态看板：4 个状态各占一页，整屏横向滑动切换（BoardPager）+ 风琴效果 + 紧凑底部页码圆点 */}
       {subView === 'board' && (
         <BoardPager
           count={TASK_STATUS_ORDER.length}
           index={boardIndex}
           onIndexChange={handleBoardIndexChange}
           pageLabels={statusPageLabels}
-          showStepLabels
           renderPage={(i) => renderStatusColumn(TASK_STATUS_ORDER[i] || 'todo')}
         />
       )}
