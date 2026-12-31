@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
 import type { Attachment, Note } from '@/domain/types';
 import { markdownToHtml } from '@/domain/markdown';
@@ -7,6 +7,7 @@ import { FullScreenPage, SheetHeader } from '@/components/sheet';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { AttachmentGallery, AttachmentPicker } from '@/components/AttachmentPicker';
 import { parseTagsInput, useWorkbench } from '@/store/workbench';
+import { tapHaptic } from '@/lib/haptics';
 import type { NoteDraft } from '@/app-types';
 
 /**
@@ -14,6 +15,8 @@ import type { NoteDraft } from '@/app-types';
  * 正文与单个标签长度在 PC 端数据结构中无上限，这里不自行发明限制。
  */
 const MAX_TAGS = 6;
+/** 已有常用标签不足时补齐的默认快捷标签 */
+const FALLBACK_QUICK_TAGS = ['灵感', '工作', '复盘'] as const;
 
 /**
  * 随手记详情全屏页（预览态 + 编辑态一体，v1.9.6 起由底部抽屉改为全屏页面）：
@@ -32,7 +35,9 @@ export function NoteEditorDrawer(props: {
   const updateNote = useWorkbench((s) => s.updateNote);
   const softDeleteNote = useWorkbench((s) => s.softDeleteNote);
   const showToast = useWorkbench((s) => s.showToast);
+  const allNotes = useWorkbench((s) => s.workspace.notes);
 
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [draft, setDraft] = useState<NoteDraft>({ text: '', tags: '', attachments: [] });
   /** 是否处于编辑态：已有随手记默认只读预览，新建默认编辑 */
   const [editing, setEditing] = useState(false);
@@ -54,6 +59,74 @@ export function NoteEditorDrawer(props: {
 
   const parsedTags = parseTagsInput(draft.tags);
   const tagOverflow = parsedTags.length > MAX_TAGS;
+  const canSave = draft.text.trim().length > 0 && !tagOverflow;
+
+  /** 汇总已有随手记常用标签（按频次降序），不足时补齐 #灵感 / #工作 / #复盘 */
+  const quickTags = useMemo(() => {
+    const freq = new Map<string, number>();
+    for (const item of allNotes) {
+      if (item.deletedAt) continue;
+      for (const rawTag of item.tags ?? []) {
+        const clean = rawTag.trim();
+        if (!clean) continue;
+        freq.set(clean, (freq.get(clean) ?? 0) + 1);
+      }
+    }
+    const sorted = Array.from(freq.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-Hans-CN'))
+      .map(([tag]) => tag);
+    const result: string[] = [];
+    for (const tag of sorted) {
+      if (!result.includes(tag)) result.push(tag);
+      if (result.length >= 8) break;
+    }
+    for (const fallback of FALLBACK_QUICK_TAGS) {
+      if (result.length >= 8) break;
+      if (!result.includes(fallback)) result.push(fallback);
+    }
+    return result;
+  }, [allNotes]);
+
+  /** 轻点快捷 #标签：在光标处插入 `#标签 ` 到正文，并同步补入标签栏（未达上限时） */
+  function handleInsertQuickTag(tag: string) {
+    tapHaptic();
+    const token = `#${tag}`;
+    const ta = textareaRef.current;
+    let nextCursor = -1;
+
+    setDraft((prev) => {
+      const current = prev.text;
+      const start = ta && !preview ? (ta.selectionStart ?? current.length) : current.length;
+      const end = ta && !preview ? (ta.selectionEnd ?? start) : current.length;
+      const before = current.slice(0, start);
+      const after = current.slice(end);
+      const needLeadSpace = before.length > 0 && !/[\s\n]$/.test(before);
+      const needTailSpace = after.length === 0 || !/^[\s\n]/.test(after);
+      const insertStr = `${needLeadSpace ? ' ' : ''}${token}${needTailSpace ? ' ' : ''}`;
+      const nextText = `${before}${insertStr}${after}`;
+      nextCursor = before.length + insertStr.length;
+
+      const curTags = parseTagsInput(prev.tags);
+      const nextTags =
+        !curTags.includes(tag) && curTags.length < MAX_TAGS
+          ? [...curTags, tag].join(' ')
+          : prev.tags;
+
+      return { ...prev, text: nextText, tags: nextTags };
+    });
+
+    if (preview) {
+      setPreview(false);
+    }
+    requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus();
+      if (nextCursor >= 0) {
+        el.setSelectionRange(nextCursor, nextCursor);
+      }
+    });
+  }
 
   function handleSave() {
     const text = draft.text.trim();
@@ -117,6 +190,7 @@ export function NoteEditorDrawer(props: {
             ) : (
               <button
                 type="button"
+                disabled={!canSave}
                 onClick={handleSave}
                 className="ap-btn-primary ap-ease"
                 style={{
@@ -125,7 +199,8 @@ export function NoteEditorDrawer(props: {
                   borderRadius: 10,
                   fontSize: 'calc(13.5px * var(--fs))',
                   fontWeight: 600,
-                  cursor: 'pointer',
+                  cursor: canSave ? 'pointer' : 'not-allowed',
+                  opacity: canSave ? 1 : 0.42,
                 }}
               >
                 保存
@@ -148,6 +223,49 @@ export function NoteEditorDrawer(props: {
             gap: 12,
           }}
         >
+          {/* 快捷 #标签点选条（自动汇总常用标签 + 默认补齐 #灵感/#工作/#复盘，轻点直插正文） */}
+          <div
+            className="m-scroll"
+            role="group"
+            aria-label="快捷标签"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              overflowX: 'auto',
+              paddingBottom: 2,
+              flexShrink: 0,
+            }}
+          >
+            {quickTags.map((tag) => {
+              const active = parsedTags.includes(tag) || draft.text.includes(`#${tag}`);
+              return (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => handleInsertQuickTag(tag)}
+                  className="ap-tap"
+                  style={{
+                    flexShrink: 0,
+                    padding: '4px 10px',
+                    borderRadius: 999,
+                    border: active
+                      ? '1px solid color-mix(in srgb, var(--accent) 40%, transparent)'
+                      : '1px solid var(--hairline-soft)',
+                    background: active ? 'var(--accent-soft)' : 'var(--bg-subtle)',
+                    color: active ? 'var(--accent)' : 'var(--text-2)',
+                    fontSize: 'calc(12px * var(--fs))',
+                    fontWeight: active ? 600 : 500,
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  #{tag}
+                </button>
+              );
+            })}
+          </div>
+
           {preview ? (
             <div
               className="m-md-prose"
@@ -164,6 +282,7 @@ export function NoteEditorDrawer(props: {
             />
           ) : (
             <textarea
+              ref={textareaRef}
               rows={5}
               value={draft.text}
               onChange={(e) => setDraft((prev) => ({ ...prev, text: e.target.value }))}
@@ -175,7 +294,7 @@ export function NoteEditorDrawer(props: {
                 lineHeight: 1.7,
                 padding: '12px 14px',
                 borderRadius: 12,
-                resize: 'vertical',
+                resize: 'none',
                 background: 'var(--bg-subtle)',
                 color: 'var(--text-1)',
                 border: '1px solid var(--hairline-soft)',

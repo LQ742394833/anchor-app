@@ -1083,10 +1083,109 @@ export function SettingsSheet(props: {
                   }}
                 />
               </SettingRow>
-              <SettingRow title="预览" desc="当前字号下的正文效果">
-                <span style={{ fontSize: 'calc(13px * var(--fs))', color: 'var(--text-2)' }}>
-                  锚点 · 记录每一天
-                </span>
+              <SettingRow stacked title="实时预览" desc="切换档位即可直观感受待办卡片与正文排版变化">
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 2 }}>
+                  {/* 真实待办小卡预览 */}
+                  <div
+                    style={{
+                      padding: '11px 12px',
+                      borderRadius: 12,
+                      background: 'var(--bg-subtle)',
+                      border: '0.5px solid var(--hairline)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 6,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+                      <span
+                        className="ap-din"
+                        style={{
+                          flexShrink: 0,
+                          fontSize: 'calc(10.5px * var(--fs))',
+                          fontWeight: 700,
+                          padding: '1px 6px',
+                          borderRadius: 6,
+                          background: 'var(--status-red-soft)',
+                          color: 'var(--status-red)',
+                        }}
+                      >
+                        P1
+                      </span>
+                      <span
+                        style={{
+                          flex: 1,
+                          minWidth: 0,
+                          fontSize: 'calc(14px * var(--fs))',
+                          fontWeight: 600,
+                          color: 'var(--text-1)',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        整理 Q4 产品路线与移动端体验清单
+                      </span>
+                      <span
+                        className="ap-din"
+                        style={{
+                          flexShrink: 0,
+                          fontSize: 'calc(11px * var(--fs))',
+                          color: 'var(--text-3)',
+                        }}
+                      >
+                        今天 18:00
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        fontSize: 'calc(12.5px * var(--fs))',
+                        lineHeight: 1.55,
+                        color: 'var(--text-2)',
+                        display: '-webkit-box',
+                        WebkitLineClamp: 2,
+                        WebkitBoxOrient: 'vertical',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      梳理核心页面信息密度与触控反馈，确认下周发布前的高优修复项，并同步给研发与设计团队评审。
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span
+                        style={{
+                          fontSize: 'calc(10.5px * var(--fs))',
+                          fontWeight: 500,
+                          padding: '1px 7px',
+                          borderRadius: 999,
+                          background: 'var(--accent-soft)',
+                          color: 'var(--accent)',
+                        }}
+                      >
+                        产品迭代
+                      </span>
+                      <span
+                        className="ap-din"
+                        style={{ fontSize: 'calc(10.5px * var(--fs))', color: 'var(--text-3)' }}
+                      >
+                        进行中 · 2/4 子项
+                      </span>
+                    </div>
+                  </div>
+                  {/* 正文段落预览 */}
+                  <div
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: 12,
+                      background: 'var(--bg-subtle)',
+                      border: '0.5px solid var(--hairline)',
+                      fontSize: 'calc(13px * var(--fs))',
+                      lineHeight: 1.68,
+                      color: 'var(--text-2)',
+                    }}
+                  >
+                    好工具应当安静而顺手。把零散的想法及时锚定下来，留出专注思考的空间，剩下的交给节奏与复盘。
+                  </div>
+                </div>
               </SettingRow>
             </GroupCard>
           )}

@@ -62,6 +62,62 @@ describe('taskContent unified single-body helpers', () => {
     ).toBe('去盒马买全脂');
   });
 
+  it('智能剔除副文本开头重复的主标题前段，仅保留精简元信息或有效正文', () => {
+    // 典型场景：主标题 + · + 来源元信息（保留后面的来源信息，不整行吞掉也不重复主标题）
+    expect(
+      getTaskSecondaryPreview({
+        title: 'BI大屏BUG修复',
+        note: 'BI大屏BUG修复 · 来源：我的日报/2026-12.md · 12.29',
+      }),
+    ).toBe('来源：我的日报/2026-12.md · 12.29');
+
+    // 大小写不一致也能去重并保留原大小写尾巴
+    expect(
+      getTaskSecondaryPreview({
+        title: 'BI大屏BUG修复',
+        note: 'bi大屏bug修复：排查图表接口超时\n补充监控告警',
+      }),
+    ).toBe('排查图表接口超时 · 补充监控告警');
+
+    // 副文本前段是主标题的截断前缀 + 分隔符 -> 剔除前段，保留后续元信息
+    expect(
+      getTaskSecondaryPreview({
+        title: 'BI大屏BUG修复与回归验证',
+        note: 'BI大屏BUG修复 · 来源：我的日报/2026-12.md',
+      }),
+    ).toBe('来源：我的日报/2026-12.md');
+
+    // 高重合前缀 + 中文标点分隔
+    expect(
+      getTaskSecondaryPreview({
+        title: '排查数据看板接口超时问题并补监控',
+        note: '排查数据看板接口超时问题，先查慢查询日志',
+      }),
+    ).toBe('先查慢查询日志');
+
+    // 剔除重复主标题与分隔符后无剩余有效信息 -> 返回空串
+    expect(
+      getTaskSecondaryPreview({
+        title: 'BI大屏BUG修复',
+        note: 'BI大屏BUG修复 ·  ',
+      }),
+    ).toBe('');
+    expect(
+      getTaskSecondaryPreview({
+        title: 'BI大屏BUG修复与上线',
+        note: 'BI大屏BUG修复',
+      }),
+    ).toBe('');
+
+    // 短词无分隔符的真正不同正文不被误截
+    expect(
+      getTaskSecondaryPreview({
+        title: '复盘',
+        note: '复盘本周发布流程并整理改进清单',
+      }),
+    ).toBe('复盘本周发布流程并整理改进清单');
+  });
+
   it('builds fields preserving trailing whitespace during live editing and trimming on submit', () => {
     const live = buildTaskFieldsFromContent('跟进接口 ', undefined, false);
     expect(live.title).toBe('跟进接口');

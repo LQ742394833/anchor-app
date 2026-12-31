@@ -4,6 +4,7 @@ import {
   Bell,
   Calendar,
   Check,
+  CheckCircle2,
   FastForward,
   ImageIcon,
   Paperclip,
@@ -31,6 +32,7 @@ import { LiquidSegmented } from '@/components/LiquidSegmented';
 import { NEXT_STATUS, STATUS_LABEL } from '@/components/StatusRoute';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { QuickRescheduleSheet } from '@/components/QuickRescheduleSheet';
+import { SwipeableTaskRow } from '@/components/SwipeableTaskRow';
 import { TASK_STATUS_ORDER } from '@/domain/types';
 import { useReminderPermission } from '@/services/reminders';
 import { tapHaptic } from '@/lib/haptics';
@@ -91,9 +93,11 @@ function BoardPager(props: {
   onIndexChange: (i: number) => void;
   /** 每页无障碍标签（如「待办」「进行中」/ 项目名） */
   pageLabels: string[];
+  /** 是否在底部圆点旁显示可点击的状态文字标签（状态看板开启） */
+  showStepLabels?: boolean;
   renderPage: (i: number) => ReactNode;
 }) {
-  const { count, index, onIndexChange, pageLabels, renderPage } = props;
+  const { count, index, onIndexChange, pageLabels, showStepLabels = false, renderPage } = props;
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   /** 各页横向缩放 / 透明度：由滚动位置直接写 DOM，不经过 React 重渲染（滚动每帧都触发） */
   const pageElsRef = useRef<Array<HTMLDivElement | null>>([]);
@@ -278,7 +282,7 @@ function BoardPager(props: {
         ))}
       </div>
 
-      {/* 底部页码索引圆点：当前页为加长胶囊，其余为小圆点，点击跳转对应页 */}
+      {/* 底部页码索引：状态看板展示圆点 + 状态文字标签支持点击切换，项目看板保持紧凑圆点 */}
       {count > 1 && (
         <div
           role="tablist"
@@ -288,12 +292,57 @@ function BoardPager(props: {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            gap: 2,
-            padding: '4px 0 var(--m-nav-pager-pb, calc(100px + env(safe-area-inset-bottom, 0px)))',
+            flexWrap: 'wrap',
+            gap: showStepLabels ? 4 : 2,
+            padding: '4px 12px var(--m-nav-pager-pb, calc(100px + env(safe-area-inset-bottom, 0px)))',
           }}
         >
           {Array.from({ length: count }, (_, i) => {
             const active = i === dotIndex;
+            const label = pageLabels[i] ?? `第 ${i + 1} 页`;
+            if (showStepLabels) {
+              return (
+                <button
+                  key={i}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  aria-label={`切换至${label}`}
+                  onClick={() => {
+                    tapHaptic();
+                    goTo(i);
+                  }}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5,
+                    height: 26,
+                    padding: active ? '0 10px' : '0 7px',
+                    borderRadius: 999,
+                    border: 0,
+                    background: active ? 'var(--accent-soft)' : 'transparent',
+                    color: active ? 'var(--accent)' : 'var(--text-3)',
+                    fontSize: 'calc(11.5px * var(--fs))',
+                    fontWeight: active ? 650 : 500,
+                    cursor: 'pointer',
+                    transition: 'background 200ms var(--ease), color 200ms var(--ease), padding 200ms var(--ease)',
+                  }}
+                >
+                  <i
+                    aria-hidden="true"
+                    style={{
+                      display: 'block',
+                      width: active ? 12 : 5,
+                      height: 5,
+                      borderRadius: 999,
+                      background: active ? 'var(--accent)' : 'color-mix(in srgb, var(--text-4) 65%, transparent)',
+                      transition: 'width 200ms var(--ease), background 200ms var(--ease)',
+                    }}
+                  />
+                  <span>{label}</span>
+                </button>
+              );
+            }
             return (
               <button
                 key={i}
@@ -390,6 +439,24 @@ export function TasksTab(props: {
   const [confirmRollOpen, setConfirmRollOpen] = useState(false);
   /** 快速改期面板当前目标任务（null 表示未打开） */
   const [rescheduleTask, setRescheduleTask] = useState<Task | null>(null);
+  /** 列表/看板滚动时右下角 FAB 平滑缩小半透明避让，停滚 ~320ms 恢复 */
+  const [fabDimmed, setFabDimmed] = useState(false);
+  const fabScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const handleScrollDodge = useCallback(() => {
+    setFabDimmed(true);
+    if (fabScrollTimerRef.current) clearTimeout(fabScrollTimerRef.current);
+    fabScrollTimerRef.current = setTimeout(() => {
+      fabScrollTimerRef.current = null;
+      setFabDimmed(false);
+    }, 320);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (fabScrollTimerRef.current) clearTimeout(fabScrollTimerRef.current);
+    };
+  }, []);
   const [projectComposerOpen, setProjectComposerOpen] = useState(false);
   const [projectName, setProjectName] = useState('');
   const [projectColor, setProjectColor] = useState<ProjectColor>('blue');
@@ -553,24 +620,30 @@ export function TasksTab(props: {
     const prioColor = PRIO_COLOR[task.prio] || 'var(--text-3)';
 
     return (
-      <div
+      <SwipeableTaskRow
         key={task.id}
-        style={{
-          position: 'relative',
-          borderRadius: 12,
-          padding: '10px 12px',
-          display: 'flex',
-          alignItems: 'flex-start',
-          gap: 8,
-          // 看板列是纵向 flex 滚动容器：不锁住收缩，子项会被压扁而不是触发滚动（行内容被 overflow 裁掉）
-          flexShrink: 0,
-          overflow: 'hidden',
-          background: 'var(--surface)',
-          border: '0.5px solid var(--line)',
-          transition: 'opacity 240ms var(--ease), transform 240ms var(--ease)',
-          opacity: done ? 0.72 : 1,
-        }}
+        done={done}
+        onToggleDone={() => handleToggleDone(task)}
+        onReschedule={() => setRescheduleTask(task)}
+        borderRadius={12}
       >
+        <div
+          style={{
+            position: 'relative',
+            borderRadius: 12,
+            padding: '10px 12px',
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: 8,
+            // 看板列是纵向 flex 滚动容器：不锁住收缩，子项会被压扁而不是触发滚动（行内容被 overflow 裁掉）
+            flexShrink: 0,
+            overflow: 'hidden',
+            background: 'var(--surface)',
+            border: '0.5px solid var(--line)',
+            transition: 'opacity 240ms var(--ease), transform 240ms var(--ease)',
+            opacity: done ? 0.72 : 1,
+          }}
+        >
         {/* 逾期左侧 2px 红条 */}
         {overdue && (
           <span
@@ -884,7 +957,8 @@ export function TasksTab(props: {
             </div>
           )}
         </div>
-      </div>
+        </div>
+      </SwipeableTaskRow>
     );
   }
 
@@ -956,11 +1030,12 @@ export function TasksTab(props: {
         <div style={{ height: 1, background: 'var(--hairline-soft)', flexShrink: 0 }} />
         <div
           className="m-scroll"
+          onScroll={handleScrollDodge}
           style={{
             flex: 1,
             minHeight: 0,
             overflowY: 'auto',
-            padding: '10px 10px 12px',
+            padding: '10px 10px 18px',
             display: 'flex',
             flexDirection: 'column',
             gap: 8,
@@ -1208,20 +1283,26 @@ export function TasksTab(props: {
                   const doneFlag = isTaskDone(t);
                   const st = (t.status || (doneFlag ? 'done' : 'todo')) as TaskStatus;
                   return (
-                    <div
+                    <SwipeableTaskRow
                       key={t.id}
-                      onClick={() => onEditTask(t)}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 8,
-                        padding: '7px 8px',
-                        borderRadius: 9,
-                        background: 'var(--bg-subtle)',
-                        cursor: 'pointer',
-                        flexShrink: 0,
-                      }}
+                      done={doneFlag}
+                      onToggleDone={() => handleToggleDone(t)}
+                      onReschedule={() => setRescheduleTask(t)}
+                      borderRadius={9}
                     >
+                      <div
+                        onClick={() => onEditTask(t)}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 8,
+                          padding: '7px 8px',
+                          borderRadius: 9,
+                          background: 'var(--bg-subtle)',
+                          cursor: 'pointer',
+                          flexShrink: 0,
+                        }}
+                      >
                       <button
                         type="button"
                         onClick={(e) => {
@@ -1287,7 +1368,8 @@ export function TasksTab(props: {
                           {STATUS_LABEL[st]}
                         </span>
                       )}
-                    </div>
+                      </div>
+                    </SwipeableTaskRow>
                   );
                 })
               )}
@@ -1385,20 +1467,26 @@ export function TasksTab(props: {
             const doneFlag = isTaskDone(t);
             const st = (t.status || (doneFlag ? 'done' : 'todo')) as TaskStatus;
             return (
-              <div
+              <SwipeableTaskRow
                 key={t.id}
-                onClick={() => onEditTask(t)}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  padding: '7px 8px',
-                  borderRadius: 9,
-                  background: 'var(--bg-subtle)',
-                  cursor: 'pointer',
-                  flexShrink: 0,
-                }}
+                done={doneFlag}
+                onToggleDone={() => handleToggleDone(t)}
+                onReschedule={() => setRescheduleTask(t)}
+                borderRadius={9}
               >
+                <div
+                  onClick={() => onEditTask(t)}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '7px 8px',
+                    borderRadius: 9,
+                    background: 'var(--bg-subtle)',
+                    cursor: 'pointer',
+                    flexShrink: 0,
+                  }}
+                >
                 <button
                   type="button"
                   onClick={(e) => {
@@ -1464,7 +1552,8 @@ export function TasksTab(props: {
                     {STATUS_LABEL[st]}
                   </span>
                 )}
-              </div>
+                </div>
+              </SwipeableTaskRow>
             );
           })}
         </div>
@@ -1905,19 +1994,72 @@ export function TasksTab(props: {
 
       {/* 列表视图：纵向滚动内容区 */}
       {subView === 'list' && (
-        <div className="m-scroll" style={{ flex: 1, overflowY: 'auto' }}>
+        <div className="m-scroll" onScroll={handleScrollDodge} style={{ flex: 1, overflowY: 'auto' }}>
           <div
             style={{
-              padding: '0 16px var(--m-nav-scroll-pb, calc(116px + env(safe-area-inset-bottom, 0px)))',
+              padding: '0 16px calc(var(--m-nav-scroll-pb, calc(116px + env(safe-area-inset-bottom, 0px))) + 32px)',
               display: 'flex',
               flexDirection: 'column',
               gap: 10,
             }}
           >
             {listTasks.length === 0 ? (
-              <div style={{ padding: '64px 0', textAlign: 'center', fontSize: 'calc(13.5px * var(--fs))', color: 'var(--text-3)' }}>
-                当前筛选下暂无待办，点右下角 + 新建一条吧
-              </div>
+              listFilter === 'today' && !q && counts.done > 0 ? (
+                <div
+                  className="ap-card"
+                  style={{
+                    marginTop: 18,
+                    padding: '28px 18px 22px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: 10,
+                    textAlign: 'center',
+                  }}
+                >
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      width: 44,
+                      height: 44,
+                      borderRadius: '50%',
+                      background: 'var(--status-green-soft)',
+                      color: 'var(--status-green)',
+                      display: 'grid',
+                      placeItems: 'center',
+                    }}
+                  >
+                    <CheckCircle2 size={24} strokeWidth={2.1} />
+                  </span>
+                  <div style={{ fontSize: 'calc(15px * var(--fs))', fontWeight: 700, color: 'var(--text-1)' }}>
+                    今日待办已清空 · 最近已完成 {counts.done} 项
+                  </div>
+                  <div style={{ fontSize: 'calc(12.5px * var(--fs))', color: 'var(--text-3)', lineHeight: 1.5 }}>
+                    今天节奏很稳，随时可以补一条新待办或回看已完成记录。
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6 }}>
+                    <button
+                      type="button"
+                      className="ap-btn ap-btn-primary"
+                      onClick={() => onNewTask({ due: today, projectId: projectFilter, status: 'todo' })}
+                    >
+                      <Plus size={14} strokeWidth={2.3} />
+                      新建待办
+                    </button>
+                    <button
+                      type="button"
+                      className="ap-btn"
+                      onClick={() => onListFilterChange('done')}
+                    >
+                      查看已完成
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div style={{ padding: '64px 0', textAlign: 'center', fontSize: 'calc(13.5px * var(--fs))', color: 'var(--text-3)' }}>
+                  当前筛选下暂无待办，点右下角 + 新建一条吧
+                </div>
+              )
             ) : (
               listTasks.map((t) => renderTaskRow(t, false))
             )}
@@ -1925,13 +2067,14 @@ export function TasksTab(props: {
         </div>
       )}
 
-      {/* 状态看板：4 个状态各占一页，整屏横向滑动切换（BoardPager）+ 风琴效果 + 底部页码圆点 */}
+      {/* 状态看板：4 个状态各占一页，整屏横向滑动切换（BoardPager）+ 风琴效果 + 底部状态标签与页码 */}
       {subView === 'board' && (
         <BoardPager
           count={TASK_STATUS_ORDER.length}
           index={boardIndex}
           onIndexChange={handleBoardIndexChange}
           pageLabels={statusPageLabels}
+          showStepLabels
           renderPage={(i) => renderStatusColumn(TASK_STATUS_ORDER[i] || 'todo')}
         />
       )}
@@ -2010,6 +2153,9 @@ export function TasksTab(props: {
             boxShadow: 'var(--shadow-md)',
             zIndex: 30,
             cursor: 'pointer',
+            transform: fabDimmed ? 'scale(0.84)' : 'scale(1)',
+            opacity: fabDimmed ? 0.36 : 1,
+            transition: 'transform 220ms var(--ease), opacity 220ms var(--ease)',
           }}
         >
           <Plus size={21} strokeWidth={2.2} />

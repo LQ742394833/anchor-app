@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
-  ChevronLeft,
   Compass,
   EyeOff,
   Loader2,
@@ -836,8 +835,6 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
   /** 是否施加 CSS 90° 旋转：请求了横屏且视口仍是竖向时才需要 */
   const cssRotate = landscapeRequested && viewportPortrait;
   cssRotateRef.current = cssRotate;
-  /** 当前是否处于横屏模式（请求横屏或视口本身已横向）：横屏隐藏返回按钮 */
-  const isLandscapeMode = landscapeRequested || !viewportPortrait;
 
   /** 逻辑视口宽高：CSS 旋转后包围盒宽高与画布局部尺寸互换，统一在这里换算 */
   const logicalSize = useCallback((el: HTMLElement): { width: number; height: number } => {
@@ -1972,22 +1969,48 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
     setScanProgress({ done: 0, total: targets.length });
     let done = 0;
     let failed = 0;
+    let consecutiveFailed = 0;
+    let rateLimited = false;
     let cursor = 0;
-    const CONCURRENCY = 3;
+    const CONCURRENCY = 2;
+    const MAX_CONSECUTIVE_FAIL = 5;
+
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const isRateLimitErr = (msg?: string) =>
+      !!msg && /429|403|rate|limit|too many|频繁|限流|超限/i.test(msg);
 
     const worker = async () => {
-      while (cursor < targets.length && !scanAbortRef.current) {
+      while (cursor < targets.length && !scanAbortRef.current && !rateLimited) {
         const idx = cursor;
         cursor += 1;
         const relPath = targets[idx];
-        const res = await readDocContent(relPath);
+        let res = await readDocContent(relPath);
+
+        // 命中远端限流时退避重试一次，避免盲目高频轰炸 Gitee OpenAPI
+        if (!('content' in res) && !scanAbortRef.current && isRateLimitErr(res.error)) {
+          await sleep(1800);
+          if (!scanAbortRef.current && !rateLimited) {
+            res = await readDocContent(relPath);
+          }
+        }
+
         if ('content' in res) {
+          consecutiveFailed = 0;
           setCachedDocs((prev) => ({ ...prev, [relPath]: res.content }));
         } else {
           failed += 1;
+          consecutiveFailed += 1;
+          if (consecutiveFailed >= MAX_CONSECUTIVE_FAIL) {
+            rateLimited = true;
+          }
         }
         done += 1;
         setScanProgress({ done, total: targets.length });
+
+        // 温和节流（约 120ms/篇），降低触发 Gitee 瞬时频率限制的概率
+        if (!scanAbortRef.current && !rateLimited && cursor < targets.length) {
+          await sleep(120);
+        }
       }
     };
 
@@ -1995,10 +2018,19 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
       await Promise.all(
         Array.from({ length: Math.min(CONCURRENCY, targets.length) }, () => worker()),
       );
+      const okCount = done - failed;
+      const remaining = Math.max(0, targets.length - okCount);
       if (scanAbortRef.current) {
-        showToast(`已停止扫描（已补全 ${done - failed} 篇）`);
+        showToast(`已停止扫描（本次补全 ${okCount} 篇，剩余 ${remaining} 篇）`);
+      } else if (rateLimited) {
+        showToast(
+          okCount > 0
+            ? `远端接口触发限流已暂停：本次补全 ${okCount} 篇，剩余 ${remaining} 篇请 1 分钟后继续`
+            : `远端接口触发限流（剩余 ${remaining} 篇），请约 1 分钟后再点继续扫描`,
+          'err',
+        );
       } else if (failed > 0) {
-        showToast(`扫描完成：成功 ${done - failed} 篇，失败 ${failed} 篇`, 'err');
+        showToast(`扫描完成：成功 ${okCount} 篇，失败 ${failed} 篇`, 'err');
       } else {
         showToast(`扫描建图完成，已补全 ${done} 篇文档航线`, 'ok');
       }
@@ -2079,21 +2111,8 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
           zIndex: 4,
         }}
       >
-        {/* Row 1：返回按钮 + 标题区（标题与「N 星球 · M 航线」副标题完整可读，不被功能按钮挤压）+ 关闭
-            横屏模式下隐藏返回按钮，竖屏才显示（横屏顶栏空间留给定标题与工具按钮） */}
+        {/* Row 1：标题区（标题与「N 星球 · M 航线」副标题完整可读）+ 单一右侧关闭按钮 */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-          {!isLandscapeMode && (
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="返回知识库"
-              title="返回"
-              className="m-iconbtn"
-              style={{ width: 34, height: 34 }}
-            >
-              <ChevronLeft size={18} strokeWidth={2.2} />
-            </button>
-          )}
           <span
             style={{
               width: 30,
@@ -2423,6 +2442,69 @@ export function KnowledgePlanetSheet({ open, onClose, onOpenDoc }: KnowledgePlan
               touchAction: 'none',
             }}
           />
+        )}
+
+        {/* 扫描建图时在星图中央扩散的雷达扫描光环动效 */}
+        {scanning && (
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              display: 'grid',
+              placeItems: 'center',
+              pointerEvents: 'none',
+              zIndex: 2,
+              overflow: 'hidden',
+            }}
+          >
+            <span className="m-planet-radar-sweep" />
+            <span className="m-planet-radar-ring" />
+            <span className="m-planet-radar-ring" style={{ animationDelay: '0.7s' }} />
+            <span className="m-planet-radar-ring" style={{ animationDelay: '1.4s' }} />
+          </div>
+        )}
+
+        {/* 未扫描文档引导胶囊：存在未扫描文档时居中浮出，点击即触发扫描建图 */}
+        {graph.nodes.length > 0 && (uncachedMdPaths.length > 0 || scanning) && !selectedNode && (
+          <button
+            type="button"
+            onClick={() => void handleScanBuildGraph()}
+            className="ap-lg ap-lg-thick ap-tap ap-fade-in"
+            style={{
+              position: 'absolute',
+              left: '50%',
+              transform: 'translateX(-50%)',
+              bottom: cssRotate
+                ? 'max(58px, calc(52px + env(safe-area-inset-left)))'
+                : 'max(62px, calc(54px + env(safe-area-inset-bottom)))',
+              maxWidth: 'calc(100% - 28px)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 7,
+              padding: '8px 14px',
+              borderRadius: 999,
+              border: '0.5px solid var(--accent-line)',
+              boxShadow: 'var(--shadow-float)',
+              color: 'var(--text-1)',
+              fontSize: 'calc(12px * var(--fs))',
+              fontWeight: 600,
+              cursor: 'pointer',
+              zIndex: 3,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {scanning ? (
+              <Loader2 size={14} strokeWidth={2.2} className="ap-spin" style={{ color: 'var(--accent)', flexShrink: 0 }} />
+            ) : (
+              <Radar size={14} strokeWidth={2.1} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+            )}
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {scanning
+                ? `正在扫描构建星图 ${scanProgress.done}/${scanProgress.total} · 点击停止`
+                : `发现 ${uncachedMdPaths.length} 篇未关联文档 · 点击扫描构建星图`}
+            </span>
+          </button>
         )}
 
         {/* 右下角缩放条：- / 比例% / + */}

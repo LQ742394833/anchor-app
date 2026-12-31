@@ -88,27 +88,98 @@ export function getTaskDisplayTitle(
   return lang === 'en' ? 'Untitled task' : '未命名待办';
 }
 
+const LEADING_SEP_RE = /^[\s·•‧・|｜/\\\-–—:：,，;；。.、]+/;
+const SEGMENT_SEP_RE = /(?:\s*[·•‧・|｜]\s*|\s+[-–—]\s+|[:：]\s*)/;
+
+function longestCommonPrefixLen(a: string, b: string): number {
+  const max = Math.min(a.length, b.length);
+  let i = 0;
+  while (i < max && a[i] === b[i]) i += 1;
+  return i;
+}
+
 /**
- * Returns secondary preview text *excluding* the first line when it already matches `task.title`,
- * preventing duplicate text under single-line unified tasks in mobile cards & review details.
+ * 剔除副文本首行与主标题重复的前段（含完整重合、标题前缀 + 分隔符、截断前缀或高重合前缀），
+ * 仅保留真正有价值的元信息或后续正文。
+ */
+function stripDuplicateTitleFromLine(line: string, cleanTitle: string): string {
+  if (!cleanTitle || !line) return line;
+
+  const lineLower = line.toLowerCase();
+  const titleLower = cleanTitle.toLowerCase();
+
+  // 1) 首行与标题完全一致，或首行只是标题的更短前缀 -> 整行视为重复
+  if (lineLower === titleLower || titleLower.startsWith(lineLower)) {
+    return '';
+  }
+
+  // 2) 首行以完整标题开头：紧跟分隔符/空白或标题长度 >= 6 时剥离标题与前导分隔符
+  if (lineLower.startsWith(titleLower)) {
+    const after = line.slice(cleanTitle.length);
+    if (LEADING_SEP_RE.test(after) || cleanTitle.length >= 6) {
+      return after.replace(LEADING_SEP_RE, '').trim();
+    }
+    return line;
+  }
+
+  // 3) 首行按常见分隔符（· / | / - / ：）分段：首段是标题前缀或与标题高度重合时，仅保留后续段
+  const sepMatch = SEGMENT_SEP_RE.exec(line);
+  if (sepMatch && sepMatch.index > 0) {
+    const head = line.slice(0, sepMatch.index).trim();
+    const headLower = head.toLowerCase();
+    const tail = line.slice(sepMatch.index + sepMatch[0].length).replace(LEADING_SEP_RE, '').trim();
+    const lcp = longestCommonPrefixLen(headLower, titleLower);
+    const minLen = Math.min(headLower.length, titleLower.length);
+    const headDuplicatesTitle =
+      headLower.length >= 3 &&
+      (titleLower.startsWith(headLower) ||
+        headLower.startsWith(titleLower) ||
+        (lcp >= 4 && minLen > 0 && lcp / minLen >= 0.65));
+    if (headDuplicatesTitle) {
+      return tail;
+    }
+  }
+
+  // 4) 无显式分隔符但首行前段与较长主标题高度重合（如「排查接口超时问题，记录日志」vs「排查接口超时问题并补监控」）
+  const lcp = longestCommonPrefixLen(lineLower, titleLower);
+  if (lcp >= 6 && lcp / titleLower.length >= 0.65) {
+    const after = line.slice(lcp);
+    if (!after.trim() || LEADING_SEP_RE.test(after)) {
+      return after.replace(LEADING_SEP_RE, '').trim();
+    }
+  }
+
+  return line;
+}
+
+/**
+ * Returns secondary preview text *excluding* the leading duplicate title prefix (full match,
+ * `title · metadata`, truncated prefix, or high-overlap prefix), keeping only genuinely useful
+ * metadata or body text. Returns `''` if nothing meaningful remains.
  */
 export function getTaskSecondaryPreview(
   task: Pick<Task, 'title' | 'note'>,
 ): string {
   const rawNote = (task.note || '').trim();
   if (!rawNote) return '';
-  const cleanTitle = (task.title || '').trim();
+  const cleanTitle = (task.title || '').replace(/\s+/g, ' ').trim();
   const plainLines = markdownToPlainText(rawNote)
     .split(/\r?\n/)
     .map((line) => line.replace(/\s+/g, ' ').trim())
     .filter(Boolean);
   if (plainLines.length === 0) return '';
 
-  const first = plainLines[0];
-  const startsWithTitle =
-    !!cleanTitle &&
-    (first === cleanTitle || first.startsWith(cleanTitle) || cleanTitle.startsWith(first));
-
-  const rest = startsWithTitle ? plainLines.slice(1) : plainLines;
-  return rest.join(' · ').trim();
+  const rest: string[] = [];
+  let strippingHead = true;
+  for (const line of plainLines) {
+    if (strippingHead) {
+      const cleaned = stripDuplicateTitleFromLine(line, cleanTitle);
+      if (!cleaned) continue;
+      rest.push(cleaned);
+      strippingHead = false;
+    } else {
+      rest.push(line);
+    }
+  }
+  return rest.join(' · ').replace(LEADING_SEP_RE, '').trim();
 }

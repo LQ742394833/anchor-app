@@ -24,6 +24,8 @@ import { getProjectColorMeta } from '@/domain/projectColor';
 import { parseLocalDate, shiftDate, weekdayLabel } from '@/domain/date';
 import { getTaskDisplayTitle } from '@/domain/taskContent';
 import { isTaskDone, useActiveProjects, useActiveTasks, useWorkbench } from '@/store/workbench';
+import { QuickRescheduleSheet } from '@/components/QuickRescheduleSheet';
+import { SwipeableTaskRow } from '@/components/SwipeableTaskRow';
 import { tapHaptic } from '@/lib/haptics';
 
 const WEEKDAYS_ZH = ['日', '一', '二', '三', '四', '五', '六'];
@@ -64,13 +66,30 @@ export function ScheduleTab(props: {
   /** 默认周视图（紧凑单周）：日历更矮，下方至少能露出 2 条任务；点「展开月历」才切到整月 */
   const [compactWeek, setCompactWeek] = useState(true);
   const [showUnscheduled, setShowUnscheduled] = useState(false);
+  /** 当日已完成任务显示开关 */
+  const [hideCompleted, setHideCompleted] = useState(false);
+  /** 左滑快捷改期目标任务 */
+  const [rescheduleTask, setRescheduleTask] = useState<Task | null>(null);
+  /** 日程列表滚动时右下角 FAB 平滑缩小半透明避让 */
+  const [fabDimmed, setFabDimmed] = useState(false);
+  const fabScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [sonarSeqMap, setSonarSeqMap] = useState<Record<string, number>>({});
   const sonarTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+
+  const handleAgendaScroll = useCallback(() => {
+    setFabDimmed(true);
+    if (fabScrollTimerRef.current) clearTimeout(fabScrollTimerRef.current);
+    fabScrollTimerRef.current = setTimeout(() => {
+      fabScrollTimerRef.current = null;
+      setFabDimmed(false);
+    }, 320);
+  }, []);
 
   useEffect(() => {
     const timers = sonarTimersRef.current;
     return () => {
       for (const timer of Object.values(timers)) clearTimeout(timer);
+      if (fabScrollTimerRef.current) clearTimeout(fabScrollTimerRef.current);
     };
   }, []);
 
@@ -124,6 +143,15 @@ export function ScheduleTab(props: {
           return a.prio - b.prio;
         }),
     [tasks, selectedYmd],
+  );
+
+  const completedDayCount = useMemo(
+    () => dayTasks.filter((t) => isTaskDone(t)).length,
+    [dayTasks],
+  );
+  const visibleDayTasks = useMemo(
+    () => (hideCompleted ? dayTasks.filter((t) => !isTaskDone(t)) : dayTasks),
+    [dayTasks, hideCompleted],
   );
 
   const unscheduledTasks = useMemo(
@@ -557,12 +585,35 @@ export function ScheduleTab(props: {
       {/* 选中日日程列表 */}
       <div
         className="m-scroll"
-        style={{ flex: 1, overflowY: 'auto', padding: '8px 16px var(--m-nav-scroll-pb, calc(116px + env(safe-area-inset-bottom, 0px)))', display: 'flex', flexDirection: 'column', gap: 10 }}
+        onScroll={handleAgendaScroll}
+        style={{
+          flex: 1,
+          overflowY: 'auto',
+          padding: '8px 16px calc(var(--m-nav-scroll-pb, calc(116px + env(safe-area-inset-bottom, 0px))) + 32px)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 10,
+        }}
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <div>
-            <div className="ap-din" style={{ fontSize: 'calc(14.5px * var(--fs))', fontWeight: 600, color: 'var(--text-1)' }}>
-              {selectedYmd} · {weekdayLabel(selectedYmd, 'zh')}
+          <div style={{ minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <span className="ap-din" style={{ fontSize: 'calc(14.5px * var(--fs))', fontWeight: 600, color: 'var(--text-1)' }}>
+                {selectedYmd} · {weekdayLabel(selectedYmd, 'zh')}
+              </span>
+              <span
+                className="ap-din"
+                style={{
+                  padding: '1px 7px',
+                  borderRadius: 999,
+                  fontSize: 'calc(11px * var(--fs))',
+                  fontWeight: 600,
+                  background: 'var(--bg-subtle)',
+                  color: 'var(--text-2)',
+                }}
+              >
+                共 {dayTasks.length} 项
+              </span>
             </div>
             {lunarInfo && (
               <div style={{ fontSize: 'calc(11.5px * var(--fs))', color: 'var(--text-3)' }}>
@@ -570,6 +621,28 @@ export function ScheduleTab(props: {
               </div>
             )}
           </div>
+          {completedDayCount > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                tapHaptic();
+                setHideCompleted((v) => !v);
+              }}
+              style={{
+                flexShrink: 0,
+                padding: '4px 10px',
+                borderRadius: 999,
+                border: 0,
+                fontSize: 'calc(11.5px * var(--fs))',
+                fontWeight: 600,
+                background: hideCompleted ? 'var(--accent-soft)' : 'var(--bg-subtle)',
+                color: hideCompleted ? 'var(--accent)' : 'var(--text-2)',
+                cursor: 'pointer',
+              }}
+            >
+              {hideCompleted ? '显示已完成' : '隐藏已完成'}
+            </button>
+          )}
         </div>
 
         {dayTasks.length === 0 ? (
@@ -586,9 +659,34 @@ export function ScheduleTab(props: {
           >
             这一天暂无排期任务
           </div>
+        ) : visibleDayTasks.length === 0 ? (
+          <div
+            style={{
+              padding: '28px 16px',
+              borderRadius: 14,
+              textAlign: 'center',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 8,
+              background: 'var(--bg-card)',
+              border: '1px dashed var(--hairline)',
+              color: 'var(--text-3)',
+              fontSize: 'calc(13px * var(--fs))',
+            }}
+          >
+            <span>当日 {completedDayCount} 项待办均已完成</span>
+            <button
+              type="button"
+              className="ap-btn ap-btn-sm"
+              onClick={() => setHideCompleted(false)}
+            >
+              显示已完成
+            </button>
+          </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {dayTasks.map((t) => {
+            {visibleDayTasks.map((t) => {
               const done = isTaskDone(t);
               const sonarSeq = sonarSeqMap[t.id] || 0;
               const proj = t.projectId ? projectMap.get(t.projectId) : undefined;
@@ -600,22 +698,28 @@ export function ScheduleTab(props: {
               const cardBg = meta ? `color-mix(in srgb, ${meta.dot} 8%, var(--surface))` : 'var(--surface)';
 
               return (
-                <div
+                <SwipeableTaskRow
                   key={t.id}
-                  onClick={() => onEditTask(t)}
-                  style={{
-                    position: 'relative',
-                    borderRadius: 12,
-                    padding: '10px 12px 10px 14px',
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: 10,
-                    overflow: 'hidden',
-                    background: cardBg,
-                    border: '0.5px solid var(--line)',
-                    cursor: 'pointer',
-                  }}
+                  done={done}
+                  onToggleDone={() => handleToggle(t)}
+                  onReschedule={() => setRescheduleTask(t)}
+                  borderRadius={12}
                 >
+                  <div
+                    onClick={() => onEditTask(t)}
+                    style={{
+                      position: 'relative',
+                      borderRadius: 12,
+                      padding: '10px 12px 10px 14px',
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: 10,
+                      overflow: 'hidden',
+                      background: cardBg,
+                      border: '0.5px solid var(--line)',
+                      cursor: 'pointer',
+                    }}
+                  >
                   <span
                     aria-hidden="true"
                     style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 3, background: stripeColor }}
@@ -744,7 +848,8 @@ export function ScheduleTab(props: {
                       )}
                     </div>
                   </div>
-                </div>
+                  </div>
+                </SwipeableTaskRow>
               );
             })}
           </div>
@@ -850,10 +955,28 @@ export function ScheduleTab(props: {
           boxShadow: 'var(--shadow-md)',
           zIndex: 30,
           cursor: 'pointer',
+          transform: fabDimmed ? 'scale(0.84)' : 'scale(1)',
+          opacity: fabDimmed ? 0.36 : 1,
+          transition: 'transform 220ms var(--ease), opacity 220ms var(--ease)',
         }}
       >
         <Plus size={21} strokeWidth={2.2} />
       </button>
+
+      {/* 左滑快捷改期面板 */}
+      <QuickRescheduleSheet
+        open={!!rescheduleTask}
+        taskTitle={rescheduleTask ? getTaskDisplayTitle(rescheduleTask, 'zh') : ''}
+        currentDue={rescheduleTask?.due ?? ''}
+        onClose={() => setRescheduleTask(null)}
+        onPick={(ymd) => {
+          const target = rescheduleTask;
+          setRescheduleTask(null);
+          if (!target) return;
+          assignTaskDueDate(target.id, ymd);
+          showToast(ymd ? `已改期到 ${ymd.slice(5)}` : '已清除排期日期');
+        }}
+      />
     </div>
   );
 }

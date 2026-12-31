@@ -1231,7 +1231,7 @@ export function KnowledgeTab(props: {
             <input
               className="ap-input"
               style={{ paddingLeft: 36, paddingRight: 32, paddingTop: 8, paddingBottom: 8, width: '100%' }}
-              placeholder="筛选知识库文档（文件名 / 路径）…"
+              placeholder="搜索文档标题或正文…"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               aria-label="筛选知识库目录"
@@ -1280,30 +1280,6 @@ export function KnowledgeTab(props: {
           >
             <PlanetOrbitIcon size={15} />
             星球
-          </button>
-          <button
-            type="button"
-            onClick={() => setCreatorOpen(true)}
-            aria-label="新建文档或目录"
-            className="ap-tap"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 3,
-              flexShrink: 0,
-              padding: '9px 12px',
-              borderRadius: 10,
-              border: 0,
-              background: 'var(--accent)',
-              color: 'var(--accent-ink)',
-              fontSize: 'calc(12.5px * var(--fs))',
-              fontWeight: 600,
-              cursor: 'pointer',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            <Plus size={15} strokeWidth={2.4} />
-            新建
           </button>
         </div>
         <div

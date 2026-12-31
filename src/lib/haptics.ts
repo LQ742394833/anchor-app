@@ -49,10 +49,10 @@ function ensureIosSwitchLabel(): HTMLLabelElement | null {
   return label;
 }
 
-/** 当前环境是否具备触感反馈能力（Android Vibration API 或 iOS 17.4+ switch Taptic） */
+/** 当前环境是否具备真实触感反馈能力（仅支持 Web Vibration API 的环境展示设置开关，iOS Safari 限制离屏 switch 触感故不虚报） */
 export function supportsHaptics(): boolean {
   if (typeof navigator === 'undefined') return false;
-  return 'vibrate' in navigator || isIosWebKit();
+  return 'vibrate' in navigator;
 }
 
 /** 本次震动是否被允许（读取当前偏好开关；存储不可用时按默认开启处理） */

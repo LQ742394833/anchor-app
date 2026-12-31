@@ -2132,3 +2132,63 @@ button.m-irow:active {
   color: var(--text-1);
 }
 
+/* 知识星球扫描建图：星图中央雷达脉冲光环与扫描扇面 */
+@keyframes mPlanetRadarRing {
+  0% {
+    transform: scale(0.18);
+    opacity: 0.72;
+  }
+  70% {
+    opacity: 0.24;
+  }
+  100% {
+    transform: scale(2.85);
+    opacity: 0;
+  }
+}
+
+@keyframes mPlanetRadarSweep {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.m-planet-radar-ring {
+  position: absolute;
+  width: 150px;
+  height: 150px;
+  border-radius: 50%;
+  border: 1.5px solid var(--accent);
+  box-shadow: 0 0 24px color-mix(in srgb, var(--accent) 32%, transparent),
+    inset 0 0 18px color-mix(in srgb, var(--accent) 18%, transparent);
+  animation: mPlanetRadarRing 2.1s cubic-bezier(0.16, 0.78, 0.32, 1) infinite;
+  pointer-events: none;
+}
+
+.m-planet-radar-sweep {
+  position: absolute;
+  width: 190px;
+  height: 190px;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 0deg,
+    color-mix(in srgb, var(--accent) 30%, transparent) 0deg,
+    color-mix(in srgb, var(--accent) 10%, transparent) 42deg,
+    transparent 88deg,
+    transparent 360deg
+  );
+  animation: mPlanetRadarSweep 1.8s linear infinite;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .m-planet-radar-ring,
+  .m-planet-radar-sweep {
+    animation: none;
+    opacity: 0.35;
+  }
+}
+

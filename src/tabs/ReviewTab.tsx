@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Archive,
@@ -10,6 +10,7 @@ import {
   FileText,
   Lightbulb,
   ListPlus,
+  Share2,
 } from 'lucide-react';
 import type { Task, TaskStatus } from '@/domain/types';
 import {
@@ -19,12 +20,13 @@ import {
   type ReviewGranularity,
   type ReviewPeriod,
 } from '@/domain/review';
-import { formatDate, shiftDate, todayStr } from '@/domain/date';
+import { formatDate, parseLocalDate, shiftDate, todayStr, weekdayLabel } from '@/domain/date';
 import { getProjectColorMeta } from '@/domain/projectColor';
 import { markdownToPlainText } from '@/domain/markdown';
 import { getTaskDisplayTitle, getTaskSecondaryPreview } from '@/domain/taskContent';
 import { getBaseName, getParentRelPath, stripMdExtension } from '@/domain/docs';
 import { planReviewArchive } from '@/domain/reviewArchive';
+import { exportReviewPoster } from '@/lib/reviewPoster';
 import { useActiveProjects, useActiveTasks, useWorkbench } from '@/store/workbench';
 import { STATUS_LABEL } from '@/components/StatusRoute';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -185,8 +187,15 @@ export function ReviewTab(props: { onEditTask: (task: Task) => void }) {
   const [showAllDocs, setShowAllDocs] = useState(false);
   /** 热力日历是否展开全部日期：默认折叠只显示最近 7 天（一行 7 格），展开后才显示完整区间（上限 42 天） */
   const [heatExpanded, setHeatExpanded] = useState(false);
+  /** 当前点击查看的热力格日期（YYYY-MM-DD），再次点击或切换周期自动收起 */
+  const [selectedHeatYmd, setSelectedHeatYmd] = useState<string | null>(null);
   /** 归档执行中标记（避免重复点击） */
   const [archiving, setArchiving] = useState(false);
+  /** 导出复盘长图执行中标记 */
+  const [exportingPoster, setExportingPoster] = useState(false);
+  /** 列表滚动时右下角 FAB 自动半透明避让 */
+  const [fabDimmed, setFabDimmed] = useState(false);
+  const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** 目标文档已存在时的覆盖确认 */
   const [archiveOverwriteOpen, setArchiveOverwriteOpen] = useState(false);
   /** 知识库文档记录明细里正在阅读/编辑的文档路径（null 关闭阅读页） */
@@ -266,6 +275,45 @@ export function ReviewTab(props: { onEditTask: (task: Task) => void }) {
     showToast(ok ? '已复制复盘 Markdown 报告' : '复制失败，请检查浏览器剪贴板权限', ok ? 'ok' : 'err');
   }
 
+  /** 一键生成并分享 / 下载当前周期的磨砂复盘长图 PNG */
+  async function handleExportPoster() {
+    if (exportingPoster) return;
+    setExportingPoster(true);
+    try {
+      const res = await exportReviewPoster({
+        review,
+        projects: activeProjects,
+        heatCells,
+        lang: prefs.lang,
+      });
+      if (res.mode === 'share') {
+        showToast('已调起系统分享复盘长图');
+      } else if (res.mode === 'download') {
+        showToast(`已保存复盘长图 ${res.fileName}`);
+      }
+    } catch (err) {
+      showToast(`生成长图失败：${err instanceof Error ? err.message : '请稍后重试'}`, 'err');
+    } finally {
+      setExportingPoster(false);
+    }
+  }
+
+  /** 列表滚动时让右下角 FAB 半透明缩小避让，停下 320ms 自动恢复 */
+  function handleListScroll() {
+    setFabDimmed(true);
+    if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
+    scrollTimerRef.current = setTimeout(() => {
+      setFabDimmed(false);
+      scrollTimerRef.current = null;
+    }, 320);
+  }
+
+  useEffect(() => {
+    return () => {
+      if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
+    };
+  }, []);
+
   /**
    * 归档当前周期复盘到知识库：先按 `planReviewArchive` 补建缺失目录，
    * 再写入 Markdown 报告；目标文档已存在时先弹二次确认，不静默覆盖。
@@ -326,17 +374,27 @@ export function ReviewTab(props: { onEditTask: (task: Task) => void }) {
   ];
   const maxGaugeMetric = Math.max(1, ...gauges.map((g) => g.value));
 
-  // 切换周期 / 颗粒度时收起热力日历，保持默认的紧凑单行视图
+  // 切换周期 / 颗粒度时收起热力日历与气泡，保持默认的紧凑单行视图
   useEffect(() => {
     setHeatExpanded(false);
+    setSelectedHeatYmd(null);
   }, [granularity, offset, customStart, customEnd]);
 
   // 热力日历布局：一行 7 天（一周），gap 4px、格子 1:1 正方，横向撑满卡片
   const HEAT_COLS = 7;
   const HEAT_GAP = 4;
+  const HEAT_WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'] as const;
   /** 折叠态只显示最近 7 天（一行 7 格 = 一周，含周期截止日）；展开后显示完整区间（上限 42 格 = 6 行） */
   const HEAT_COLLAPSED_DAYS = HEAT_COLS;
   const visibleHeatCells = heatExpanded ? heatCells : heatCells.slice(-HEAT_COLLAPSED_DAYS);
+  /** 展开态按周一..周日列头对齐所需的前置空位数量 */
+  const heatLeadingBlanks =
+    heatExpanded && visibleHeatCells.length > 0
+      ? (parseLocalDate(visibleHeatCells[0].ymd).getDay() + 6) % 7
+      : 0;
+  const selectedHeatCell = selectedHeatYmd
+    ? visibleHeatCells.find((c) => c.ymd === selectedHeatYmd) ?? null
+    : null;
   /** 折叠态还有更多日期未展示时才显示「展开」按钮 */
   const heatCanExpand = heatCells.length > HEAT_COLLAPSED_DAYS;
   /** 热力区间标题：跟随当前展示的格数（折叠 7 天 → 「最近 7 天」，展开 28 天 → 「最近 4 周」），避免标题与格数不符 */
@@ -472,6 +530,7 @@ export function ReviewTab(props: { onEditTask: (task: Task) => void }) {
       {/* 主体 */}
       <div
         className="m-scroll"
+        onScroll={handleListScroll}
         style={{
           flex: 1,
           overflowY: 'auto',
@@ -481,7 +540,7 @@ export function ReviewTab(props: { onEditTask: (task: Task) => void }) {
           gap: 12,
         }}
       >
-        {/* 个人复盘标题行 + 最佳日（非单日时展示）+ 归档到知识库 */}
+        {/* 个人复盘标题行 + 最佳日（非单日时展示）+ 长图分享 & 归档到知识库 */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '0 2px' }}>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, minWidth: 0 }}>
             <span style={{ fontSize: 'calc(14px * var(--fs))', fontWeight: 700, color: 'var(--text-1)', flexShrink: 0 }}>
@@ -502,33 +561,62 @@ export function ReviewTab(props: { onEditTask: (task: Task) => void }) {
               </span>
             )}
           </div>
-          {/* 归档到知识库：写入「复盘/xx复盘/周期键.md」，已存在时先二次确认再覆盖 */}
-          <button
-            type="button"
-            className="ap-tap"
-            onClick={() => void handleArchive(false)}
-            disabled={archiving}
-            aria-label="归档到知识库"
-            title="归档到知识库"
-            style={{
-              flexShrink: 0,
-              border: 0,
-              padding: '5px 10px',
-              borderRadius: 8,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 4,
-              background: 'var(--accent-soft)',
-              color: 'var(--accent)',
-              fontSize: 'calc(11.5px * var(--fs))',
-              fontWeight: 600,
-              cursor: archiving ? 'default' : 'pointer',
-              opacity: archiving ? 0.6 : 1,
-            }}
-          >
-            <Archive size={12} strokeWidth={2.1} />
-            {archiving ? '归档中…' : '归档'}
-          </button>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+            {/* 导出磨砂复盘长图 PNG */}
+            <button
+              type="button"
+              className="ap-tap"
+              onClick={() => void handleExportPoster()}
+              disabled={exportingPoster}
+              aria-label="导出复盘长图"
+              title="导出复盘长图"
+              style={{
+                flexShrink: 0,
+                border: '0.5px solid var(--line)',
+                padding: '5px 9px',
+                borderRadius: 8,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                background: 'var(--surface)',
+                color: 'var(--text-1)',
+                fontSize: 'calc(11.5px * var(--fs))',
+                fontWeight: 600,
+                cursor: exportingPoster ? 'default' : 'pointer',
+                opacity: exportingPoster ? 0.6 : 1,
+              }}
+            >
+              <Share2 size={12} strokeWidth={2.1} />
+              {exportingPoster ? '生成中…' : '长图'}
+            </button>
+            {/* 归档到知识库：写入「复盘/xx复盘/周期键.md」，已存在时先二次确认再覆盖 */}
+            <button
+              type="button"
+              className="ap-tap"
+              onClick={() => void handleArchive(false)}
+              disabled={archiving}
+              aria-label="归档到知识库"
+              title="归档到知识库"
+              style={{
+                flexShrink: 0,
+                border: 0,
+                padding: '5px 10px',
+                borderRadius: 8,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                background: 'var(--accent-soft)',
+                color: 'var(--accent)',
+                fontSize: 'calc(11.5px * var(--fs))',
+                fontWeight: 600,
+                cursor: archiving ? 'default' : 'pointer',
+                opacity: archiving ? 0.6 : 1,
+              }}
+            >
+              <Archive size={12} strokeWidth={2.1} />
+              {archiving ? '归档中…' : '归档'}
+            </button>
+          </div>
         </div>
 
         {/* 仪表读数条（完成 / 新建 / 文档 / 灵感）+ 右缘竖向完成率水深计 */}
@@ -605,48 +693,73 @@ export function ReviewTab(props: { onEditTask: (task: Task) => void }) {
               );
             })}
           </div>
-          {/* 竖向完成率水深计 */}
-          <div
-            style={{
-              flexShrink: 0,
-              width: 56,
-              padding: '8px 6px',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 5,
-              borderLeft: '0.5px solid var(--hairline-soft)',
-            }}
-          >
-            <div
-              style={{
-                position: 'relative',
-                width: 10,
-                height: 40,
-                borderRadius: 999,
-                overflow: 'hidden',
-                background: 'var(--bg-subtle)',
-                border: '0.5px solid var(--hairline)',
-              }}
-            >
+          {/* 第 5 栏：迷你圆环完成率进度（SVG Ring） */}
+          {(() => {
+            const rate = Math.min(100, Math.max(0, review.personal.completionRate));
+            const ringR = 18;
+            const ringC = 2 * Math.PI * ringR;
+            const dashOffset = ringC * (1 - rate / 100);
+            return (
               <div
+                aria-label={`完成率 ${rate}%`}
                 style={{
-                  position: 'absolute',
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  borderRadius: 999,
-                  height: `${Math.min(100, Math.max(0, review.personal.completionRate))}%`,
-                  background: 'var(--accent)',
-                  transition: 'height 260ms var(--ease)',
+                  flexShrink: 0,
+                  width: 72,
+                  padding: '8px 6px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 3,
+                  borderLeft: '0.5px solid var(--hairline-soft)',
                 }}
-              />
-            </div>
-            <span className="ap-din" style={{ fontSize: 'calc(13px * var(--fs))', fontWeight: 700, color: 'var(--accent)', lineHeight: 1 }}>
-              {review.personal.completionRate}%
-            </span>
-          </div>
+              >
+                <div style={{ position: 'relative', width: 44, height: 44, display: 'grid', placeItems: 'center' }}>
+                  <svg width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">
+                    <circle
+                      cx="22"
+                      cy="22"
+                      r={ringR}
+                      fill="none"
+                      stroke="var(--bg-subtle)"
+                      strokeWidth="3.8"
+                    />
+                    <circle
+                      cx="22"
+                      cy="22"
+                      r={ringR}
+                      fill="none"
+                      stroke="var(--accent)"
+                      strokeWidth="3.8"
+                      strokeLinecap="round"
+                      strokeDasharray={ringC}
+                      strokeDashoffset={dashOffset}
+                      transform="rotate(-90 22 22)"
+                      style={{
+                        opacity: rate > 0 ? 1 : 0,
+                        transition: 'stroke-dashoffset 320ms var(--ease), opacity 180ms var(--ease)',
+                      }}
+                    />
+                  </svg>
+                  <span
+                    className="ap-din"
+                    style={{
+                      position: 'absolute',
+                      fontSize: rate >= 100 ? 'calc(10.5px * var(--fs))' : 'calc(11.5px * var(--fs))',
+                      fontWeight: 700,
+                      color: rate > 0 ? 'var(--accent)' : 'var(--text-3)',
+                      lineHeight: 1,
+                    }}
+                  >
+                    {rate}%
+                  </span>
+                </div>
+                <span style={{ fontSize: 'calc(10px * var(--fs))', fontWeight: 500, color: 'var(--text-3)', lineHeight: 1 }}>
+                  完成率
+                </span>
+              </div>
+            );
+          })()}
         </div>
 
         {/* 热力图：一行 7 天（一周）网格、圆角 4px、4 档填充、无日期数字，格子悬停/长按提示日期与完成数 */}
@@ -682,8 +795,70 @@ export function ReviewTab(props: { onEditTask: (task: Task) => void }) {
               <span>多</span>
             </span>
           </div>
+          {/* 点击热力格后的磨砂浮层气泡 */}
+          {selectedHeatCell && (
+            <div style={{ display: 'flex', justifyContent: 'center' }}>
+              <button
+                type="button"
+                onClick={() => setSelectedHeatYmd(null)}
+                className="ap-lg ap-lg-thick ap-fade-in"
+                style={{
+                  border: '0.5px solid var(--line)',
+                  borderRadius: 999,
+                  padding: '5px 12px',
+                  fontSize: 'calc(11.5px * var(--fs))',
+                  fontWeight: 600,
+                  color: 'var(--text-1)',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                }}
+              >
+                <span
+                  style={{
+                    width: 7,
+                    height: 7,
+                    borderRadius: '50%',
+                    background: selectedHeatCell.count > 0 ? 'var(--accent)' : 'var(--text-4)',
+                  }}
+                />
+                <span className="ap-din">
+                  {selectedHeatCell.ymd.slice(5).replace('-', '/')} {weekdayLabel(selectedHeatCell.ymd, 'zh')} · 完成{' '}
+                  {selectedHeatCell.count} 项
+                </span>
+              </button>
+            </div>
+          )}
+          {/* 展开 28 天热力图时顶部显示极细的周几列头 */}
+          {heatExpanded && (
+            <div
+              aria-hidden="true"
+              style={{
+                display: 'grid',
+                gridTemplateColumns: `repeat(${HEAT_COLS}, minmax(0, 1fr))`,
+                gap: HEAT_GAP,
+                width: '100%',
+              }}
+            >
+              {HEAT_WEEKDAYS.map((wd) => (
+                <span
+                  key={wd}
+                  style={{
+                    textAlign: 'center',
+                    fontSize: 'calc(10px * var(--fs))',
+                    fontWeight: 500,
+                    color: 'var(--text-4)',
+                    lineHeight: 1.2,
+                  }}
+                >
+                  {wd}
+                </span>
+              ))}
+            </div>
+          )}
           <div
-            role="img"
+            role="group"
             aria-label={`${heatRangeLabel}完成热力，共 ${visibleHeatCells.length} 天`}
             style={{
               display: 'grid',
@@ -692,20 +867,31 @@ export function ReviewTab(props: { onEditTask: (task: Task) => void }) {
               width: '100%',
             }}
           >
+            {Array.from({ length: heatLeadingBlanks }).map((_, idx) => (
+              <span key={`blank-${idx}`} aria-hidden="true" style={{ display: 'block', aspectRatio: '1 / 1' }} />
+            ))}
             {visibleHeatCells.map((c) => {
               const isToday = c.ymd === today;
+              const isSelected = c.ymd === selectedHeatYmd;
               return (
-                <span
-                  // 补位空单元格：末尾不足 7 天时保持网格左对齐，不拉伸最后一格
+                <button
                   key={c.ymd}
+                  type="button"
+                  onClick={() => setSelectedHeatYmd((prev) => (prev === c.ymd ? null : c.ymd))}
                   title={`${c.ymd}：完成 ${c.count} 项`}
-                  aria-label={`${c.ymd}：完成 ${c.count} 项`}
+                  aria-label={`${c.ymd} ${weekdayLabel(c.ymd, 'zh')}：完成 ${c.count} 项`}
+                  aria-pressed={isSelected}
                   style={{
                     display: 'block',
                     width: '100%',
                     aspectRatio: '1 / 1',
+                    padding: 0,
                     borderRadius: 4,
                     background: heatFill(c.level),
+                    cursor: 'pointer',
+                    transform: isSelected ? 'scale(0.92)' : 'scale(1)',
+                    transition: 'transform 140ms var(--ease), box-shadow 140ms var(--ease)',
+                    boxShadow: isSelected ? '0 0 0 2px var(--accent)' : undefined,
                     // 1 档按原型加 accent-line 细描边；无完成格用极淡 hairline 勾出占位；今天额外用 accent 描边区分
                     border: isToday
                       ? '1.5px solid var(--accent)'
@@ -724,7 +910,10 @@ export function ReviewTab(props: { onEditTask: (task: Task) => void }) {
           {heatCanExpand && (
             <button
               type="button"
-              onClick={() => setHeatExpanded((v) => !v)}
+              onClick={() => {
+                setHeatExpanded((v) => !v);
+                setSelectedHeatYmd(null);
+              }}
               aria-expanded={heatExpanded}
               className="ap-ease"
               style={{
@@ -893,8 +1082,13 @@ export function ReviewTab(props: { onEditTask: (task: Task) => void }) {
                               style={{
                                 fontSize: 'calc(13px * var(--fs))',
                                 fontWeight: 500,
+                                lineHeight: 1.4,
                                 color: 'var(--text-1)',
                                 wordBreak: 'break-word',
+                                display: '-webkit-box',
+                                WebkitLineClamp: 2,
+                                WebkitBoxOrient: 'vertical',
+                                overflow: 'hidden',
                               }}
                             >
                               {getTaskDisplayTitle(t, prefs.lang)}
@@ -1027,23 +1221,24 @@ export function ReviewTab(props: { onEditTask: (task: Task) => void }) {
                     onClick={() => onEditTask(t)}
                     style={{
                       display: 'flex',
-                      alignItems: 'center',
+                      alignItems: 'flex-start',
                       justifyContent: 'space-between',
                       gap: 8,
                       width: '100%',
                       border: 0,
                       background: 'transparent',
-                      padding: '2px 0',
+                      padding: '3px 0',
                       textAlign: 'left',
                       cursor: 'pointer',
                       font: 'inherit',
                       color: 'inherit',
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, flex: 1 }}>
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 5, minWidth: 0, flex: 1 }}>
                       <span
                         style={{
                           flexShrink: 0,
+                          marginTop: 1,
                           fontSize: 'calc(10.5px * var(--fs))',
                           fontWeight: 600,
                           padding: '1px 6px',
@@ -1059,10 +1254,13 @@ export function ReviewTab(props: { onEditTask: (task: Task) => void }) {
                           flex: 1,
                           fontSize: 'calc(13px * var(--fs))',
                           fontWeight: 500,
+                          lineHeight: 1.4,
                           color: 'var(--text-1)',
+                          wordBreak: 'break-word',
+                          display: '-webkit-box',
+                          WebkitLineClamp: 2,
+                          WebkitBoxOrient: 'vertical',
                           overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
                           textDecoration: st === 'done' ? 'line-through' : undefined,
                           opacity: st === 'done' ? 0.65 : 1,
                           minWidth: 0,
@@ -1074,6 +1272,7 @@ export function ReviewTab(props: { onEditTask: (task: Task) => void }) {
                         <span
                           style={{
                             flexShrink: 0,
+                            marginTop: 1,
                             fontSize: 'calc(10.5px * var(--fs))',
                             padding: '1px 6px',
                             borderRadius: 999,
@@ -1087,7 +1286,7 @@ export function ReviewTab(props: { onEditTask: (task: Task) => void }) {
                       )}
                     </div>
                     {timeStr && (
-                      <span className="ap-din" style={{ fontSize: 'calc(11px * var(--fs))', color: 'var(--text-3)', flexShrink: 0 }}>
+                      <span className="ap-din" style={{ fontSize: 'calc(11px * var(--fs))', color: 'var(--text-3)', flexShrink: 0, paddingTop: 2 }}>
                         {timeStr}
                       </span>
                     )}
@@ -1301,7 +1500,7 @@ export function ReviewTab(props: { onEditTask: (task: Task) => void }) {
         )}
       </div>
 
-      {/* 复制 Markdown 汇报：右下角悬浮按钮（与待办页 FAB 同规格），避免占用头部宝贵高度 */}
+      {/* 复制 Markdown 汇报：右下角悬浮按钮（与待办页 FAB 同规格），滚动时半透明缩小避让 */}
       <button
         type="button"
         onClick={() => void handleCopyMarkdown()}
@@ -1322,6 +1521,9 @@ export function ReviewTab(props: { onEditTask: (task: Task) => void }) {
           boxShadow: 'var(--shadow-md)',
           zIndex: 30,
           cursor: 'pointer',
+          transform: fabDimmed ? 'scale(0.84)' : 'scale(1)',
+          opacity: fabDimmed ? 0.36 : 1,
+          transition: 'transform 220ms var(--ease), opacity 220ms var(--ease)',
         }}
       >
         <Copy size={20} strokeWidth={2.1} />
